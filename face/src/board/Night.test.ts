@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'preact';
-import type { NightPlanInput, Source } from '../../api/types';
-import { fixtureSource } from '../../data/fixture';
-import { keepPrefsLocal } from '../../prefs';
-import { Root } from './Root';
-import { mountBoard, sampleCards, unmount } from '../../testing/mount';
-import { changedText, discardText, durationText, nightAsk, nightPanel, runStatus, tonightOpen } from '../../board/Night';
-import { resetFolds } from '../../board/Sections';
+import type { NightPlanInput, Source } from '../api/types';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { Root } from '../looks/ink/Root';
+import { mountBoard, sampleCards, unmount } from '../testing/mount';
+import { changedText, discardText, durationText, nightAsk, nightPanel, runStatus, tonightOpen } from './Night';
+import { resetFolds } from './Sections';
 
 beforeAll(() => {
   keepPrefsLocal();

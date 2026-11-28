@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Source } from '../../api/types';
-import { fixtureSource } from '../../data/fixture';
-import { keepPrefsLocal } from '../../prefs';
-import { Root } from './Root';
-import { mountBoard, unmount } from '../../testing/mount';
-import { ignoreAllText, ignoreText, leftoversOpen, removeAllText, sendText } from '../../board/Loose';
-import { resetFolds } from '../../board/Sections';
+import type { Source } from '../api/types';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { Root } from '../looks/ink/Root';
+import { mountBoard, unmount } from '../testing/mount';
+import { ignoreAllText, ignoreText, leftoversOpen, removeAllText, sendText } from './Loose';
+import { resetFolds } from './Sections';
 
 beforeAll(() => {
   keepPrefsLocal();

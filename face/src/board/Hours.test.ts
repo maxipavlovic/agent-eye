@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { h } from 'preact';
-import type { Source } from '../../api/types';
-import { demoClock, emptyClock } from '../../data/clockSample';
-import { hintClock, tooFewClock } from '../../data/clockStates';
-import { fixtureSource } from '../../data/fixture';
-import { keepPrefsLocal } from '../../prefs';
-import { Root } from './Root';
-import { mountBoard, unmount } from '../../testing/mount';
-import { hoursPanel } from '../../board/Hours';
-import { ApiError } from '../../data/live';
+import type { Source } from '../api/types';
+import { demoClock, emptyClock } from '../data/clockSample';
+import { hintClock, tooFewClock } from '../data/clockStates';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { Root } from '../looks/ink/Root';
+import { mountBoard, unmount } from '../testing/mount';
+import { hoursPanel } from './Hours';
+import { ApiError } from '../data/live';
 
 beforeAll(() => {
   keepPrefsLocal();

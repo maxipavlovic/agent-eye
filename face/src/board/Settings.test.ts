@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
-import type { SettingsInput, SettingsState, Source } from '../../api/types';
-import { fixtureSource } from '../../data/fixture';
-import { keepPrefsLocal } from '../../prefs';
-import { keyHelp } from '../../board/KeyHelp';
-import { settingsPanel } from '../../board/Settings';
-import { resetFolds } from '../../board/Sections';
-import { Root } from './Root';
-import { mountBoard, unmount } from '../../testing/mount';
+import type { SettingsInput, SettingsState, Source } from '../api/types';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { keyHelp } from './KeyHelp';
+import { settingsPanel } from './Settings';
+import { resetFolds } from './Sections';
+import { Root } from '../looks/ink/Root';
+import { mountBoard, unmount } from '../testing/mount';
 
 beforeAll(() => {
   keepPrefsLocal();

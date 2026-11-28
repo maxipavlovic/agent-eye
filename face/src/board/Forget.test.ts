@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fixtureSource } from '../../data/fixture';
-import { keepPrefsLocal } from '../../prefs';
-import { forgetFor, forgetText } from '../../board/Forget';
-import { Root } from './Root';
-import { mountBoard, unmount } from '../../testing/mount';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { forgetFor, forgetText } from './Forget';
+import { Root } from '../looks/ink/Root';
+import { mountBoard, unmount } from '../testing/mount';
 
 async function mount() {
   const src = fixtureSource();
