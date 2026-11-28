@@ -1,10 +1,10 @@
 //! Background tasks, loops, why a session waits and its remote control link, from the files of
 //! Claude Code and Codex through the scanner to the card the board shows.
 
-use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
-use agent_eye::scan::scan;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::server::{new_state, router};
 use axum::body::Body;
 use axum::http::Request;
@@ -14,48 +14,14 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tower::ServiceExt;
+use world::World;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 const CLAUDE_SESSION: &str = "dddddddd-0000-4000-8000-0000000000a1";
 const CODEX_SESSION: &str = "00000000-0000-4000-8000-000000000001";
 const CODEX_FIXTURE: &str = include_str!("fixtures/codex-background-process.jsonl");
 
-struct World {
-    _tmp: tempfile::TempDir,
-    agent_dir: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
 impl World {
-    fn new(agent: &str) -> World {
-        let tmp = tempfile::tempdir().unwrap();
-        let agent_dir = tmp.path().join(agent);
-        std::fs::create_dir_all(&agent_dir).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
-        let cfg = Config::parse(&format!(
-            "[agents]\nenabled = [\"{agent}\"]\n[agents.{agent}]\ndir = \"{}\"\n",
-            agent_dir.display()
-        ))
-        .unwrap();
-        let db = Db::open(&paths.db_path()).unwrap();
-        World {
-            _tmp: tmp,
-            agent_dir,
-            paths,
-            cfg,
-            db,
-        }
-    }
-
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
-    }
-
     fn card(&self, id: &str) -> Value {
         let app: Router = router(new_state(
             self.paths.clone(),
@@ -138,7 +104,7 @@ fn notice(ts: &str, id: &str) -> String {
 
 fn claude_world(live: Value) -> (World, PathBuf) {
     let w = World::new("claude");
-    let proj = w.agent_dir.join("projects/-work-app");
+    let proj = w.dir.join("projects/-work-app");
     std::fs::create_dir_all(&proj).unwrap();
     let file = proj.join(format!("{CLAUDE_SESSION}.jsonl"));
     let now = agent_eye::util::now_ms();
@@ -165,10 +131,9 @@ fn claude_world(live: Value) -> (World, PathBuf) {
     for (k, x) in live.as_object().into_iter().flatten() {
         session[k] = x.clone();
     }
-    std::fs::create_dir_all(w.agent_dir.join("sessions")).unwrap();
+    std::fs::create_dir_all(w.dir.join("sessions")).unwrap();
     std::fs::write(
-        w.agent_dir
-            .join(format!("sessions/{}.json", std::process::id())),
+        w.dir.join(format!("sessions/{}.json", std::process::id())),
         session.to_string(),
     )
     .unwrap();
@@ -283,7 +248,7 @@ fn a_session_whose_process_is_gone_shows_no_background_work() {
 #[test]
 fn a_session_with_nothing_going_on_has_empty_fields() {
     let w = World::new("claude");
-    let proj = w.agent_dir.join("projects/-work-app");
+    let proj = w.dir.join("projects/-work-app");
     std::fs::create_dir_all(&proj).unwrap();
     let now = agent_eye::util::now_ms();
     std::fs::write(
@@ -353,7 +318,7 @@ fn moved_codex_run() -> String {
 
 fn codex_world(upto_line: usize) -> (World, PathBuf, Vec<std::fs::File>) {
     let w = World::new("codex");
-    let dir = w.agent_dir.join("sessions/2026/11/11");
+    let dir = w.dir.join("sessions/2026/11/11");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(format!("rollout-2026-11-11T20-00-29-{CODEX_SESSION}.jsonl"));
     let head: String = codex_run_now()
@@ -366,7 +331,7 @@ fn codex_world(upto_line: usize) -> (World, PathBuf, Vec<std::fs::File>) {
         .map(|l| format!("{l}\n"))
         .collect();
     std::fs::write(&file, head).unwrap();
-    let locks = w.agent_dir.join("thread-writer-locks");
+    let locks = w.dir.join("thread-writer-locks");
     std::fs::create_dir_all(&locks).unwrap();
     let held = std::fs::OpenOptions::new()
         .read(true)
@@ -412,7 +377,7 @@ fn a_codex_idle_session_with_a_background_shell_is_running() {
 #[test]
 fn an_active_codex_goal_is_a_loop_and_ends_with_it() {
     let (mut w, _, _lock) = codex_world(4);
-    let db = rusqlite::Connection::open(w.agent_dir.join("goals_1.sqlite")).unwrap();
+    let db = rusqlite::Connection::open(w.dir.join("goals_1.sqlite")).unwrap();
     db.execute_batch(
         "CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY, goal_id TEXT, objective TEXT, status TEXT,
            token_budget INTEGER, tokens_used INTEGER, time_used_seconds INTEGER, created_at_ms INTEGER, updated_at_ms INTEGER);",

@@ -1,3 +1,7 @@
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::config::Config;
 use agent_eye::db::Db;
 use agent_eye::paths::Paths;
@@ -5,6 +9,7 @@ use agent_eye::scan::{scan, ScanStats};
 use agent_eye::search;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::index_temp;
 
 const S1: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const S2: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -514,10 +519,4 @@ fn a_database_from_before_read_markers_goes_on_where_it_stopped() {
         cur.marker,
         std::fs::metadata(e.s1_path()).unwrap().len().to_string()
     );
-}
-
-/// Let eye index sessions in temp folders, in the config file a CLI run reads (`[exclude] temp`).
-fn index_temp(config: &std::path::Path) {
-    let t = std::fs::read_to_string(config).unwrap();
-    std::fs::write(config, t.replacen("temp = true", "temp = false", 1)).unwrap();
 }

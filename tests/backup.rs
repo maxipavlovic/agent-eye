@@ -1,5 +1,9 @@
 //! A restored snapshot is brought up to date by the next scan.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::backup::{self, Reason};
 use agent_eye::config::Config;
 use agent_eye::db::Db;
@@ -7,6 +11,7 @@ use agent_eye::install::Opts;
 use agent_eye::paths::Paths;
 use agent_eye::platform::service::{Manager, Timing};
 use agent_eye::scan::scan;
+use world::index_temp;
 
 const S1: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const S2: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -155,10 +160,4 @@ fn a_manual_snapshot_says_when_automatic_ones_are_off() {
         "{}",
         text(&o)
     );
-}
-
-/// Let eye index sessions in temp folders, in the config file a CLI run reads (`[exclude] temp`).
-fn index_temp(config: &std::path::Path) {
-    let t = std::fs::read_to_string(config).unwrap();
-    std::fs::write(config, t.replacen("temp = true", "temp = false", 1)).unwrap();
 }
