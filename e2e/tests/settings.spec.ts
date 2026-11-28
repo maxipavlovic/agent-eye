@@ -22,10 +22,9 @@ test.describe('settings', () => {
     await board.getByRole('button', { name: 'Settings', exact: true }).click();
     await panel.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'LANES' }).click();
     await expect(board.locator('.board.lanes')).toBeVisible();
-    // the choices are the engine's too, under the look's own keys
-    const prefs = await eye.api('/api/prefs');
-    expect(prefs['eye.theme']).toBe('dark');
-    expect(prefs[`eye.${look}.layout`]).toBe('lanes');
+    // the choices are the engine's too, under the look's own keys; the board saves them after it redraws
+    await expect.poll(async () => (await eye.api('/api/prefs'))[`eye.${look}.layout`]).toBe('lanes');
+    expect((await eye.api('/api/prefs'))['eye.theme']).toBe('dark');
   });
 
   test('an agent setting is saved into the config at once, and a key left to the file is refused', async ({ board, eye }) => {
