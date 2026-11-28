@@ -32,16 +32,22 @@ Open the URL `eye serve` prints (`/?t=<token>`: the page keeps the token in loca
 - `src/board/`: the board every look shares, one module per part:
   - `look.tsx`: what a look gives (`Look`: its header, project bar, lane head, welcome, loading, footer and `Art`, the drawings the shared parts ask for); `LookProvider` and `useLook()`.
   - `Board.tsx` composes the page from the look's parts. `Lanes.tsx`, `Grid.tsx`, `Paused.tsx`: the two layouts. `Card.tsx`: a card, its marks and its "next" line (the fixed frame). `Results.tsx`: search results.
-  - `Detail.tsx` with `Sections.tsx`, `Conversation.tsx`, `Move.tsx`: the side panel. `CardMenu.tsx`: the right-click menu. `AccentPicker.tsx`: the look and the accent colour.
+  - `Detail.tsx` with `Sections.tsx`, `Conversation.tsx`, `Move.tsx`: the side panel. `CardMenu.tsx`: the right-click menu.
+  - `Settings.tsx`: the settings gear's panel, whose LOOK section picks the look, the accent colour, the layout and the theme. `SettingsAgent.tsx`, `SettingsModel.tsx` and `SettingsQuiet.tsx` are the sections that save to `config.toml`; `SettingsParts.tsx` is what every row is made of; `switchLook.ts` changes the look.
+  - `Hours.tsx`: the HOURS panel. `ClockChart.tsx` draws its diagrams and `clockModel.ts` works out their words and ranges from what the engine sent.
+  - `CostChart.tsx` and `dailyCost.ts`: the daily cost columns of the USAGE panel.
+  - `chartParts.tsx` (the column path, the tooltip and the colours every chart shares), `chartPalette.ts` (the categorical colours) and `charts.css`: no chart library, inline SVG.
+  - `HeaderParts.tsx`: the header's controls, the same in every look. `gaze.ts`: where the eyes look.
+  - Small helpers: `pieces.tsx` (the sigil, token counts and marks), `WorkedRows.tsx`, `usageText.ts`, `hint.ts`, `highlight.tsx`, `copy.ts`, `save.ts`, `panelEsc.ts`.
   - `IdeaForm.tsx`, `Remind.tsx`, `DatePick.tsx`, `Night.tsx`, `Usage.tsx`, `Loose.tsx`, `Forget.tsx`, `KeyHelp.tsx`, `Toasts.tsx`: forms and panels.
   - `keys.ts` (board keys), `walk.ts` (arrows step through cards), `layout.ts` (layout and folded lanes, per look), `columns.ts`, `model.ts` (projects), `folder.ts`, `worked.ts`.
-- `src/looks/index.ts`: the registry and the picker's list. Each look is a folder with a `Root.tsx` (its `Look` in a `LookProvider` around `Board`), its parts and its styles:
-  - `src/looks/ink/`: `look.tsx` (the parts and the pixel `Art`), `Header.tsx`, `Head.tsx`, `Eye.tsx`, `Welcome.tsx`, `art.ts` (the sprites), `tokens.css`, `eye.css`, `ink.css`.
-  - `src/looks/iris/`: `look.tsx` (the parts, the welcome and the title block), `art.tsx` (hairline drawings), `Header.tsx` (cells and the project strips), `Head.tsx` (count, fact, timeline), `facts.ts`, `Eye.tsx`, `tokens.css`, `iris.css`.
+- `src/looks/names.ts`: the looks' names and the settings picker's labels. `src/looks/index.ts`: the loaders. Each look is a folder with a `Root.tsx` (its `Look` in a `LookProvider` around `Board`), its parts and its styles:
+  - `src/looks/ink/`: `look.tsx` (the parts and the pixel `Art`), `Header.tsx`, `Head.tsx`, `Eye.tsx` with `eyeArt.ts` and `eyeTracker.ts`, `Welcome.tsx`, `art.ts` (the sprites), `tokens.css`, `eye.css`, `ink.css`.
+  - `src/looks/iris/`: `look.tsx` (the parts, the welcome and the title block), `art.tsx` (hairline drawings), `Header.tsx` (cells and the project strips), `Head.tsx` (count, fact, timeline), `facts.ts`, `Eye.tsx` with `eyeFollow.ts`, `tokens.css`, `iris.css`.
 
 ## The looks
 
-Two looks, picked in the header's colour button (INK or IRIS, shared by every browser as `eye.look`) or with `?look=`; an unknown name falls back to ink.
+Two looks, picked in the settings gear (the LOOK section, or `,`: INK or IRIS, shared by every browser as `eye.look`) or with `?look=` for one page; an unknown name falls back to ink.
 
 - `ink`: a one-bit printed board (warm paper, black ink, dithered greys, vermilion for what needs you). See `src/looks/ink/NOTES.md`.
 - `iris`: the board as a technical drawing in one-pixel lines (header cells, condensed counts, a fact and a timeline under each lane, a title block). See `src/looks/iris/NOTES.md`.
