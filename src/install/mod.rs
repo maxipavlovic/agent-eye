@@ -7,7 +7,10 @@ mod package;
 mod service;
 
 pub use choice::{choose_agents, save_choice, Choice};
-pub use service::{pause as pause_daemon, restart as restart_daemon, resume as resume_daemon};
+pub use service::{
+    pause as pause_daemon, restart as restart_daemon, restarts as restarts_daemon,
+    resume as resume_daemon,
+};
 
 use crate::agents::{self, Agents, Check, InstallCtx};
 use crate::config::Config;

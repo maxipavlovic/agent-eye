@@ -9,12 +9,14 @@ mod clock_routes;
 mod face;
 mod guard;
 mod idea_routes;
+mod landing;
 mod loose_routes;
 mod night_routes;
 mod prefs;
 mod remind_routes;
 mod remind_settings;
 mod run;
+mod serving;
 mod settings_routes;
 #[cfg(test)]
 mod test_support;
@@ -23,7 +25,10 @@ mod usage_routes;
 pub use board::board_json;
 pub use card::{card_json, CardCtx};
 pub use guard::ensure_token;
-pub use run::{ask_shutdown, board_url, serve, shutdown_signal};
+pub use run::{
+    ask_shutdown, board_url, landing_link, serve, serve_when_free, shutdown_signal, OnBusy,
+};
+pub use serving::is_served;
 
 use crate::agents::{self, Agents};
 use crate::config::Config;
@@ -34,6 +39,9 @@ use axum::routing::{get, post};
 use axum::Router;
 use std::sync::Arc;
 use tokio::sync::broadcast;
+
+/// The installable app's description, fetched by the browser itself.
+const MANIFEST: &str = "/manifest.webmanifest";
 
 pub struct AppState {
     pub paths: Paths,
@@ -98,9 +106,8 @@ pub fn new_state_with_face(
 }
 
 pub fn router(state: Shared) -> Router {
-    // Behind the token: the API, and the manifest, whose start URL carries the token.
+    // Behind the token: the API.
     let private = Router::new()
-        .route(guard::MANIFEST, get(face::app_manifest))
         .route("/api/board", get(board::api_board))
         .route(
             "/api/prefs",
@@ -163,10 +170,12 @@ pub fn router(state: Shared) -> Router {
         .route("/api/night/{id}/bring", post(night_routes::api_night_bring))
         .route("/api/events", get(run::api_events))
         .route_layer(middleware::from_fn_with_state(state.clone(), guard::token));
-    // The page and its files hold nothing private: Host and Origin are enough. The page reads the
-    // token from `?t=` and sends it from then on.
+    // The page, its files and the manifest hold nothing private: Host and Origin are enough. So is
+    // the landing, which is how the page gets the token: it trades the one-time code from the link.
     Router::new()
         .route("/", get(face::face_index))
+        .route(MANIFEST, get(face::app_manifest))
+        .route("/api/landing", post(landing::api_landing))
         .merge(private)
         .fallback(get(face::face_asset))
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
