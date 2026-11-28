@@ -1,11 +1,16 @@
-// How the page gets in: the link's token, the manifest and the stream.
+// How the page gets in: the link's one-time code, the token, the manifest and the stream.
 import { card, expect, test } from '../support';
 
 test.describe('access', () => {
-  test('the link\'s token is kept by the page, taken out of the address and never put in a cookie', async ({ board, eye, context }) => {
-    expect(new URL(board.url()).searchParams.has('t')).toBe(false);
+  test('the link\'s code is traded for the token, which the page keeps; the address, the history and every call never hold the token or the code', async ({ board, eye, context }) => {
+    const search = new URL(board.url()).searchParams;
+    expect(search.has('code') || search.has('t')).toBe(false);
     expect(await board.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
     expect(await context.cookies()).toEqual([]);
+    // the link held a code, and the code is gone from the address
+    const code = new URL(eye.url).searchParams.get('code')!;
+    expect(code).toHaveLength(32);
+    expect(eye.url).not.toContain(eye.token);
     // every call of the page carries the token in a header, and no address does
     const calls: Array<{ url: string; token: string | undefined; cookie: string | undefined }> = [];
     board.on('request', (r) => {
@@ -18,8 +23,65 @@ test.describe('access', () => {
       expect(c.token, c.url).toBe(eye.token);
       expect(c.cookie, c.url).toBeUndefined();
       expect(c.url).not.toContain(eye.token);
+      expect(c.url).not.toContain(code);
     }
     expect(await context.cookies()).toEqual([]);
+  });
+
+  test('a link works once: the same one opened again, anywhere, gets no token and the page says so', async ({ board, browser, eye }) => {
+    const other = await browser.newContext();
+    try {
+      const page = await other.newPage();
+      const asked: string[] = [];
+      page.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/api/') && new URL(r.url()).pathname !== '/api/landing') asked.push(r.url()); });
+      // the `board` fixture opened this very link before
+      expect(new URL(board.url()).searchParams.has('code')).toBe(false);
+      await page.goto(eye.url);
+      await expect(page.getByText(/That link was already used or has run out/)).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBeNull();
+      expect(new URL(page.url()).searchParams.has('code')).toBe(false);
+      // it had no token, so it asked the engine for nothing else
+      expect(asked).toEqual([]);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('a new link from `eye board` opens the board in another browser, and the first browser keeps working', async ({ board, browser, eye }) => {
+    const other = await browser.newContext();
+    try {
+      const page = await other.newPage();
+      await page.goto(eye.link());
+      await expect(page.getByRole('region', { name: /^needs you/i })).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
+    } finally {
+      await other.close();
+    }
+    await board.reload();
+    await expect(board.getByRole('region', { name: /^needs you/i })).toBeVisible();
+  });
+
+  test('a link any website can open does not log the board out', async ({ board, eye }) => {
+    for (const bad of ['?code=' + 'e'.repeat(32), '?code=x', '?t=x', `?t=${'f'.repeat(64)}`]) {
+      await board.goto(`${eye.base}/${bad}`);
+      await expect(board.getByRole('region', { name: /^needs you/i })).toBeVisible();
+      expect(await board.evaluate(() => localStorage.getItem('eye.token')), bad).toBe(eye.token);
+      expect(new URL(board.url()).search, bad).toBe('');
+    }
+    await expect(board.locator('.err')).toHaveCount(0);
+  });
+
+  test('a link an older eye printed, with the token in it, still opens the board and is taken out of the address', async ({ browser, eye }) => {
+    const other = await browser.newContext();
+    try {
+      const page = await other.newPage();
+      await page.goto(`${eye.base}/?t=${eye.token}`);
+      await expect(page.getByRole('region', { name: /^needs you/i })).toBeVisible();
+      expect(new URL(page.url()).searchParams.has('t')).toBe(false);
+      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
+    } finally {
+      await other.close();
+    }
   });
 
   test('a page opened again without the link still has its token, as the installed app does after a restart', async ({ board, eye }) => {
@@ -36,7 +98,7 @@ test.describe('access', () => {
     expect(asked).toEqual([]);
   });
 
-  test('a token the engine refuses is dropped, and the page says the same words', async ({ page, eye }) => {
+  test('a token the engine refuses is not kept, and the page says the same words', async ({ page, eye }) => {
     await page.goto(`${eye.base}/?t=${'f'.repeat(64)}`);
     await expect(page.getByText(/run `eye board` in a terminal and open the link it prints/)).toBeVisible();
     expect(new URL(page.url()).searchParams.has('t')).toBe(false);
@@ -60,12 +122,13 @@ test.describe('access', () => {
     await expect(card(board, /Fix stale tokens/)).toHaveCount(0);
   });
 
-  test('the app manifest is linked with the token in its address, and bare it is refused', async ({ board, eye }) => {
+  test('the app manifest holds nothing private: its start address is the bare page, and it needs no token', async ({ board, eye }) => {
     const href = await board.locator('link[rel=manifest]').getAttribute('href');
-    expect(href).toBe(`/manifest.webmanifest?t=${eye.token}`);
+    expect(href).toBe('/manifest.webmanifest');
     const m = await board.request.get(eye.base + href!);
     expect(m.ok()).toBe(true);
-    expect((await m.json()).start_url).toBe(`/?t=${eye.token}`);
-    expect((await board.request.get(`${eye.base}/manifest.webmanifest`)).status()).toBe(401);
+    const text = await m.text();
+    expect(JSON.parse(text).start_url).toBe('/');
+    expect(text).not.toContain(eye.token);
   });
 });

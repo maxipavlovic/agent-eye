@@ -398,7 +398,7 @@ pub enum Cmd {
         #[arg(long)]
         open: bool,
     },
-    /// Print the web board URL with its token (the board is optional: `board on` / `board off`)
+    /// Print a link that opens the web board, with a code that works once (the board is optional: `board on` / `board off`)
     Board {
         #[command(subcommand)]
         sub: Option<BoardCmd>,

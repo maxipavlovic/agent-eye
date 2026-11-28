@@ -308,7 +308,7 @@ fn board_row(o: &Opts) -> Result<Row> {
             (false, _) => "on",
         };
         format!(
-            "{lead}: http://127.0.0.1:{}/ (`{} board` prints the link with its token)",
+            "{lead}: http://127.0.0.1:{}/ (`{} board` prints a link that opens it)",
             cfg.board.port,
             crate::pick::bin_name()
         )

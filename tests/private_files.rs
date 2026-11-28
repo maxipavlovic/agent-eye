@@ -9,6 +9,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// The board's token, as the daemon asks for it when it starts.
+fn ensure_token(home: &Path) {
+    let paths = agent_eye::paths::Paths {
+        home: home.to_path_buf(),
+    };
+    agent_eye::server::ensure_token(&paths).unwrap();
+}
+
 fn mode(p: &Path) -> u32 {
     std::fs::metadata(p)
         .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
@@ -53,7 +61,8 @@ fn everything_eye_writes_is_private() {
     run(&["archive", "--all"]);
     run(&["hook", "Stop"]);
     run(&["board", "on", "--no-service"]);
-    run(&["board"]);
+    // what the daemon and `eye serve` do when they start: make the token
+    ensure_token(&home);
 
     assert_eq!(mode(&home), 0o700, "the home folder");
     for file in ["eye.db", "config.toml", "board.token", "queue/events.jsonl"] {
@@ -86,7 +95,7 @@ fn everything_eye_writes_is_private() {
     )
     .unwrap();
     run(&["scan"]);
-    run(&["board"]);
+    ensure_token(&home);
     for file in ["eye.db", "config.toml", "board.token"] {
         assert_eq!(mode(&home.join(file)), 0o600, "{file} after tightening");
     }

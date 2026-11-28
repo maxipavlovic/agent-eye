@@ -2,7 +2,7 @@ import type {
   Agent, ArchivePage, Board, Card, CardDetail, ClockReport, Connection, ConversationPage, Idea, IdeaInput, MoveTarget, RemindInput, ResumePlan,
   FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, UsageReport,
 } from '../api/types';
-import { apiFetch, forgetToken, NO_ACCESS, token } from './auth';
+import { apiFetch, forgetToken, NO_ACCESS, noAccess, token } from './auth';
 import { listen } from './events';
 
 export class ApiError extends Error {
@@ -15,7 +15,7 @@ export class ApiError extends Error {
 /** Ask the engine. No token, a token it refuses and an engine that is down are each an `ApiError` that says what to do. */
 async function send(path: string, init?: RequestInit): Promise<Response> {
   // Without the token the engine would only say no: do not ask
-  if (!token()) throw new ApiError(NO_ACCESS, 401);
+  if (!token()) throw new ApiError(noAccess(), 401);
   let res: Response;
   try {
     res = await apiFetch(path, init);
@@ -52,7 +52,7 @@ function exportName(res: Response, id: string): string {
 
 const enc = encodeURIComponent;
 
-/** A Source over the real eye API, same origin. Every call carries the token the page took from the `/?t=<token>` link. */
+/** A Source over the real eye API, same origin. Every call carries the token the page got for the `/?code=<code>` link. */
 export function liveSource(): Source {
   return {
     name: 'live',

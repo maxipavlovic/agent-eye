@@ -3,7 +3,7 @@
 // HOME, EYE_HOME and EYE_CLAUDE_DIR are temporary folders and PATH holds only fake agents.
 import { test as base, expect, type Page, type Request } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,9 +31,12 @@ export interface Eye {
   dir: string;
   /** `http://127.0.0.1:<port>` */
   base: string;
+  /** The token, read from the home's `board.token`: the link has only a one-time code. */
   token: string;
-  /** The board's address with the token: the page keeps the token and drops it from the address. */
+  /** The board's address with a one-time code: the page trades it for the token and drops it from the address. It works once. */
   url: string;
+  /** Another link, with a new code, as `eye board` prints it. */
+  link: () => string;
   env: NodeJS.ProcessEnv;
   /** GET or POST a JSON route. */
   api: (path: string, body?: unknown) => Promise<any>;
@@ -50,7 +53,7 @@ function startServer(dir: string, env: NodeJS.ProcessEnv): Promise<{ child: Chil
     const timer = setTimeout(() => fail(new Error(`serve did not print its address in 10 s:\n${seen}`)), 10_000);
     const on = (b: Buffer) => {
       seen += b.toString();
-      const m = /board: (http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+)/.exec(seen);
+      const m = /board: (http:\/\/127\.0\.0\.1:\d+\/\?code=[0-9a-f]+)/.exec(seen);
       if (m) { clearTimeout(timer); ok({ child, url: m[1]! }); }
     };
     child.stdout!.on('data', on);
@@ -84,7 +87,7 @@ export const test = base.extend<{ look: string; eye: Eye; board: Page }>({
     execFileSync(FIXTURE, [dir], { env });
     const { child, url } = await startServer(dir, env);
     const base_ = new URL(url).origin;
-    const token = new URL(url).searchParams.get('t')!;
+    const token = readFileSync(join(env.EYE_HOME!, 'board.token'), 'utf8').trim();
     const api = async (path: string, body?: unknown) => {
       const r = await fetch(base_ + path, {
         method: body === undefined ? 'GET' : 'POST',
@@ -96,6 +99,7 @@ export const test = base.extend<{ look: string; eye: Eye; board: Page }>({
     };
     await use({
       dir, base: base_, token, url, env, api,
+      link: () => execFileSync(EYE, ['board', '--port', new URL(url).port], { env, encoding: 'utf8' }).trim(),
       cli: (...args) => execFileSync(EYE, args, { env, encoding: 'utf8' }),
       addProcess: (pid) => execFileSync(FIXTURE, [dir, '--proc', String(pid)], { env, encoding: 'utf8' }).trim(),
     });

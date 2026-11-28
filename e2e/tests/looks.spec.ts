@@ -75,9 +75,9 @@ test.describe('looks', () => {
     expect(await board.evaluate(() => localStorage.getItem('eye.look'))).toBeNull();
     expect((await eye.api('/api/prefs'))['eye.look']).toBeUndefined();
     await eye.api('/api/prefs', { 'eye.look': look });
-    await board.goto(`${eye.url}&look=nope`);
+    await board.goto(`${eye.base}/?look=nope`);
     await expect(board.locator('html')).toHaveAttribute('data-look', look);
-    await board.goto(`${eye.url}&look=constructor`);
+    await board.goto(`${eye.base}/?look=constructor`);
     await expect(board.locator('html')).toHaveAttribute('data-look', look);
     await expect(board.getByRole('region', { name: /^needs you/i })).toBeVisible();
   });

@@ -1,56 +1,183 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adoptToken, apiFetch, forgetToken, linkManifest, token } from './auth';
+import { apiFetch, forgetToken, LINK_USED, NO_ACCESS, noAccess, signIn, token } from './auth';
 
 const TOKEN = 'b'.repeat(64);
+const OTHER = 'c'.repeat(64);
+const CODE = 'a'.repeat(32);
 
 function at(url: string) {
   history.replaceState(null, '', url);
 }
 
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+/**
+ * An engine that knows one token and one code: the landing gives the token for the code once, and a call
+ * answers 401 unless it carries the token. Returns the calls made, as `METHOD path`.
+ */
+function engine(opts: { token?: string; codes?: string[] } = {}) {
+  const good = opts.token ?? TOKEN;
+  const codes = new Set(opts.codes ?? [CODE]);
+  const calls: string[] = [];
+  const f = vi.fn(async (path: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/api/landing') {
+      const { code } = JSON.parse(String(init?.body)) as { code: string };
+      return codes.delete(code) ? json({ token: good }) : json({ error: 'used' }, 401);
+    }
+    return new Headers(init?.headers).get('X-Eye-Token') === good ? json({}) : new Response('missing token', { status: 401 });
+  });
+  vi.stubGlobal('fetch', f);
+  return { f, calls };
+}
+
 beforeEach(() => {
   localStorage.clear();
   forgetToken();
-  document.head.innerHTML = '';
   at('/');
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-describe('the token from the link', () => {
-  it('is kept, and taken out of the address with every other part of it left', () => {
-    at(`/?t=${TOKEN}&look=iris#top`);
-    adoptToken();
+describe('the one-time code in the link', () => {
+  it('is traded for the token, which is kept; the code goes out of the address with every other part of it left', async () => {
+    const { calls } = engine();
+    at(`/?code=${CODE}&look=iris#top`);
+    await signIn();
     expect(token()).toBe(TOKEN);
     expect(localStorage.getItem('eye.token')).toBe(TOKEN);
     expect(location.pathname + location.search + location.hash).toBe('/?look=iris#top');
-    at(`/?t=${TOKEN}`);
-    adoptToken();
+    // one POST for the token, then one call with it to be sure
+    expect(calls).toEqual(['POST /api/landing', 'GET /api/prefs']);
+  });
+
+  it('leaves the address before the trade is answered, so a reload never offers a used code again', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      seen.push(location.search);
+      return path === '/api/landing' ? json({ token: TOKEN }) : json({});
+    }));
+    at(`/?code=${CODE}`);
+    await signIn();
+    expect(seen[0]).toBe('');
+  });
+
+  it('sends the code in the body of a POST: it is in no address the page asks for', async () => {
+    const { f } = engine();
+    at(`/?code=${CODE}`);
+    await signIn();
+    const [url, init] = f.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe('/api/landing');
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit', body: JSON.stringify({ code: CODE }) });
+    for (const [u] of f.mock.calls) expect(u).not.toContain(CODE);
+  });
+
+  it('a code that was used already or has run out gives no token, and the page says so', async () => {
+    engine({ codes: [] });
+    at(`/?code=${CODE}`);
+    await signIn();
+    expect(token()).toBeNull();
+    expect(noAccess()).toBe(LINK_USED);
     expect(location.search).toBe('');
   });
 
-  it('is found again by a page opened without it, which is how the installed app comes back after a restart', () => {
-    at(`/?t=${TOKEN}`);
-    adoptToken();
+  it('an engine that cannot be reached gives no token, and the page says so', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('down')));
+    at(`/?code=${CODE}`);
+    await signIn();
+    expect(token()).toBeNull();
+    expect(noAccess()).toMatch(/Cannot reach eye/);
+  });
+
+  it('a page opened without a link keeps what it has, asks nothing, and with nothing says how to get in', async () => {
+    const { f } = engine();
+    await signIn();
+    expect(f).not.toHaveBeenCalled();
+    expect(token()).toBeNull();
+    expect(noAccess()).toBe(NO_ACCESS);
+    localStorage.setItem('eye.token', TOKEN);
+    await signIn();
+    expect(token()).toBe(TOKEN);
+  });
+
+  it('is found again by a page opened without it, which is how the installed app comes back after a restart', async () => {
+    engine();
+    at(`/?code=${CODE}`);
+    await signIn();
     forgetToken();
     localStorage.setItem('eye.token', TOKEN);
     at('/');
-    adoptToken();
     expect(token()).toBe(TOKEN);
+  });
+});
+
+describe('a link that any website can open', () => {
+  beforeEach(() => localStorage.setItem('eye.token', TOKEN));
+
+  it('does not log the board out: a code the engine does not know leaves the token alone', async () => {
+    engine();
+    at('/?code=not-a-code');
+    await signIn();
+    expect(token()).toBe(TOKEN);
+    expect(localStorage.getItem('eye.token')).toBe(TOKEN);
     expect(location.search).toBe('');
   });
 
-  it('a page opened with no link and none kept has none', () => {
-    adoptToken();
-    expect(token()).toBeNull();
+  it('does not log the board out: a token the engine refuses is not kept, and the good one stays', async () => {
+    const { calls } = engine();
+    at(`/?t=${OTHER}`);
+    await signIn();
+    expect(token()).toBe(TOKEN);
+    expect(localStorage.getItem('eye.token')).toBe(TOKEN);
+    expect(location.search).toBe('');
+    expect(calls).toEqual(['GET /api/prefs']);
   });
 
-  it('is held for the page when the browser will not store it', () => {
+  it('a token that was not accepted is not stored on a page that had none either', async () => {
+    forgetToken();
+    engine();
+    at(`/?t=${OTHER}`);
+    await signIn();
+    expect(token()).toBeNull();
+    expect(localStorage.getItem('eye.token')).toBeNull();
+  });
+
+  it('is not trusted before the engine has answered: nothing is stored while the call is out', async () => {
+    forgetToken();
+    let stored: string | null = 'unset';
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      stored = localStorage.getItem('eye.token');
+      return new Response('', { status: 401 });
+    }));
+    at(`/?t=${OTHER}`);
+    await signIn();
+    expect(stored).toBeNull();
+  });
+});
+
+describe('a link an older eye printed, with the token in it', () => {
+  it('still opens the board for this release, after the engine has accepted the token, and leaves the address', async () => {
+    const { calls } = engine();
+    at(`/?t=${TOKEN}&look=iris`);
+    await signIn();
+    expect(token()).toBe(TOKEN);
+    expect(localStorage.getItem('eye.token')).toBe(TOKEN);
+    expect(location.search).toBe('?look=iris');
+    expect(calls).toEqual(['GET /api/prefs']);
+  });
+});
+
+describe('the token', () => {
+  it('is held for the page when the browser will not store it', async () => {
+    engine();
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    at(`/?t=${TOKEN}`);
-    adoptToken();
+    at(`/?code=${CODE}`);
+    await signIn();
     expect(token()).toBe(TOKEN);
-    vi.restoreAllMocks();
   });
 
   it('is dropped when forgotten', () => {
@@ -60,10 +187,10 @@ describe('the token from the link', () => {
     expect(localStorage.getItem('eye.token')).toBeNull();
   });
 
-  it('is never put in a cookie', () => {
-    at(`/?t=${TOKEN}`);
-    adoptToken();
-    linkManifest();
+  it('is never put in a cookie', async () => {
+    engine();
+    at(`/?code=${CODE}`);
+    await signIn();
     expect(document.cookie).toBe('');
   });
 });
@@ -87,21 +214,5 @@ describe('apiFetch', () => {
     vi.stubGlobal('fetch', f);
     await apiFetch('/api/board');
     expect(new Headers((f.mock.calls[0]![1] as RequestInit).headers).has('X-Eye-Token')).toBe(false);
-  });
-});
-
-describe('the app manifest', () => {
-  it('is linked with the token in its address, because the browser fetches it and cannot send a header', () => {
-    localStorage.setItem('eye.token', TOKEN);
-    linkManifest();
-    linkManifest();
-    const links = document.querySelectorAll('link[rel=manifest]');
-    expect(links).toHaveLength(1);
-    expect(links[0]!.getAttribute('href')).toBe(`/manifest.webmanifest?t=${TOKEN}`);
-  });
-
-  it('is not linked without a token', () => {
-    linkManifest();
-    expect(document.querySelector('link[rel=manifest]')).toBeNull();
   });
 });
