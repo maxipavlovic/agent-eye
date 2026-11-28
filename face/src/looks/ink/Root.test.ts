@@ -4,18 +4,16 @@ import { h, render } from 'preact';
 import type { Agent, Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { ideaForm } from '../../board/IdeaForm';
 import { remindForm } from '../../board/Remind';
 import { settingsPanel } from '../../board/Settings';
 import { Root } from './Root';
+import { mountBoard, sampleCards, unmount } from '../../testing/mount';
 import { resetFolds } from '../../board/Sections';
 import { dateValue } from '../../board/DatePick';
 
 const CLAUDE: Agent = { id: 'claude', name: 'Claude Code', short: 'Claude', default: true };
 const CODEX: Agent = { id: 'codex', name: 'Codex CLI', short: 'Codex', default: false };
-
-let mounted: HTMLElement | null = null;
 
 /** The sample board with nothing on it: a user who has not started a session yet. */
 function emptySource(agents: Agent[] = [CLAUDE], archived = 0): Source {
@@ -30,20 +28,8 @@ function emptySource(agents: Agent[] = [CLAUDE], archived = 0): Source {
   };
 }
 
-const sampleCards = (root: HTMLElement) => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5);
-
 /** Draws the board over the sample data and waits until `ready` holds (default: the cards are there). */
-async function mount(src: Source = fixtureSource(), ready: (root: HTMLElement) => void = sampleCards) {
-  const store = createStore(src);
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => ready(root));
-  const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
-  const $$ = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
-  return { store, root, $, $$ };
-}
+const mount = (src: Source = fixtureSource(), ready: (root: HTMLElement) => void = sampleCards) => mountBoard(Root, src, ready);
 
 const key = (k: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
 const card = (root: HTMLElement, lane: string, title: string) =>
@@ -57,7 +43,7 @@ beforeAll(() => {
 });
 beforeEach(() => { localStorage.clear(); resetFolds(); });
 afterEach(() => {
-  if (mounted) { render(null, mounted); mounted.remove(); mounted = null; }
+  unmount();
   ideaForm.value = null;
   remindForm.value = null;
   settingsPanel.value = false;

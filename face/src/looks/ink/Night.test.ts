@@ -1,15 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
+import { h } from 'preact';
 import type { NightPlanInput, Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { Root } from './Root';
+import { mountBoard, sampleCards, unmount } from '../../testing/mount';
 import { changedText, discardText, durationText, nightAsk, nightPanel, runStatus, tonightOpen } from '../../board/Night';
 import { resetFolds } from '../../board/Sections';
-
-let mounted: HTMLElement | null = null;
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -18,7 +16,7 @@ beforeAll(() => {
 });
 beforeEach(() => { localStorage.clear(); resetFolds(); nightAsk.value = null; nightPanel.value = false; tonightOpen.value = null; });
 afterEach(() => {
-  if (mounted) { render(null, mounted); mounted.remove(); mounted = null; }
+  unmount();
   document.body.innerHTML = '';
 });
 
@@ -41,16 +39,11 @@ async function mount(opts: { copyRun?: boolean; configIsolation?: 'copy' } = {})
       return opts.copyRun && c.night_run ? { ...c, night_run: { ...c.night_run, isolation: 'copy' } } : c;
     },
   };
-  const store = createStore(src);
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
-  await vi.waitFor(() => expect(store.night.value).not.toBeNull());
-  const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
-  const $$ = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
-  return { store, root, plans, discards, settings, brings, $, $$ };
+  const m = await mountBoard(Root, src, (root, store) => {
+    sampleCards(root);
+    expect(store.night.value).not.toBeNull();
+  });
+  return { ...m, plans, discards, settings, brings };
 }
 
 const text = (e: Element | null) => e?.textContent ?? '';

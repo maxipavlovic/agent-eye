@@ -1,29 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
 import type { Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { resetFolds } from '../../board/Sections';
 import { CODE } from './Header';
 import { Root } from './Root';
+import { mountBoard, sampleCards, unmount } from '../../testing/mount';
 import { openFold } from '../../board/Sections';
 import { settingsPanel } from '../../board/Settings';
 
-let mounted: HTMLElement | null = null;
-
-async function mount(src: Source = fixtureSource(), ready = (root: HTMLElement) => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5)) {
-  const store = createStore(src);
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => ready(root));
-  const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
-  const $$ = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
-  return { store, root, $, $$ };
-}
+const mount = (src: Source = fixtureSource(), ready: (root: HTMLElement) => void = sampleCards) => mountBoard(Root, src, ready);
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -31,7 +18,7 @@ beforeAll(() => {
   Element.prototype.scrollTo ??= () => {};
 });
 beforeEach(() => { localStorage.clear(); resetFolds(); delete document.documentElement.dataset.look; });
-afterEach(() => { settingsPanel.value = false; if (mounted) { render(null, mounted); mounted.remove(); mounted = null; } });
+afterEach(() => { settingsPanel.value = false; unmount(); });
 
 describe('the iris board', () => {
   it('draws the header as cells with the eye, its code and the same controls as every look', async () => {
