@@ -26,6 +26,9 @@ impl ApiError {
     pub(super) fn not_found(m: impl Into<String>) -> Self {
         ApiError(StatusCode::NOT_FOUND, m.into(), None, None)
     }
+    pub(super) fn unauthorized(m: impl Into<String>) -> Self {
+        ApiError(StatusCode::UNAUTHORIZED, m.into(), None, None)
+    }
     /// A request that is fine in itself but cannot be done now; `code` is stable for clients.
     pub(super) fn conflict(code: &'static str, m: impl Into<String>) -> Self {
         ApiError(StatusCode::CONFLICT, m.into(), Some(code), None)

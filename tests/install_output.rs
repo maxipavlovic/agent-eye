@@ -322,11 +322,13 @@ fn board_on_and_off_print_two_short_lines() {
     let lines: Vec<&str> = on.stdout.lines().collect();
     assert_eq!(lines.len(), 3, "{}", on.stdout);
     assert_eq!(lines[0], "agent-eye board on");
+    // --no-service: no daemon was started, so nothing serves the port and there is no link to print
     assert!(
-        lines[1].starts_with("  board   on: http://127.0.0.1:7420/?t="),
+        lines[1].starts_with("  board   on; no link yet: no eye serves the board on port 7420"),
         "{}",
         lines[1]
     );
+    assert!(!on.stdout.contains("http://"), "{}", on.stdout);
     assert_eq!(
         lines[2],
         "  daemon  not restarted (--no-service); restart the daemon to apply"

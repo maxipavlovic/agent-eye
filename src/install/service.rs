@@ -178,6 +178,11 @@ pub fn resume(o: &Opts) -> Said {
     start(o, false, FileState::Unchanged)
 }
 
+/// Will `restart` run the service manager, rather than only say what to do?
+pub fn restarts(o: &Opts) -> bool {
+    o.service_path().is_some() && o.unit_serves_home()
+}
+
 /// `board on|off`: start the daemon, or restart it so the setting applies. A service file that
 /// runs another eye home is not ours to restart.
 pub fn restart(o: &Opts) -> Report {

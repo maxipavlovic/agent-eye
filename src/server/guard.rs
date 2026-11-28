@@ -1,5 +1,5 @@
 //! Who may talk to the server: the Host and Origin checks, the token (a request header, never a
-//! cookie) and the token file.
+//! cookie or an address) and the token file.
 
 use super::Shared;
 use crate::db::Db;
@@ -16,10 +16,6 @@ use rusqlite::{Transaction, TransactionBehavior};
 /// cookie, which a browser sends to every other server on 127.0.0.1 whatever its port, so a token
 /// made before that may have left the machine.
 const ROTATED: &str = "board_token_rotated";
-
-/// The one route a browser fetches itself, so it cannot send the token header: the token may come
-/// in the address (`?t=`) here and nowhere else.
-pub(super) const MANIFEST: &str = "/manifest.webmanifest";
 
 fn read_token(p: &std::path::Path) -> Option<String> {
     let t = std::fs::read_to_string(p).ok()?;
@@ -71,19 +67,20 @@ pub(super) fn query_param(q: Option<&str>, key: &str) -> Option<String> {
 }
 
 /// Every request: only the loopback names with the board's own port, and for a write an Origin
-/// that is one of them. The page and its files pass on this alone (they hold nothing private);
-/// the routes behind `token` need the secret as well.
+/// that is one of them. The page, its files and the landing pass on this alone (they hold nothing
+/// private); the routes behind `token` need the secret as well.
 pub(super) async fn host_and_origin(
     State(st): State<Shared>,
     req: Request,
     next: Next,
 ) -> Response {
-    // Only the loopback names with the board's own port: a page on another site that was pointed
-    // at 127.0.0.1 (DNS rebinding) still sends its own name in Host, and is refused here.
+    // Only the names the board is bound under, with its own port: a page on another site that was
+    // pointed at 127.0.0.1 (DNS rebinding) still sends its own name in Host, and is refused here.
+    // The board listens on 127.0.0.1 and not on `::1`, so `[::1]` is not one of them: a program
+    // that held `::1` on this port would get `localhost` pages for free.
     let hosts = [
         format!("127.0.0.1:{}", st.port),
         format!("localhost:{}", st.port),
-        format!("[::1]:{}", st.port),
     ];
     let host = req
         .headers()
@@ -111,20 +108,14 @@ pub(super) async fn host_and_origin(
     next.run(req).await
 }
 
-/// The API and the manifest: the token in `X-Eye-Token` (the manifest may take it as `?t=`). A
-/// cookie is not read, so a cookie an older eye set opens nothing.
+/// The API: the token in `X-Eye-Token`, and nowhere else. A cookie is not read, so a cookie an older
+/// eye set opens nothing, and neither does an address.
 pub(super) async fn token(State(st): State<Shared>, req: Request, next: Next) -> Response {
     let given = req
         .headers()
         .get("x-eye-token")
-        .and_then(|v| v.to_str().ok())
-        .map(String::from)
-        .or_else(|| {
-            (req.method() == Method::GET && req.uri().path() == MANIFEST)
-                .then(|| query_param(req.uri().query(), "t"))
-                .flatten()
-        });
-    if !given.is_some_and(|t| same(&t, &st.token)) {
+        .and_then(|v| v.to_str().ok());
+    if !given.is_some_and(|t| same(t, &st.token)) {
         return (
             StatusCode::UNAUTHORIZED,
             format!(
@@ -158,19 +149,24 @@ mod tests {
     async fn the_page_and_its_files_need_no_token_and_the_api_does() {
         let d = face_dir();
         let e = env_face(Some(d.path().to_path_buf()));
-        // The page keeps the token from `?t=` and sends it itself, so it has to load without one.
-        for uri in ["/", "/?look=iris", "/assets/app-abc123.js"] {
+        // The page trades the code from `?code=` for the token itself, so it has to load without one.
+        for uri in [
+            "/",
+            "/?look=iris",
+            "/?code=abc",
+            "/assets/app-abc123.js",
+            "/manifest.webmanifest",
+        ] {
             let (st, _, body) = raw(&e, bare(uri)).await;
             assert_eq!(st, StatusCode::OK, "{uri}");
             assert!(!body.contains(TOKEN), "{uri}");
         }
         assert_eq!(raw(&e, bare("/nothing")).await.0, StatusCode::NOT_FOUND);
-        // Everything that holds sessions, and the manifest (its start URL has the token), does need it
+        // Everything that holds sessions does need it
         for uri in [
             "/api/board",
             "/api/events",
             "/api/sessions/x/export?format=html",
-            "/manifest.webmanifest",
         ] {
             assert_eq!(
                 raw(&e, bare(uri)).await.0,
@@ -203,12 +199,15 @@ mod tests {
         // that holds the token, and the landing serves the page instead of redirecting.
         let d = face_dir();
         let e = env_face(Some(d.path().to_path_buf()));
-        let landing = format!("/?t={TOKEN}&look=ink");
-        let (st, h, body) = raw(&e, bare(&landing)).await;
+        let landing = "/?code=0123456789abcdef&look=ink";
+        // a link an older eye printed carries the token itself; the page still loads for it
+        let old_landing = format!("/?t={TOKEN}&look=ink");
+        let (st, h, body) = raw(&e, bare(landing)).await;
         assert_eq!(st, StatusCode::OK);
         assert!(body.contains("<title>face</title>") && !body.contains(TOKEN));
         for uri in [
-            landing.as_str(),
+            landing,
+            old_landing.as_str(),
             "/",
             "/assets/app-abc123.js",
             "/api/board",
@@ -258,16 +257,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_address_carries_the_token_for_the_manifest_only() {
+    async fn an_address_carries_the_token_nowhere() {
+        // 0.5.0-rc.3 took `?t=` on the manifest, and the link it printed had the token in it
         let d = face_dir();
         let e = env_face(Some(d.path().to_path_buf()));
-        let (st, _, body) = raw(&e, bare(&format!("/manifest.webmanifest?t={TOKEN}"))).await;
-        assert_eq!(st, StatusCode::OK);
-        assert!(body.contains(&format!("/?t={TOKEN}")));
         for uri in [
             format!("/api/board?t={TOKEN}"),
             format!("/api/events?t={TOKEN}"),
-            "/manifest.webmanifest?t=nope".to_string(),
+            format!("/api/prefs?token={TOKEN}"),
+            format!("/api/board?code={TOKEN}"),
         ] {
             assert_eq!(
                 raw(&e, bare(&uri)).await.0,
@@ -430,12 +428,7 @@ mod tests {
             }
             r
         };
-        for ok in [
-            "127.0.0.1:7420",
-            "localhost:7420",
-            "[::1]:7420",
-            "LocalHost:7420",
-        ] {
+        for ok in ["127.0.0.1:7420", "localhost:7420", "LocalHost:7420"] {
             assert_eq!(
                 call(&e, with_host(Some(ok))).await.0,
                 StatusCode::OK,
@@ -445,6 +438,8 @@ mod tests {
         // DNS rebinding: a page on another name that resolves to 127.0.0.1 keeps its own Host,
         // and the token alone does not help
         for bad in [
+            // the board listens on 127.0.0.1 only: a program on `::1` must not get its pages accepted
+            "[::1]:7420",
             "evil.example:7420",
             "evil.example",
             "127.0.0.1",
@@ -472,13 +467,20 @@ mod tests {
             assert_eq!(call(&e, r).await.0, StatusCode::FORBIDDEN, "{uri}");
         }
         // an Origin on a write has to be loopback too, in any case
-        let mut r = req("POST", "/api/ideas", Some(json!({"title": "x"})));
-        r.headers_mut()
-            .insert("origin", "http://[::1]:7420".parse().unwrap());
-        assert_eq!(call(&e, r).await.0, StatusCode::OK);
-        let mut r = req("POST", "/api/ideas", Some(json!({"title": "x"})));
-        r.headers_mut()
-            .insert("origin", "http://evil.example:7420".parse().unwrap());
-        assert_eq!(call(&e, r).await.0, StatusCode::FORBIDDEN);
+        for (origin, ok) in [
+            ("http://localhost:7420", true),
+            ("http://127.0.0.1:7420", true),
+            ("http://[::1]:7420", false),
+            ("http://evil.example:7420", false),
+        ] {
+            let mut r = req("POST", "/api/ideas", Some(json!({"title": "x"})));
+            r.headers_mut().insert("origin", origin.parse().unwrap());
+            let want = if ok {
+                StatusCode::OK
+            } else {
+                StatusCode::FORBIDDEN
+            };
+            assert_eq!(call(&e, r).await.0, want, "{origin}");
+        }
     }
 }

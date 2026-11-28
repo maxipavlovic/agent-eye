@@ -28,6 +28,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_secs(2);
+/// A busy board port is said in the log at the first try and then this often.
+const BUSY_SAID_EVERY: Duration = Duration::from_secs(300);
 const WORKER_EVERY: Duration = Duration::from_secs(30);
 /// How often the daemon looks whether a daily snapshot is due.
 const BACKUP_EVERY: Duration = Duration::from_secs(600);
@@ -737,15 +739,27 @@ pub fn run(paths: Paths, cfg: Config, port: u16, board: bool) -> Result<()> {
         Ok(())
     };
     let result = if board && cfg.board.enabled {
-        let p = paths.clone();
-        let served = server::serve(paths.clone(), cfg, port, move |url| {
-            // The link carries the token; the log (which people attach to bug reports) must not.
-            log(
-                &p,
-                &format!("board at {}", url.split('?').next().unwrap_or(url)),
-            );
-            Ok(())
-        });
+        let (busy_log, ready_log) = (paths.clone(), paths.clone());
+        // A port another program holds is looked at again on every tick, so the board comes up on
+        // its own once it is free. Said at the first try and now and then, not on every tick.
+        let mut said: Option<Instant> = None;
+        let mut busy = |e: &anyhow::Error| {
+            if said.is_none_or(|t| t.elapsed() >= BUSY_SAID_EVERY) {
+                said = Some(Instant::now());
+                log(
+                    &busy_log,
+                    &format!(
+                        "board not served: {e:#}; looking again every {} s",
+                        TICK.as_secs()
+                    ),
+                );
+            }
+        };
+        let served =
+            server::serve_when_free(paths.clone(), cfg, port, TICK, &mut busy, move |port| {
+                log(&ready_log, &format!("board at http://127.0.0.1:{port}"));
+                Ok(())
+            });
         match served {
             Ok(()) => Ok(()),
             Err(e) => {

@@ -80,7 +80,8 @@ pub(super) fn face_response(name: &str, body: Vec<u8>) -> Response {
 const OLD_COOKIE_GONE: &str = "eye_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict";
 
 /// `/`: the face when there is one, else a plain notice. It holds nothing private, so it needs no
-/// token: the page keeps the token from `?t=` itself and sends it with every call.
+/// token: the page trades the one-time code in `?code=` for the token itself and sends it with
+/// every call.
 pub(super) async fn face_index(State(st): State<Shared>, req: Request) -> Response {
     let old_cookie = req
         .headers()
@@ -88,7 +89,9 @@ pub(super) async fn face_index(State(st): State<Shared>, req: Request) -> Respon
         .iter()
         .filter_map(|v| v.to_str().ok())
         .any(|c| c.split(';').any(|p| p.trim().starts_with("eye_token=")));
-    let landing = super::guard::query_param(req.uri().query(), "t").is_some();
+    let landing = ["code", "t"]
+        .iter()
+        .any(|k| super::guard::query_param(req.uri().query(), k).is_some());
     let mut resp = match face_file(&st, "index.html") {
         Some(body) => face_response("index.html", body),
         None => static_page("text/html; charset=utf-8", NO_FACE_HTML),
@@ -102,14 +105,14 @@ pub(super) async fn face_index(State(st): State<Shared>, req: Request) -> Respon
     resp
 }
 
-/// The installable-app description. It needs the token like the API, and its start URL carries the
-/// token, so the installed app logs itself in on every launch, whatever its own storage holds.
-pub(super) async fn app_manifest(State(st): State<Shared>) -> Response {
+/// The installable-app description. It holds nothing private, and its start URL carries nothing
+/// that works later: a browser keeps it, and syncs it, for as long as the app is installed.
+pub(super) async fn app_manifest() -> Response {
     let body = json!({
         "name": "agent-eye",
         "short_name": "eye",
         "description": "Where each coding-agent session stands and what is waiting on you.",
-        "start_url": format!("/?t={}", st.token),
+        "start_url": "/",
         "scope": "/",
         "display": "standalone",
         "background_color": "#f2efe6",
@@ -251,7 +254,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_manifest_needs_the_token_and_its_start_url_carries_it() {
+    async fn the_manifest_is_public_and_its_start_url_carries_nothing_that_works_later() {
         let d = face_dir();
         std::fs::write(d.path().join("favicon.svg"), "<svg/>").unwrap();
         let e = env_face(Some(d.path().to_path_buf()));
@@ -263,19 +266,24 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(raw(&e, bare("/favicon.svg")).await.0, StatusCode::OK);
-        for uri in ["/api/board", "/manifest.webmanifest"] {
-            assert_eq!(
-                raw(&e, bare(uri)).await.0,
-                StatusCode::UNAUTHORIZED,
-                "{uri}"
-            );
+        assert_eq!(
+            raw(&e, bare("/api/board")).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        // A browser keeps this file, and syncs it, for as long as the app is installed: no secret in it.
+        // The address it was fetched with (an older eye linked it with `?t=`) changes nothing.
+        for uri in [
+            "/manifest.webmanifest",
+            "/manifest.webmanifest?t=anything",
+            "/manifest.webmanifest?code=anything",
+        ] {
+            let (st, h, body) = raw(&e, bare(uri)).await;
+            assert_eq!(st, StatusCode::OK, "{uri}");
+            assert_eq!(h[header::CONTENT_TYPE], "application/manifest+json");
+            let m: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(m["start_url"], "/", "{uri}");
+            assert!(!body.contains(TOKEN), "{uri}");
         }
-        // With the token, the manifest's start URL carries it, so the installed app logs itself in.
-        let (st, h, body) = raw(&e, req("GET", "/manifest.webmanifest", None)).await;
-        assert_eq!(st, StatusCode::OK);
-        assert_eq!(h[header::CONTENT_TYPE], "application/manifest+json");
-        let m: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(m["start_url"], format!("/?t={TOKEN}"));
     }
 
     #[tokio::test]

@@ -1,16 +1,19 @@
 //! Running the server: the change watcher behind the event stream, the listener, shutdown.
 
 use super::guard::ensure_token;
-use super::{new_state, router, Shared};
+use super::serving::Noted;
+use super::{landing, new_state, router, Shared};
 use crate::config::Config;
 use crate::db::Db;
 use crate::paths::Paths;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
@@ -84,17 +87,49 @@ pub async fn shutdown_signal() {
     }
 }
 
-/// The link that opens the board and logs the browser in.
-pub fn board_url(port: u16, token: &str) -> String {
-    format!("http://127.0.0.1:{port}/?t={token}")
+/// The link that opens the board: a code that works once, never the token.
+pub fn board_url(port: u16, code: &str) -> String {
+    format!("http://127.0.0.1:{port}/?code={code}")
 }
 
-/// Serve the board until Ctrl-C. `on_ready` gets the URL once the port is bound.
+/// A link to the board on `port` with a new code in it. It does not check that an eye serves the
+/// port (see `is_served`): that is the caller's job, because what to say when none does depends on who asked.
+pub fn landing_link(paths: &Paths, port: u16) -> Result<String> {
+    Ok(board_url(port, &landing::mint(paths)?))
+}
+
+/// Serve the board until Ctrl-C. `on_ready` gets the port once it is bound and noted as served.
 pub fn serve(
     paths: Paths,
     cfg: Config,
     port: u16,
-    on_ready: impl FnOnce(&str) -> Result<()>,
+    on_ready: impl FnOnce(u16) -> Result<()>,
+) -> Result<()> {
+    serve_with(paths, cfg, port, None, on_ready)
+}
+
+/// What a busy port does while the daemon waits for it: called after each failed try with the reason.
+pub type OnBusy<'a> = &'a mut dyn FnMut(&anyhow::Error);
+
+/// The daemon's way to serve: a port that is busy does not end it. The bind is tried again every
+/// `every` until the port is free or a stop comes.
+pub fn serve_when_free(
+    paths: Paths,
+    cfg: Config,
+    port: u16,
+    every: Duration,
+    on_busy: OnBusy<'_>,
+    on_ready: impl FnOnce(u16) -> Result<()>,
+) -> Result<()> {
+    serve_with(paths, cfg, port, Some((every, on_busy)), on_ready)
+}
+
+fn serve_with(
+    paths: Paths,
+    cfg: Config,
+    port: u16,
+    wait: Option<(Duration, OnBusy<'_>)>,
+    on_ready: impl FnOnce(u16) -> Result<()>,
 ) -> Result<()> {
     let token = ensure_token(&paths)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -102,23 +137,59 @@ pub fn serve(
         .enable_all()
         .build()?;
     rt.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .with_context(|| format!("port {port} is busy; try --port"))?;
+        // One watch on the signals for the whole run, so a stop that comes while the port is still
+        // being waited for is not missed.
+        let (stop_tx, stopped) = watch::channel(false);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            let _ = stop_tx.send(true);
+        });
+        let Some(listener) = bind(port, wait, &stopped).await? else {
+            return Ok(());
+        };
         let port = listener.local_addr()?.port();
-        let state = new_state(paths, cfg, token.clone(), port);
+        let state = new_state(paths.clone(), cfg, token, port);
         spawn_watcher(state.clone());
-        on_ready(&board_url(port, &token))?;
-        let server = axum::serve(listener, router(state)).with_graceful_shutdown(shutdown_signal());
+        // `eye board` prints a link only for a port that a running eye has noted as its own
+        let _noted = Noted::new(&paths, port);
+        on_ready(port)?;
+        let server =
+            axum::serve(listener, router(state)).with_graceful_shutdown(stop(stopped.clone()));
         // An open event stream never ends by itself: after the signal, requests get a moment to
         // finish, and then the server stops without them.
         tokio::select! {
             r = server => r?,
             _ = async {
-                shutdown_signal().await;
+                stop(stopped.clone()).await;
                 tokio::time::sleep(SHUTDOWN_GRACE).await;
             } => {}
         }
         Ok(())
     })
+}
+
+async fn stop(mut stopped: watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|s| *s).await;
+}
+
+/// The listener on 127.0.0.1, or `None` when a stop came while a busy port was being waited for.
+async fn bind(
+    port: u16,
+    mut wait: Option<(Duration, OnBusy<'_>)>,
+    stopped: &watch::Receiver<bool>,
+) -> Result<Option<TcpListener>> {
+    loop {
+        let busy = match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(l) => return Ok(Some(l)),
+            Err(e) => anyhow::Error::new(e).context(format!("port {port} is busy; try --port")),
+        };
+        let Some((every, on_busy)) = wait.as_mut() else {
+            return Err(busy);
+        };
+        on_busy(&busy);
+        tokio::select! {
+            _ = stop(stopped.clone()) => return Ok(None),
+            _ = tokio::time::sleep(*every) => {}
+        }
+    }
 }
