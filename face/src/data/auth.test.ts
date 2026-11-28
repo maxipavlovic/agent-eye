@@ -126,14 +126,14 @@ describe('a link that any website can open', () => {
     expect(location.search).toBe('');
   });
 
-  it('does not log the board out: a token the engine refuses is not kept, and the good one stays', async () => {
+  it('does not log the board out: a token in the address is not read, and the good one stays', async () => {
     const { calls } = engine();
     at(`/?t=${OTHER}`);
     await signIn();
     expect(token()).toBe(TOKEN);
     expect(localStorage.getItem('eye.token')).toBe(TOKEN);
     expect(location.search).toBe('');
-    expect(calls).toEqual(['GET /api/prefs']);
+    expect(calls).toEqual([]);
   });
 
   it('a token that was not accepted is not stored on a page that had none either', async () => {
@@ -152,21 +152,21 @@ describe('a link that any website can open', () => {
       stored = localStorage.getItem('eye.token');
       return new Response('', { status: 401 });
     }));
-    at(`/?t=${OTHER}`);
+    at(`/?code=${CODE}`);
     await signIn();
     expect(stored).toBeNull();
+    expect(localStorage.getItem('eye.token')).toBeNull();
   });
 });
 
 describe('a link an older eye printed, with the token in it', () => {
-  it('still opens the board for this release, after the engine has accepted the token, and leaves the address', async () => {
+  it('opens nothing, asks the engine nothing and is taken out of the address', async () => {
     const { calls } = engine();
     at(`/?t=${TOKEN}&look=iris`);
     await signIn();
-    expect(token()).toBe(TOKEN);
-    expect(localStorage.getItem('eye.token')).toBe(TOKEN);
+    expect(localStorage.getItem('eye.token')).toBeNull();
     expect(location.search).toBe('?look=iris');
-    expect(calls).toEqual(['GET /api/prefs']);
+    expect(calls).toEqual([]);
   });
 });
 
