@@ -92,6 +92,12 @@ keeps the old database as a `pre-import` snapshot (last 3 kept).
   A session whose folder does not exist here still opens from the archive; the preview says so, and
   resume needs the folder.
 
+A pack is a file somebody else may have made, and its database can name any path. After the
+rewrite, `eye import` drops what it cannot trust: a transcript path that is not one of the agent's
+own transcripts (the session then opens from its archive copy, or has none), an archive path that is
+not inside this machine's `archive/`, and a project folder name that climbs out of it. eye reads
+those paths to show and copy a session, so a pack cannot make it show another file of yours.
+
 ## Mirror (optional)
 
 ```toml
@@ -105,7 +111,10 @@ not plugged in) is skipped and never created; the local snapshot is made anyway.
 `mirror_archive`, files of `~/.agent-eye/archive/` whose size or time changed are copied into
 `<mirror>/archive/`; nothing is ever deleted there. Transcripts of sessions in folders that
 `[exclude] paths` leaves out are not copied. A synced mirror folder carries the data off the
-machine: see [security.md](security.md).
+machine: see [security.md](security.md). The mirror can be a share other people write to, so every
+copy goes into a new file (mode 0600, a random name) that is renamed into place: a link someone
+left in the folder is never written through, and a temp file a crash left is removed once it is an
+hour old.
 
 Give each machine its own mirror folder. Snapshot names do not say which machine made them, and
 each machine rotates the folder with its own keep rules, so two machines that share one delete each
