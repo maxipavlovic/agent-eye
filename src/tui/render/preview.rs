@@ -1,10 +1,26 @@
 //! The preview pane: a row's details and the transcript's talk, as lines to draw.
 
 use super::*;
+use crate::model::{Idea, Session};
 
 pub(super) fn preview_lines<'a>(app: &App, r: &Row, pal: &Pal) -> Vec<Line<'a>> {
     let mut v: Vec<Line> = vec![];
-    let label = |t: &str| Span::styled(format!("{t} "), pal.dim());
+    head_lines(app, r, pal, &mut v);
+    match (&r.session, &r.idea) {
+        (Some(s), _) => session_lines(app, r, s, pal, &mut v),
+        (_, Some(i)) => idea_lines(app, r, i, pal, &mut v),
+        _ => {}
+    }
+    v
+}
+
+/// A fact's name, dimmed, before its text.
+fn label(pal: &Pal, t: &str) -> Span<'static> {
+    Span::styled(format!("{t} "), pal.dim())
+}
+
+/// The title, where the row is, its column and age, and its reminder.
+fn head_lines(app: &App, r: &Row, pal: &Pal, v: &mut Vec<Line>) {
     v.push(Line::styled(r.title.clone(), pal.bold()));
     let mut where_ = vec![];
     if !r.project.is_empty() {
@@ -46,251 +62,293 @@ pub(super) fn preview_lines<'a>(app: &App, r: &Row, pal: &Pal) -> Vec<Line<'a>> 
     if let Some(rem) = &r.remind {
         v.push(Line::styled(rem.summary(app.now), pal.fg(Color::Yellow)));
     }
-    match (&r.session, &r.idea) {
-        (Some(s), _) => {
-            if let Some(o) = s.origin.as_deref().filter(|o| *o != "terminal") {
-                v.push(Line::styled(
-                    format!(
-                        "started from: {}",
-                        crate::agents::origin::phrase(o, s.origin_raw.as_deref())
-                    ),
-                    pal.dim(),
-                ));
-            }
-            if s.live_status.is_some() {
-                v.push(Line::styled(
-                    "Open now in another terminal",
-                    pal.fg(Color::Green),
-                ));
-            }
-            if let Some(line) = crate::worked::summary::session_line(&app.db.conn, &s.id, app.now) {
-                v.push(Line::styled(format!("worked {line}"), pal.dim()));
-            }
-            if let Ok(Some(sum)) =
-                crate::usage::report::of_session(&app.db.conn, &app.usage_cfg, &s.id)
-            {
-                v.push(Line::styled(
-                    format!("usage {}", crate::usage::report::session_line(&sum)),
-                    pal.dim(),
-                ));
-            }
-            if let Some(line) = crate::loose::summary_line(&app.detail.loose) {
-                v.push(Line::raw(format!("{line}   (Ctrl-L)")));
-            }
-            if let Some(run) = &app.detail.night {
-                v.push(Line::from(vec![
-                    label("Night run"),
-                    Span::raw(night_line(run)),
-                ]));
-                if let Some(rep) = run.report.as_deref().filter(|t| !t.trim().is_empty()) {
-                    let first = rep.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-                    v.push(Line::raw(crate::util::printable(&crate::util::head_chars(
-                        first, 200,
-                    ))));
-                }
-            }
-            for t in activity::tasks(s, app.now) {
-                v.push(Line::from(vec![
-                    label("Running"),
-                    Span::raw(format!("background: {}", activity::task_line(t, app.now))),
-                ]));
-            }
-            for l in activity::loops(s, app.now) {
-                v.push(Line::from(vec![
-                    label("Running"),
-                    Span::raw(activity::loop_line(l, app.now)),
-                ]));
-            }
-            if let Some(url) = activity::remote_url(s) {
-                v.push(Line::from(vec![
-                    label("Remote control on"),
-                    Span::raw(url.to_string()),
-                ]));
-            }
-            let state = s
-                .state_line
+}
+
+/// A session's preview, section by section.
+fn session_lines(app: &App, r: &Row, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    status_lines(app, s, pal, v);
+    running_lines(app, s, pal, v);
+    state_lines(app, r, s, pal, v);
+    topic_lines(app, pal, v);
+    output_lines(app, pal, v);
+    work_lines(app, s, pal, v);
+    resume_lines(app, s, pal, v);
+}
+
+/// Where the session was started, whether it is open, and what it worked on and cost.
+fn status_lines(app: &App, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    if let Some(o) = s.origin.as_deref().filter(|o| *o != "terminal") {
+        v.push(Line::styled(
+            format!(
+                "started from: {}",
+                crate::agents::origin::phrase(o, s.origin_raw.as_deref())
+            ),
+            pal.dim(),
+        ));
+    }
+    if s.live_status.is_some() {
+        v.push(Line::styled(
+            "Open now in another terminal",
+            pal.fg(Color::Green),
+        ));
+    }
+    if let Some(line) = crate::worked::summary::session_line(&app.db.conn, &s.id, app.now) {
+        v.push(Line::styled(format!("worked {line}"), pal.dim()));
+    }
+    if let Ok(Some(sum)) = crate::usage::report::of_session(&app.db.conn, &app.usage_cfg, &s.id) {
+        v.push(Line::styled(
+            format!("usage {}", crate::usage::report::session_line(&sum)),
+            pal.dim(),
+        ));
+    }
+    if let Some(line) = crate::loose::summary_line(&app.detail.loose) {
+        v.push(Line::raw(format!("{line}   (Ctrl-L)")));
+    }
+    if let Some(run) = &app.detail.night {
+        v.push(Line::from(vec![
+            label(pal, "Night run"),
+            Span::raw(night_line(run)),
+        ]));
+        if let Some(rep) = run.report.as_deref().filter(|t| !t.trim().is_empty()) {
+            let first = rep.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+            v.push(Line::raw(crate::util::printable(&crate::util::head_chars(
+                first, 200,
+            ))));
+        }
+    }
+}
+
+/// What is running for the session: background tasks, loops and remote control.
+fn running_lines(app: &App, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    for t in activity::tasks(s, app.now) {
+        v.push(Line::from(vec![
+            label(pal, "Running"),
+            Span::raw(format!("background: {}", activity::task_line(t, app.now))),
+        ]));
+    }
+    for l in activity::loops(s, app.now) {
+        v.push(Line::from(vec![
+            label(pal, "Running"),
+            Span::raw(activity::loop_line(l, app.now)),
+        ]));
+    }
+    if let Some(url) = activity::remote_url(s) {
+        v.push(Line::from(vec![
+            label(pal, "Remote control on"),
+            Span::raw(url.to_string()),
+        ]));
+    }
+}
+
+/// Where the session stands, and who acts next.
+fn state_lines(app: &App, r: &Row, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    let state = s
+        .state_line
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            s.recap
                 .as_deref()
                 .filter(|t| !t.trim().is_empty())
-                .map(str::to_string)
-                .or_else(|| {
-                    s.recap
-                        .as_deref()
-                        .filter(|t| !t.trim().is_empty())
-                        .map(|t| crate::util::head_chars(t.trim(), 220))
-                });
-            if let Some(t) = state {
-                v.push(Line::from(vec![label("State"), Span::raw(t)]));
-            }
-            if let Some(w) = s.waiting_for() {
-                v.push(Line::from(vec![
-                    label("Next (you)"),
-                    Span::raw(w.to_string()),
-                ]));
-            } else if let Some(ask) = s.live_ask() {
-                v.push(Line::from(vec![label("Next (you)"), Span::raw(ask)]));
-            } else if let Some(n) = s.next_step.as_deref().filter(|t| !t.trim().is_empty()) {
-                let who = match r.column {
-                    Column::NeedsYou => "you",
-                    Column::Waiting => "someone else",
-                    Column::Running => app.agents.short_name(&s.agent),
-                    _ => match s.ai_status.as_deref() {
-                        Some("needs_you") => "you",
-                        Some("waiting_on_others") => "someone else",
-                        _ => "you",
-                    },
-                };
-                // The label already says who acts, so the owner prefix of the line is dropped.
-                let agent = app.agents.short_name(&s.agent);
-                let n = app.user.without_you(n);
-                let n = n
-                    .strip_prefix(agent)
-                    .and_then(|r| r.strip_prefix(':'))
-                    .map_or(n, str::trim_start);
-                v.push(Line::from(vec![
-                    label(&format!("Next ({who})")),
-                    Span::raw(n.to_string()),
-                ]));
-            }
-            let topics: Vec<_> = app
-                .detail
-                .streams
-                .iter()
-                .filter(|x| x.kind == "topic")
-                .collect();
-            if !topics.is_empty() {
-                v.push(Line::raw(""));
-                v.push(Line::styled("Topics", pal.dim()));
-                for t in topics.iter().take(6) {
-                    v.push(Line::raw(format!(
-                        "  {} {} ({})",
-                        topic_mark(t.status.as_deref()),
-                        t.title.as_deref().unwrap_or(&t.key),
-                        t.status.as_deref().unwrap_or("?").replace('_', " ")
-                    )));
-                }
-                if topics.len() > 6 {
-                    v.push(Line::styled(
-                        format!("  … {} more", topics.len() - 6),
-                        pal.dim(),
-                    ));
-                }
-            }
-            let outs = &app.detail.outputs;
-            if !outs.is_empty() {
-                v.push(Line::raw(""));
-                let mut counts: Vec<(String, usize)> = vec![];
-                for o in outs {
-                    match counts.iter_mut().find(|(k, _)| *k == o.kind) {
-                        Some(c) => c.1 += 1,
-                        None => counts.push((o.kind.clone(), 1)),
-                    }
-                }
-                let c = counts
-                    .iter()
-                    .map(|(k, n)| format!("{n} {k}"))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                v.push(Line::from(vec![label("Outputs"), Span::raw(c)]));
-                if let Some(o) = outs.iter().find(|o| o.kind == "pr") {
-                    v.push(Line::raw(format!(
-                        "  {}",
-                        o.url.as_deref().unwrap_or(&o.value)
-                    )));
-                }
-                let jira: Vec<&str> = outs
-                    .iter()
-                    .filter(|o| o.kind == "jira")
-                    .take(4)
-                    .map(|o| o.value.as_str())
-                    .collect();
-                if !jira.is_empty() {
-                    v.push(Line::raw(format!("  {}", jira.join(" "))));
-                }
-            }
-            let kids: Vec<_> = app
-                .detail
-                .streams
-                .iter()
-                .filter(|x| x.kind == "child")
-                .collect();
-            if !kids.is_empty() {
-                let done = kids
-                    .iter()
-                    .filter(|c| c.status.as_deref() == Some("done"))
-                    .count();
-                v.push(Line::from(vec![
-                    label("Sub-agents"),
-                    Span::raw(format!("{} ({} done)", kids.len(), done)),
-                ]));
-            }
-            if let Some(t) = &s.tokens {
-                v.push(Line::from(vec![label("Tokens"), Span::raw(tokens_line(t))]));
-            }
-            v.push(Line::raw(""));
-            match app.agents.resume_line(s) {
-                Some(line) => v.push(Line::from(vec![
-                    label("Resume"),
-                    Span::raw(shown_line(line, std::env::var("HOME").ok().as_deref())),
-                ])),
-                // a session without a transcript has its own note below
-                None if s.kind.as_deref() != Some("history_only") => {
-                    if let Err(why) = app.agents.runnable(s) {
-                        v.push(Line::styled(why, pal.dim()));
-                    }
-                }
-                None => {}
-            }
-            if let Some(cwd) = s
-                .cwd
-                .as_deref()
-                .filter(|c| !c.is_empty() && !std::path::Path::new(c).is_dir())
-                .filter(|_| s.kind.as_deref() != Some("history_only"))
-            {
-                // an imported session, or a folder that was moved or deleted
-                v.push(Line::styled(
-                    format!("folder not on this machine: {cwd} (resume needs it)"),
-                    pal.dim(),
-                ));
-            }
-            if s.kind.as_deref() == Some("history_only") {
-                v.push(Line::styled(
-                    "no transcript any more: this session cannot be resumed",
-                    pal.dim(),
-                ));
-            } else if s.transcript_state.as_deref() != Some("present") && s.archive_path.is_some() {
-                v.push(Line::styled(
-                    "transcript gone: restored from eye's archive on resume",
-                    pal.dim(),
-                ));
-            }
+                .map(|t| crate::util::head_chars(t.trim(), 220))
+        });
+    if let Some(t) = state {
+        v.push(Line::from(vec![label(pal, "State"), Span::raw(t)]));
+    }
+    if let Some(w) = s.waiting_for() {
+        v.push(Line::from(vec![
+            label(pal, "Next (you)"),
+            Span::raw(w.to_string()),
+        ]));
+    } else if let Some(ask) = s.live_ask() {
+        v.push(Line::from(vec![label(pal, "Next (you)"), Span::raw(ask)]));
+    } else if let Some(n) = s.next_step.as_deref().filter(|t| !t.trim().is_empty()) {
+        let who = match r.column {
+            Column::NeedsYou => "you",
+            Column::Waiting => "someone else",
+            Column::Running => app.agents.short_name(&s.agent),
+            _ => match s.ai_status.as_deref() {
+                Some("needs_you") => "you",
+                Some("waiting_on_others") => "someone else",
+                _ => "you",
+            },
+        };
+        // The label already says who acts, so the owner prefix of the line is dropped.
+        let agent = app.agents.short_name(&s.agent);
+        let n = app.user.without_you(n);
+        let n = n
+            .strip_prefix(agent)
+            .and_then(|r| r.strip_prefix(':'))
+            .map_or(n, str::trim_start);
+        v.push(Line::from(vec![
+            label(pal, &format!("Next ({who})")),
+            Span::raw(n.to_string()),
+        ]));
+    }
+}
+
+/// The topics the session covered, six at most.
+fn topic_lines(app: &App, pal: &Pal, v: &mut Vec<Line>) {
+    let topics: Vec<_> = app
+        .detail
+        .streams
+        .iter()
+        .filter(|x| x.kind == "topic")
+        .collect();
+    if !topics.is_empty() {
+        v.push(Line::raw(""));
+        v.push(Line::styled("Topics", pal.dim()));
+        for t in topics.iter().take(6) {
+            v.push(Line::raw(format!(
+                "  {} {} ({})",
+                topic_mark(t.status.as_deref()),
+                t.title.as_deref().unwrap_or(&t.key),
+                t.status.as_deref().unwrap_or("?").replace('_', " ")
+            )));
         }
-        (_, Some(i)) => {
-            if let Some(n) = i.notes.as_deref().filter(|t| !t.trim().is_empty()) {
-                v.push(Line::from(vec![label("Notes"), Span::raw(n.to_string())]));
-            }
-            if let Some(p) = i.prompt.as_deref().filter(|t| !t.trim().is_empty()) {
-                v.push(Line::from(vec![label("Prompt"), Span::raw(p.to_string())]));
-            }
-            v.push(Line::raw(""));
-            let who = app
-                .agents
-                .resolve(i.agent.as_deref())
-                .map_or("the agent", |a| a.short_name());
-            if let Some(note) = r.folder_state.as_ref().and_then(|st| st.note()) {
-                v.push(Line::styled(note, pal.dim()));
-            }
+        if topics.len() > 6 {
             v.push(Line::styled(
-                if i.prompt.is_some() {
-                    format!("Enter starts it here: {who} in its folder with the prompt as the first message")
-                } else {
-                    format!("Enter starts it here: {who} in its folder, waiting for you (the notes are not sent)")
-                },
+                format!("  … {} more", topics.len() - 6),
                 pal.dim(),
             ));
         }
-        _ => {}
     }
-    v
+}
+
+/// What the session made: a count per kind, the pull request and the Jira keys.
+fn output_lines(app: &App, pal: &Pal, v: &mut Vec<Line>) {
+    let outs = &app.detail.outputs;
+    if !outs.is_empty() {
+        v.push(Line::raw(""));
+        let mut counts: Vec<(String, usize)> = vec![];
+        for o in outs {
+            match counts.iter_mut().find(|(k, _)| *k == o.kind) {
+                Some(c) => c.1 += 1,
+                None => counts.push((o.kind.clone(), 1)),
+            }
+        }
+        let c = counts
+            .iter()
+            .map(|(k, n)| format!("{n} {k}"))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        v.push(Line::from(vec![label(pal, "Outputs"), Span::raw(c)]));
+        if let Some(o) = outs.iter().find(|o| o.kind == "pr") {
+            v.push(Line::raw(format!(
+                "  {}",
+                o.url.as_deref().unwrap_or(&o.value)
+            )));
+        }
+        let jira: Vec<&str> = outs
+            .iter()
+            .filter(|o| o.kind == "jira")
+            .take(4)
+            .map(|o| o.value.as_str())
+            .collect();
+        if !jira.is_empty() {
+            v.push(Line::raw(format!("  {}", jira.join(" "))));
+        }
+    }
+}
+
+/// The sub-agents and the tokens the session used.
+fn work_lines(app: &App, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    let kids: Vec<_> = app
+        .detail
+        .streams
+        .iter()
+        .filter(|x| x.kind == "child")
+        .collect();
+    if !kids.is_empty() {
+        let done = kids
+            .iter()
+            .filter(|c| c.status.as_deref() == Some("done"))
+            .count();
+        v.push(Line::from(vec![
+            label(pal, "Sub-agents"),
+            Span::raw(format!("{} ({} done)", kids.len(), done)),
+        ]));
+    }
+    if let Some(t) = &s.tokens {
+        v.push(Line::from(vec![
+            label(pal, "Tokens"),
+            Span::raw(tokens_line(t)),
+        ]));
+    }
+}
+
+/// How to resume the session, or why it cannot be resumed.
+fn resume_lines(app: &App, s: &Session, pal: &Pal, v: &mut Vec<Line>) {
+    v.push(Line::raw(""));
+    match app.agents.resume_line(s) {
+        Some(line) => v.push(Line::from(vec![
+            label(pal, "Resume"),
+            Span::raw(shown_line(line, std::env::var("HOME").ok().as_deref())),
+        ])),
+        // a session without a transcript has its own note below
+        None if s.kind.as_deref() != Some("history_only") => {
+            if let Err(why) = app.agents.runnable(s) {
+                v.push(Line::styled(why, pal.dim()));
+            }
+        }
+        None => {}
+    }
+    if let Some(cwd) = s
+        .cwd
+        .as_deref()
+        .filter(|c| !c.is_empty() && !std::path::Path::new(c).is_dir())
+        .filter(|_| s.kind.as_deref() != Some("history_only"))
+    {
+        // an imported session, or a folder that was moved or deleted
+        v.push(Line::styled(
+            format!("folder not on this machine: {cwd} (resume needs it)"),
+            pal.dim(),
+        ));
+    }
+    if s.kind.as_deref() == Some("history_only") {
+        v.push(Line::styled(
+            "no transcript any more: this session cannot be resumed",
+            pal.dim(),
+        ));
+    } else if s.transcript_state.as_deref() != Some("present") && s.archive_path.is_some() {
+        v.push(Line::styled(
+            "transcript gone: restored from eye's archive on resume",
+            pal.dim(),
+        ));
+    }
+}
+
+/// An idea's preview: its notes and prompt, and what Enter does with it.
+fn idea_lines(app: &App, r: &Row, i: &Idea, pal: &Pal, v: &mut Vec<Line>) {
+    if let Some(n) = i.notes.as_deref().filter(|t| !t.trim().is_empty()) {
+        v.push(Line::from(vec![
+            label(pal, "Notes"),
+            Span::raw(n.to_string()),
+        ]));
+    }
+    if let Some(p) = i.prompt.as_deref().filter(|t| !t.trim().is_empty()) {
+        v.push(Line::from(vec![
+            label(pal, "Prompt"),
+            Span::raw(p.to_string()),
+        ]));
+    }
+    v.push(Line::raw(""));
+    let who = app
+        .agents
+        .resolve(i.agent.as_deref())
+        .map_or("the agent", |a| a.short_name());
+    if let Some(note) = r.folder_state.as_ref().and_then(|st| st.note()) {
+        v.push(Line::styled(note, pal.dim()));
+    }
+    v.push(Line::styled(
+        if i.prompt.is_some() {
+            format!("Enter starts it here: {who} in its folder with the prompt as the first message")
+        } else {
+            format!("Enter starts it here: {who} in its folder, waiting for you (the notes are not sent)")
+        },
+        pal.dim(),
+    ));
 }
 
 /// Break `text` into lines of at most `w` columns, at spaces when it can. Control characters
