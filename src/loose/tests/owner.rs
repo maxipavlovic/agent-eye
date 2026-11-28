@@ -189,8 +189,14 @@ fn a_process_says_once_how_long_ago_it_started_and_just_now_when_it_did() {
     );
     let lines: Vec<String> = find(&inp, &fake, NOW).into_iter().map(|f| f.line).collect();
     assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines.iter().any(|l| l.ends_with("started 6m ago")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.ends_with("started just now")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.ends_with("started 6m ago")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.ends_with("started just now")),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -218,6 +224,12 @@ fn a_container_says_once_how_long_ago_it_was_created_and_just_now_when_it_was() 
     );
     let lines: Vec<String> = find(&inp, &fake, NOW).into_iter().map(|f| f.line).collect();
     assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines.iter().any(|l| l.ends_with("created 6m ago")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.ends_with("created just now")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.ends_with("created 6m ago")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.ends_with("created just now")),
+        "{lines:?}"
+    );
 }
