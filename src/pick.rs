@@ -367,6 +367,7 @@ pub fn prepare(
                 "this session has no transcript any more; it cannot be resumed"
             );
             let (agent, cwd) = agents.runnable(s).map_err(anyhow::Error::msg)?;
+            crate::night::outside::check_cwd(db, cwd)?;
             crate::archive::restore_if_missing(db, paths, agents, s)?;
             anyhow::ensure!(
                 std::path::Path::new(cwd).is_dir(),

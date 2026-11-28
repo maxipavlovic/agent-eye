@@ -329,6 +329,7 @@ pub fn bring(p: &dyn Probe, run: &super::Run) -> Result<String> {
         bail!("this run has no copy any more");
     };
     anyhow::ensure!(Path::new(copy).is_dir(), "the copy {copy} is gone");
+    super::outside::verify_folder(run)?;
     let repo = Path::new(&run.folder);
     let root = repo_root(p, repo).context("the original folder is not a git repo any more")?;
     anyhow::ensure!(

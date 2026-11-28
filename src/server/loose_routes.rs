@@ -138,11 +138,14 @@ pub(super) async fn api_loose_send(
         .agents
         .resume_line_with(&s, &loose::send_prompt(&items))
         .ok_or_else(|| ApiError::bad("this session has no resume command"))?;
+    let cwd = s.cwd.clone().unwrap_or_default();
     let plan = resume::plan_command(line, &resume::target(&st.cfg, &st.paths));
     let mut v = json!({"mode": plan.mode().as_str(), "command": plan.command,
                        "applescript": plan.applescript, "dry_run": b.dry_run.unwrap_or(true)});
     if !b.dry_run.unwrap_or(true) {
         let note = blocking(move || {
+            crate::night::outside::check_cwd(&db, &cwd)
+                .map_err(|e| ApiError::bad(format!("{e:#}")))?;
             crate::archive::restore_if_missing(&db, &st.paths, &st.agents, &s)
                 .map_err(|e| ApiError::bad(format!("{e:#}")))?;
             resume::execute(&plan).map_err(|e| ApiError::bad(format!("{e:#}")))

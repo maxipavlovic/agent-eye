@@ -551,7 +551,9 @@ impl Sys for RealSys<'_> {
             .and_then(|s| s.last_assistant_text)
             .map(|t| head_chars(&crate::summarize::mask_secrets(t.trim()), 6000))
             .filter(|t| !t.is_empty());
-        let diff_stat = super::iso::diff_stat(&self.probe, run);
+        let outside = super::outside::report(&self.probe, &super::run_dir(self.paths, run.id), run);
+        let diff_stat =
+            super::outside::with_report(&outside, super::iso::diff_stat(&self.probe, run));
         if self.cfg.loose.enabled && sid.is_some() {
             let _ = crate::loose::scan_and_store(db, self.cfg, self.agents, now_ms());
         }

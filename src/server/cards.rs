@@ -275,7 +275,8 @@ pub(super) async fn api_resume(
     if s.kind.as_deref() == Some("history_only") {
         return Err(ApiError::bad("this session has no transcript to resume"));
     }
-    let (agent, _) = st.agents.runnable(&s).map_err(ApiError::bad)?;
+    let (agent, cwd) = st.agents.runnable(&s).map_err(ApiError::bad)?;
+    let cwd = cwd.to_string();
     let line = if fork {
         st.agents
             .fork_line(&s)
@@ -290,6 +291,8 @@ pub(super) async fn api_resume(
     if !dry {
         // restoring a transcript reads files and opening a tab or copying runs a program: neither on the async threads
         let note = blocking(move || {
+            crate::night::outside::check_cwd(&db, &cwd)
+                .map_err(|e| ApiError::bad(format!("{e:#}")))?;
             crate::archive::restore_if_missing(&db, &st.paths, &st.agents, &s)
                 .map_err(|e| ApiError::bad(format!("{e:#}")))?;
             resume::execute(&plan).map_err(|e| ApiError::bad(format!("{e:#}")))

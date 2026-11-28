@@ -8,18 +8,24 @@
 //!   and the few git folders a commit in a worktree has to write. `failIfUnavailable` makes Claude
 //!   refuse to start rather than run unsandboxed, and `allowUnsandboxedCommands = false` removes
 //!   the retry outside the sandbox.
-//! * `sandbox.network`: the package registries of `[night] network` and no git host, so a command
-//!   that reaches a remote over HTTPS fails however it is written. `ssh` ignores the proxy, so it
-//!   cannot connect either (Claude's docs), and `ssh` and `scp` are denied as well.
+//! * `sandbox.network`: the hosts of `[night] network` (none unless the user lists some) and no git
+//!   host, so a command that reaches a remote over HTTPS fails however it is written. `ssh` ignores
+//!   the proxy, so it cannot connect either (Claude's docs), and `ssh` and `scp` are denied as well.
+//! * `sandbox.filesystem.denyRead` and `Read` deny rules (the sandbox covers Bash, the rules the
+//!   file-reading tool) for the credential files of the user's tools and the parts of eye's own
+//!   folder that hold transcripts and the board's token (see [`secret_paths`]).
 //! * `sandbox.filesystem.denyWrite` and `Edit` deny rules for the original folder, so a rule in the
 //!   user's own settings that opens it (an `Edit(//Users/me/code/**)` allow, an `allowWrite`, an
 //!   `additionalDirectories`) cannot win: deny is checked before allow in every scope.
 //!
-//! Reads are not blocked. In a worktree run the original `.git` has to stay writable for the
-//! worktree's commits, so that folder is denied entry by entry, `.git` aside from `hooks`, `config`,
-//! `HEAD` and `index` (a Bash command that builds a path some other way can still make a new
-//! top-level file there: Claude auto-allows a worktree's main checkout). In a copy run, and for a
-//! plain folder, the original is denied whole.
+//! Reads are blocked only for those secrets. In a worktree run the original `.git` has to stay
+//! writable for the worktree's commits, so that folder is denied entry by entry: in `.git` what runs
+//! code (`hooks`, `config`, `modules`, the other worktrees), the user's refs and `HEAD` and `index`
+//! (a Bash command that builds a path some other way can still make a new top-level file there:
+//! Claude auto-allows a worktree's main checkout, which is why [`super::outside`] lists what changed).
+//! The run's own `.git` pointer and the files of its git folder that say where its git folder is are
+//! denied too: they are what git follows to a configuration the run chose. In a copy run, and for
+//! a plain folder, the original is denied whole.
 
 use crate::config::Config;
 use anyhow::{bail, Result};
@@ -37,6 +43,9 @@ pub struct Barrier {
     pub allow_read: Vec<PathBuf>,
     /// Not writable for the sandbox, whatever else allows it.
     pub deny_write: Vec<PathBuf>,
+    /// Not readable for the sandbox, and not for the file-reading tool either: credentials and
+    /// eye's own transcripts (see [`secret_paths`]). `allow_read` still wins for the paths it names.
+    pub deny_read: Vec<PathBuf>,
     /// `Edit` deny rules (they cover the Edit, Write and NotebookEdit tools; the sandbox reads
     /// them as write rules too).
     pub deny_edit: Vec<String>,
@@ -55,11 +64,22 @@ fn spellings(p: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// The git folder a worktree keeps its own files in, read from its `.git` pointer file.
+/// The git folder a worktree keeps its own files in, read from its `.git` pointer file. Git writes
+/// the path relative to the worktree when `worktree.useRelativePaths` is on.
 fn worktree_gitdir(root: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(root.join(".git")).ok()?;
     let line = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?;
-    Some(PathBuf::from(line.trim()))
+    let path = Path::new(line.trim());
+    if path.is_absolute() {
+        Some(path.to_path_buf())
+    } else {
+        root.join(path).canonicalize().ok()
+    }
+}
+
+/// Are these two paths the same folder, however they are spelled?
+fn same_dir(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Make the folders the sandbox is told about exist: a rule for a path that is missing may be
@@ -77,6 +97,50 @@ impl Barrier {
             }
         }
     }
+
+    /// Refuse writes to `p` (a folder when `dir`) to the sandbox and to the file tools.
+    fn deny_path(&mut self, p: &Path, dir: bool) {
+        if !self.deny_write.iter().any(|d| d == p) {
+            self.deny_write.push(p.to_path_buf());
+            self.deny_edit.push(edit_rule(p, dir));
+        }
+    }
+}
+
+/// What a run has no use for and a planted instruction would want: the credentials of the user's
+/// tools, and the parts of eye's own folder that hold every transcript, the snapshots of the
+/// database, the hook queue, the log and the board's token. Each is left out of the list when it
+/// is not there (a rule for a missing path may be refused on Linux), and listed in both spellings
+/// when it is reached through a link. `eye.db` and `bin` are not here: `eye` and the `/eye` skill
+/// have to keep working inside a run.
+pub fn secret_paths(home: Option<&Path>, eye_home: &Path) -> Vec<PathBuf> {
+    const HOME: [&str; 11] = [
+        ".ssh",
+        ".aws",
+        ".config/gh",
+        ".netrc",
+        ".npmrc",
+        ".cargo/credentials",
+        ".cargo/credentials.toml",
+        ".pypirc",
+        ".docker",
+        ".kube",
+        ".gnupg",
+    ];
+    const EYE: [&str; 5] = ["archive", "backups", "board.token", "logs", "queue"];
+    let mut all: Vec<PathBuf> = home
+        .map(|h| HOME.iter().map(|n| h.join(n)).collect())
+        .unwrap_or_default();
+    all.extend(EYE.iter().map(|n| eye_home.join(n)));
+    let mut out: Vec<PathBuf> = vec![];
+    for p in all.iter().filter(|p| p.symlink_metadata().is_ok()) {
+        for s in spellings(p) {
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
 }
 
 /// Work out the barrier of a run working in `root` (a worktree or a copy) and protecting
@@ -91,9 +155,12 @@ pub fn plan(root: &Path, protect: &[PathBuf], whole: bool) -> Barrier {
     }
     // a worktree: its commits write the shared objects, its own branch and its own folder
     let mut common = None;
+    let mut own = None;
     if let Some(gd) = worktree_gitdir(root) {
         if let Some(c) = gd.parent().and_then(Path::parent) {
             common = Some(c.to_path_buf());
+            own = gd.file_name().map(std::ffi::OsString::from);
+            protect_pointer(&mut b, root, &gd);
             let refs = c.join("refs/heads/night");
             let logs = c.join("logs/refs/heads/night");
             let mut dirs = vec![c.join("objects"), gd.clone()];
@@ -124,13 +191,46 @@ pub fn plan(root: &Path, protect: &[PathBuf], whole: bool) -> Barrier {
             if p.starts_with(root) {
                 continue;
             }
-            protect_folder(&mut b, &p, whole);
+            // the run's own git folder is writable only in the repo it was made in
+            let own_here = own.as_deref().filter(|_| {
+                common
+                    .as_deref()
+                    .is_some_and(|c| same_dir(c, &p.join(".git")))
+            });
+            protect_folder(&mut b, &p, whole, own_here);
+        }
+    }
+    // a copy of a repo has its own `.git`, and an agent opened in the copy runs what its settings name
+    if own.is_none() && root.join(".git").is_dir() {
+        for r in spellings(root) {
+            b.deny_path(&r.join(".git/config"), false);
+            b.deny_path(&r.join(".git/hooks"), true);
         }
     }
     b
 }
 
-fn protect_folder(b: &mut Barrier, p: &Path, whole: bool) {
+/// The run's own `.git` pointer file, and the files of its git folder that say where its git folder
+/// and its configuration are: git follows them, so a run that rewrote them would hand the user a
+/// folder whose git settings it chose (`core.fsmonitor` runs a program the first time git looks).
+/// `config.worktree` is made when it is missing, so that the rule has a file to hold on every
+/// platform; git reads an empty one as no settings.
+fn protect_pointer(b: &mut Barrier, root: &Path, gd: &Path) {
+    for r in spellings(root) {
+        b.deny_path(&r.join(".git"), false);
+    }
+    let none = gd.join("config.worktree");
+    if !none.exists() {
+        let _ = std::fs::write(&none, "");
+    }
+    for g in spellings(gd) {
+        for name in ["commondir", "gitdir", "config.worktree"] {
+            b.deny_path(&g.join(name), false);
+        }
+    }
+}
+
+fn protect_folder(b: &mut Barrier, p: &Path, whole: bool, own: Option<&std::ffi::OsStr>) {
     b.guard.push(p.to_path_buf());
     let git = p.join(".git");
     if whole || !git.is_dir() {
@@ -150,15 +250,90 @@ fn protect_folder(b: &mut Barrier, p: &Path, whole: bool) {
             b.deny_edit.push(edit_rule(&e.path(), dir));
         }
     }
+    protect_git(b, &git, own);
+}
+
+/// What in a repo's `.git` a worktree's run must not change, though its commits write there:
+/// what runs code (`hooks`, `config`, the submodules' folders and the other worktrees'), `HEAD` and
+/// `index`, and every ref of the user: each branch but the `night/` ones, the tags, the
+/// remote-tracking refs, `packed-refs` and the reflog of `HEAD`. A new tag or a moved branch is
+/// the next `git push` of the user. The run's own branch lives under `refs/heads/night`, which
+/// stays writable.
+fn protect_git(b: &mut Barrier, git: &Path, own: Option<&std::ffi::OsStr>) {
     for (name, dir) in [
         ("hooks", true),
         ("config", false),
         ("HEAD", false),
         ("index", false),
+        ("packed-refs", false),
+        ("refs/tags", true),
+        ("refs/remotes", true),
+        ("logs/HEAD", false),
     ] {
-        b.deny_write.push(git.join(name));
-        b.deny_edit.push(edit_rule(&git.join(name), dir));
+        b.deny_path(&git.join(name), dir);
     }
+    for (path, dir) in entries(&git.join("modules")) {
+        b.deny_path(&path, dir);
+    }
+    for (path, dir) in entries(&git.join("worktrees")) {
+        if path.file_name() != own {
+            b.deny_path(&path, dir);
+        }
+    }
+    for (path, dir) in branches(git) {
+        b.deny_path(&path, dir);
+    }
+}
+
+/// The entries of a folder, as paths with whether each is a folder, in name order.
+fn entries(dir: &Path) -> Vec<(PathBuf, bool)> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let mut v: Vec<_> = rd
+        .flatten()
+        .map(|e| (e.path(), e.file_type().is_ok_and(|t| t.is_dir())))
+        .collect();
+    v.sort();
+    v
+}
+
+/// The paths of the branches of a repo that a run must not move: every entry of `refs/heads` but
+/// `night`, and each branch that only `packed-refs` holds (it has no file yet, and a new file under
+/// its name would move it). The `bool` says a folder.
+fn branches(git: &Path) -> Vec<(PathBuf, bool)> {
+    let heads = git.join("refs/heads");
+    let mut out: Vec<(PathBuf, bool)> = entries(&heads)
+        .into_iter()
+        .filter(|(p, _)| p.file_name().is_some_and(|n| n != "night"))
+        .collect();
+    let packed = std::fs::read_to_string(git.join("packed-refs")).unwrap_or_default();
+    for line in packed.lines() {
+        let Some(name) = line
+            .split_once(' ')
+            .and_then(|(_, n)| n.strip_prefix("refs/heads/"))
+        else {
+            continue;
+        };
+        let plain = Path::new(name)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !plain || name.split('/').next() == Some("night") {
+            continue;
+        }
+        let p = heads.join(name);
+        if !out.iter().any(|(q, _)| p.starts_with(q)) {
+            out.push((p, false));
+        }
+    }
+    out
+}
+
+/// `Read` rules for an absolute path that may be a file or a folder.
+fn read_rules(p: &Path) -> [String; 2] {
+    let s = p.to_string_lossy();
+    let s = s.trim_start_matches('/');
+    [format!("Read(//{s})"), format!("Read(//{s}/**)")]
 }
 
 /// An `Edit` rule for an absolute path: `//` is the filesystem root in permission rules.
@@ -245,6 +420,7 @@ pub fn settings(b: &Barrier, deny: &[&str], network: &[String], sandboxed: bool)
     };
     let mut rules: Vec<String> = deny.iter().map(|s| (*s).to_string()).collect();
     rules.extend(b.deny_edit.iter().cloned());
+    rules.extend(b.deny_read.iter().flat_map(|p| read_rules(p)));
     let mut v = json!({ "permissions": { "deny": rules } });
     let mut hooks = vec![];
     for (matcher, bash) in [("Write|Edit|MultiEdit|NotebookEdit", false), ("Bash", true)] {
@@ -265,6 +441,9 @@ pub fn settings(b: &Barrier, deny: &[&str], network: &[String], sandboxed: bool)
         });
         if !b.allow_read.is_empty() {
             filesystem["allowRead"] = Value::Array(paths(&b.allow_read));
+        }
+        if !b.deny_read.is_empty() {
+            filesystem["denyRead"] = Value::Array(paths(&b.deny_read));
         }
         v["sandbox"] = json!({
             "enabled": true,

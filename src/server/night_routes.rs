@@ -228,8 +228,11 @@ pub(super) async fn api_night_open(State(st): State<Shared>, Path(id): Path<i64>
     let run = night::get(&db, id)?.ok_or_else(|| ApiError::not_found("no such run"))?;
     let dir = run
         .worktree
+        .clone()
         .filter(|d| std::path::Path::new(d).is_dir())
         .ok_or_else(|| ApiError::bad("this run has no folder any more"))?;
+    night::outside::verify_folder(&run)
+        .map_err(|e| ApiError::conflict("not_done", format!("{e:#}")))?;
     blocking(move || crate::platform::open_url(&dir).map_err(|e| ApiError::bad(format!("{e:#}"))))
         .await?;
     Ok(Json(json!({"ok": true})))
@@ -586,5 +589,73 @@ mod tests {
         )
         .await;
         assert_eq!(s, StatusCode::CONFLICT);
+    }
+    #[tokio::test]
+    async fn open_folder_and_resume_refuse_a_run_folder_whose_git_pointer_was_changed() {
+        let e = env();
+        let orig = e._tmp.path().canonicalize().unwrap().join("proj");
+        std::fs::create_dir_all(&orig).unwrap();
+        git(&orig, &["init", "-q", "-b", "main"]);
+        std::fs::write(orig.join("a.txt"), "one\n").unwrap();
+        git(&orig, &["add", "."]);
+        git(&orig, &["commit", "-qm", "first"]);
+        let i = crate::night::iso::prepare(
+            &crate::loose::System::new(),
+            &e._tmp.path().join("eye/night/1"),
+            &orig,
+            "2026-11-21",
+            "x",
+            1,
+            crate::night::Mode::Worktree,
+        )
+        .unwrap();
+        e.db.conn
+            .execute(
+                "INSERT INTO night_run(kind, agent, folder, prompt, night, status, worktree, branch, base_ref, isolation, run_session_id, created_at)
+                 VALUES('idea','claude',?1,'p','2026-11-21','done',?2,?3,?4,'worktree','aaaaaaaa-1',1)",
+                rusqlite::params![
+                    orig.to_string_lossy(),
+                    i.root.to_string_lossy(),
+                    i.branch,
+                    i.base_ref
+                ],
+            )
+            .unwrap();
+        add_session(&e.db, "aaaaaaaa-1", "Night one", None, 3, now_ms());
+        e.db.conn
+            .execute(
+                "UPDATE session SET cwd=?1 WHERE id='aaaaaaaa-1'",
+                [i.root.to_string_lossy()],
+            )
+            .unwrap();
+        // the run points its folder's git at a folder of its own
+        let evil = i.root.join("evil");
+        std::fs::create_dir_all(&evil).unwrap();
+        std::fs::write(i.root.join(".git"), format!("gitdir: {}\n", evil.display())).unwrap();
+        let (st, v) = call(&e, req("POST", "/api/night/1/open", None)).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("did not open"), "{v}");
+        let (st, v) = call(
+            &e,
+            req(
+                "POST",
+                "/api/cards/aaaaaaaa-1/resume",
+                Some(json!({"dry_run": false})),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("did not open"), "{v}");
+        // looking at the command is not opening anything
+        let (st, _) = call(
+            &e,
+            req(
+                "POST",
+                "/api/cards/aaaaaaaa-1/resume",
+                Some(json!({"dry_run": true})),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
     }
 }

@@ -6,15 +6,21 @@
 //! * `iso`: the worktree or copy a run works in, its diff, and discarding it.
 //! * `barrier`: the sandbox and deny rules that keep a Claude run out of the user's own folders.
 //! * `launch`: the command line of a run for each agent and starting it detached.
+//! * `outside`: what a run did outside its own folder, and the check before its folder is opened.
 //! * `sched`: the once-a-minute check that starts, watches, stops and finishes runs.
 //!
 //! Nothing runs unless `[night] enabled = true` and a run is planned. See `docs/night.md`.
 
 pub mod barrier;
+#[cfg(test)]
+mod barrier_tests;
 pub mod bin;
 pub mod clock;
 pub mod iso;
 pub mod launch;
+pub mod outside;
+#[cfg(test)]
+mod outside_tests;
 pub mod sched;
 #[cfg(test)]
 mod tests;
