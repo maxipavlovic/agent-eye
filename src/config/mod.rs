@@ -4,6 +4,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Rewriting `config.toml` under one lock, refusing a result that does not parse.
+pub mod edit;
+
 /// The config written on first run, with `{resume}` still to fill in; `docs/config.md` explains
 /// every key.
 const DEFAULT_TOML_TEMPLATE: &str = r#"[agents]
@@ -637,119 +640,10 @@ impl Config {
     }
 }
 
-/// Is this line the table header `header` (`[remind]`)? Spaces around and inside the brackets and a
-/// trailing `# comment` do not matter, as in TOML.
-fn is_header(line: &str, header: &str) -> bool {
-    let code = line.split('#').next().unwrap_or_default();
-    code.split_whitespace().collect::<String>() == header
-}
-
-/// Set `key = value` in the section with this header (`[board]`) of a config.toml text, keeping every
-/// other line and comment: a key that is there is replaced (its comment stays), one that is not is
-/// added under the header, and a section that is not there is added at the end.
-fn set_key(text: &str, header: &str, key: &str, value: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let line = format!("{key} = {value}");
-    let at = lines.iter().position(|l| is_header(l, header));
-    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-    match at {
-        Some(h) => {
-            let end = lines[h + 1..]
-                .iter()
-                .position(|l| l.trim_start().starts_with('['))
-                .map_or(lines.len(), |i| h + 1 + i);
-            let found = (h + 1..end).find(|&i| {
-                let t = lines[i].trim_start();
-                t.strip_prefix(key)
-                    .is_some_and(|r| r.trim_start().starts_with('='))
-            });
-            match found {
-                Some(i) => {
-                    let indent = &lines[i][..lines[i].len() - lines[i].trim_start().len()];
-                    // the old value may run over several lines (a list written one name per line)
-                    let from = lines[i].find('=').map_or(0, |e| e + 1);
-                    let (last, comment) = crate::config_edit::value_end(&lines, i, from);
-                    let new = match comment {
-                        Some(c) => format!("{indent}{line}    {c}"),
-                        None => format!("{indent}{line}"),
-                    };
-                    out.splice(i..=last, [new]);
-                }
-                None => out.insert(h + 1, line),
-            }
-        }
-        None => {
-            if out.last().is_some_and(|l| !l.trim().is_empty()) {
-                out.push(String::new());
-            }
-            out.push(header.into());
-            out.push(line);
-        }
-    }
-    out.join("\n") + "\n"
-}
-
-/// Set `enabled` in the `[board]` section of a config.toml text, keeping every other line and comment.
-pub fn set_board_enabled(text: &str, on: bool) -> String {
-    set_key(text, "[board]", "enabled", &on.to_string())
-}
-
-/// Set `notify` in the `[remind]` section of a config.toml text, keeping every other line and comment.
-pub fn set_remind_notify(text: &str, on: bool) -> String {
-    set_key(text, "[remind]", "notify", &on.to_string())
-}
-
-/// A list of words as TOML: `["claude", "codex"]`.
-pub fn toml_list(ids: &[String]) -> String {
-    let list: Vec<String> = ids.iter().map(|i| format!("{i:?}")).collect();
-    format!("[{}]", list.join(", "))
-}
-
-/// Set `enabled` in the `[agents]` section of a config.toml text to these agent ids.
-pub fn set_agents_enabled(text: &str, ids: &[String]) -> String {
-    set_key(text, "[agents]", "enabled", &toml_list(ids))
-}
-
-/// Write one `[night]` key into the config file (created from the defaults when missing).
-pub fn write_night(path: &Path, key: &str, value: &str) -> Result<()> {
-    crate::config_edit::rewrite(path, |t| set_key(t, "[night]", key, value))
-}
-
-/// Write `[board] enabled` into the config file (created from the defaults when missing).
-pub fn write_board_enabled(path: &Path, on: bool) -> Result<()> {
-    write_board(path, on, None)
-}
-
-/// Write `[board] enabled`, and `[board] port` when one is given, in one go: the daemon serves the
-/// port the file names, so `eye board on --port N` has to put it there.
-pub fn write_board(path: &Path, on: bool, port: Option<u16>) -> Result<()> {
-    crate::config_edit::rewrite(path, |t| {
-        let t = set_board_enabled(t, on);
-        match port {
-            Some(p) => set_key(&t, "[board]", "port", &p.to_string()),
-            None => t,
-        }
-    })
-}
-
-/// Write `[remind] notify` into the config file (created from the defaults when missing).
-pub fn write_remind_notify(path: &Path, on: bool) -> Result<()> {
-    crate::config_edit::rewrite(path, |t| set_remind_notify(t, on))
-}
-
-/// Write several keys (`(header, key, value)`, a value already in TOML form) in one go, under one
-/// lock, so the board's settings panel never leaves a half-saved file.
-pub fn write_keys(path: &Path, keys: &[(&str, &str, String)]) -> Result<()> {
-    crate::config_edit::rewrite(path, |t| {
-        keys.iter()
-            .fold(t.to_string(), |t, (h, k, v)| set_key(&t, h, k, v))
-    })
-}
-
-/// Write `[agents] enabled` into the config file (created from the defaults when missing).
-pub fn write_agents_enabled(path: &Path, ids: &[String]) -> Result<()> {
-    crate::config_edit::rewrite(path, |t| set_agents_enabled(t, ids))
-}
+pub use edit::{
+    set_agents_enabled, set_board_enabled, set_remind_notify, toml_list, write_agents_enabled,
+    write_board, write_board_enabled, write_keys, write_night, write_remind_notify,
+};
 
 #[cfg(test)]
 mod tests;
