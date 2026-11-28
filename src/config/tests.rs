@@ -391,3 +391,325 @@ fn load_or_create_warns_and_goes_on_with_a_future_section() {
     std::fs::write(&p, "this is = not [toml").unwrap();
     assert!(Config::load_or_create(&p).is_err());
 }
+
+// What a save writes. These pin the files eye wrote before the editing moved to `toml_edit`:
+// each expected text is the old text with the one wanted change, built without the editor.
+
+/// `default_toml()` with `from` replaced by `to`, which must be in it exactly once.
+fn template_with(from: &str, to: &str) -> String {
+    let t = default_toml();
+    assert_eq!(t.matches(from).count(), 1, "{from}");
+    t.replace(from, to)
+}
+
+#[test]
+fn a_save_changes_only_the_line_of_its_key_and_keeps_its_comment() {
+    let on = "enabled = true    # the web board is optional: eye board on\n";
+    let port = "port = 7555\n";
+    for (header, key, value, from, to) in [
+        (
+            "[board]",
+            "enabled",
+            "true",
+            "enabled = false    # the web board is optional: eye board on\n",
+            on,
+        ),
+        ("[board]", "port", "7555", "port = 7420\n", port),
+        (
+            "[board]",
+            "quiet",
+            "[\"app\", \"headless\"]",
+            "quiet = []         # sessions a program",
+            "quiet = [\"app\", \"headless\"]    # sessions a program",
+        ),
+        (
+            "[agents]",
+            "enabled",
+            "[\"claude\", \"codex\"]",
+            "enabled = [\"claude\"]  # the agents",
+            "enabled = [\"claude\", \"codex\"]    # the agents",
+        ),
+        (
+            "[night]",
+            "window",
+            "\"02:00-06:00\"",
+            "window = \"01:00-07:00\" # local",
+            "window = \"02:00-06:00\"    # local",
+        ),
+        (
+            "[summary]",
+            "model",
+            "\"gpt-5.1\"",
+            "model = \"\"         # the model",
+            "model = \"gpt-5.1\"    # the model",
+        ),
+        (
+            "[summary]",
+            "concurrency",
+            "4",
+            "concurrency = 2\n",
+            "concurrency = 4\n",
+        ),
+        (
+            "[exclude]",
+            "paths",
+            "[\"/a b\", \"/c\"]",
+            "paths = []         # folders",
+            "paths = [\"/a b\", \"/c\"]    # folders",
+        ),
+    ] {
+        let done = set_key(&default_toml(), header, key, value);
+        assert_eq!(done, template_with(from, to), "{header} {key}");
+        assert!(Config::parse(&done).is_ok(), "{header} {key}");
+    }
+}
+
+#[test]
+fn a_key_the_template_only_shows_in_a_comment_goes_first_under_its_header() {
+    let t = set_key(&default_toml(), "[clock]", "llm", "false");
+    assert_eq!(t, template_with("[clock]\n", "[clock]\nllm = false\n"));
+    let t = set_key(&default_toml(), "[night]", "isolation", "\"copy\"");
+    assert_eq!(
+        t,
+        template_with("[night]\n", "[night]\nisolation = \"copy\"\n")
+    );
+}
+
+#[test]
+fn a_new_key_goes_right_under_its_header_above_comments_and_keys() {
+    let t = set_key(
+        "[night]\n# when\nwindow = \"01:00-07:00\"\n\n[board]\nport = 1\n",
+        "[night]",
+        "parallel",
+        "3",
+    );
+    assert_eq!(
+        t,
+        "[night]\nparallel = 3\n# when\nwindow = \"01:00-07:00\"\n\n[board]\nport = 1\n"
+    );
+    // the same key in the next table is not the one set
+    let t = set_key(
+        "[board]\nport = 1\n[hide]\nenabled = 1\n",
+        "[board]",
+        "enabled",
+        "true",
+    );
+    assert_eq!(
+        t,
+        "[board]\nenabled = true\nport = 1\n[hide]\nenabled = 1\n"
+    );
+}
+
+#[test]
+fn a_missing_table_is_added_at_the_end_after_one_blank_line() {
+    for (before, after) in [
+        // the last line is a key, a comment, a blank line, spaces, or there is nothing at all
+        ("[a]\nx = 1\n", "[a]\nx = 1\n\n[board]\nport = 9\n"),
+        (
+            "[a]\nx = 1\n# end\n",
+            "[a]\nx = 1\n# end\n\n[board]\nport = 9\n",
+        ),
+        ("[a]\nx = 1\n\n", "[a]\nx = 1\n\n[board]\nport = 9\n"),
+        ("[a]\nx = 1\n\n\n", "[a]\nx = 1\n\n\n[board]\nport = 9\n"),
+        ("[a]\nx = 1\n  \n", "[a]\nx = 1\n  \n[board]\nport = 9\n"),
+        ("[a]\nx = 1", "[a]\nx = 1\n\n[board]\nport = 9\n"),
+        (
+            "# only a comment\n",
+            "# only a comment\n\n[board]\nport = 9\n",
+        ),
+        ("\n", "\n[board]\nport = 9\n"),
+        ("", "[board]\nport = 9\n"),
+    ] {
+        assert_eq!(set_key(before, "[board]", "port", "9"), after, "{before:?}");
+    }
+}
+
+#[test]
+fn a_file_is_saved_with_plain_line_endings_and_a_final_newline() {
+    assert_eq!(
+        set_key(
+            "[board]\r\nenabled = false # mine\r\nport = 1\r\n",
+            "[board]",
+            "enabled",
+            "true"
+        ),
+        "[board]\nenabled = true    # mine\nport = 1\n"
+    );
+    assert_eq!(
+        set_key("[board]\nport = 1", "[board]", "port", "2"),
+        "[board]\nport = 2\n"
+    );
+}
+
+#[test]
+fn a_key_is_replaced_whatever_its_spacing_and_the_comment_gets_four_spaces() {
+    for (old, new) in [
+        ("port=1", "port = 7"),
+        ("port =1", "port = 7"),
+        ("port   =   1", "port = 7"),
+        ("  port = 1", "  port = 7"),
+        ("\tport = 1", "\tport = 7"),
+        ("port = 1   ", "port = 7"),
+        ("port = 1# tight", "port = 7    # tight"),
+        ("port = 1 # one", "port = 7    # one"),
+        ("port = 1\t\t# tabs  ", "port = 7    # tabs  "),
+        ("port = 1  #", "port = 7    #"),
+    ] {
+        assert_eq!(
+            set_key(
+                &format!("[board]\n{old}\nquiet = []\n"),
+                "[board]",
+                "port",
+                "7"
+            ),
+            format!("[board]\n{new}\nquiet = []\n"),
+            "{old:?}"
+        );
+    }
+}
+
+#[test]
+fn strings_with_brackets_hashes_and_quotes_survive_a_save_of_the_key_beside_them() {
+    let busy = "[hide]\ncommands = [\"a#b\", '[x', \"q\\\"]\"]  # keep # this\n\
+                note = 'it is # not a comment'\n\
+                text = \"\"\"\nline ] # one\n\"\"\"\n\
+                lit = '''\na [hide] # inside\n'''\n\
+                max_prompts = 1\n";
+    let t = set_key(busy, "[hide]", "max_prompts", "5");
+    assert_eq!(t, busy.replace("max_prompts = 1", "max_prompts = 5"));
+    // and a value that is such a string is replaced whole, to its last line
+    let t = set_key(busy, "[hide]", "text", "\"x\"");
+    assert_eq!(
+        t,
+        "[hide]\ncommands = [\"a#b\", '[x', \"q\\\"]\"]  # keep # this\n\
+         note = 'it is # not a comment'\n\
+         text = \"x\"\n\
+         lit = '''\na [hide] # inside\n'''\n\
+         max_prompts = 1\n"
+    );
+    let t = set_key(busy, "[hide]", "lit", "true");
+    assert!(
+        t.contains("text = \"\"\"\nline ] # one\n\"\"\"\nlit = true\nmax_prompts = 1\n"),
+        "{t}"
+    );
+}
+
+#[test]
+fn a_list_on_several_lines_with_comments_inside_is_replaced_to_its_closing_bracket() {
+    let src = "[agents]\nenabled = [  # open\n  \"claude\",  # a ]\n  # \"codex\",\n  \"agy\",\n  ]   # shut\n\n[board]\nport = 1\n";
+    assert_eq!(
+        set_key(src, "[agents]", "enabled", "[\"codex\"]"),
+        "[agents]\nenabled = [\"codex\"]    # shut\n\n[board]\nport = 1\n"
+    );
+    // a value that never closes runs to the last line
+    assert_eq!(
+        set_key("[a]\nx = [\n  1,\n", "[a]", "x", "2"),
+        "[a]\nx = 2\n"
+    );
+    // an inline table over several lines
+    assert_eq!(
+        set_key("[a]\nx = {\n  k = 1,\n}\ny = 2\n", "[a]", "x", "3"),
+        "[a]\nx = 3\ny = 2\n"
+    );
+    // a closing bracket on a line of its own, then the next key
+    assert_eq!(
+        set_key("[a]\nx = [\n]\nb = 1\n", "[a]", "x", "[1]"),
+        "[a]\nx = [1]\nb = 1\n"
+    );
+}
+
+#[test]
+fn a_table_that_is_only_a_prefix_of_other_tables_gets_its_own_header_at_the_end() {
+    let t = set_key(
+        "[agents.claude]\ndir = \"/c\"\n",
+        "[agents]",
+        "enabled",
+        "[\"codex\"]",
+    );
+    assert_eq!(
+        t,
+        "[agents.claude]\ndir = \"/c\"\n\n[agents]\nenabled = [\"codex\"]\n"
+    );
+    // and it is the table of that name from then on
+    let t = set_key(&t, "[agents]", "enabled", "[\"claude\"]");
+    assert_eq!(
+        t,
+        "[agents.claude]\ndir = \"/c\"\n\n[agents]\nenabled = [\"claude\"]\n"
+    );
+    assert_eq!(
+        Config::parse(&t).unwrap().agents.each["claude"]
+            .dir
+            .as_deref(),
+        Some("/c")
+    );
+}
+
+#[test]
+fn a_key_is_set_in_the_table_of_its_name_and_in_no_other() {
+    let src =
+        "[board]\nenabled = false\n[agents]\nenabled = [\"claude\"]\n[night]\nenabled = false\n";
+    assert_eq!(
+        set_key(src, "[night]", "enabled", "true"),
+        "[board]\nenabled = false\n[agents]\nenabled = [\"claude\"]\n[night]\nenabled = true\n"
+    );
+    assert_eq!(
+        set_key(src, "[agents]", "enabled", "[]"),
+        "[board]\nenabled = false\n[agents]\nenabled = []\n[night]\nenabled = false\n"
+    );
+}
+
+#[test]
+fn several_keys_saved_together_land_as_they_would_one_by_one() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("config.toml");
+    std::fs::write(&p, default_toml()).unwrap();
+    write_keys(
+        &p,
+        &[
+            ("[night]", "parallel", "4".to_string()),
+            ("[night]", "isolation", "\"copy\"".to_string()),
+            ("[board]", "quiet", "[\"app\"]".to_string()),
+            ("[summary]", "enabled", "false".to_string()),
+        ],
+    )
+    .unwrap();
+    let want = {
+        let t = set_key(&default_toml(), "[night]", "parallel", "4");
+        let t = set_key(&t, "[night]", "isolation", "\"copy\"");
+        let t = set_key(&t, "[board]", "quiet", "[\"app\"]");
+        set_key(&t, "[summary]", "enabled", "false")
+    };
+    let got = std::fs::read_to_string(&p).unwrap();
+    assert_eq!(got, want);
+    assert!(
+        got.contains("[night]\nisolation = \"copy\"\nenabled = false"),
+        "{got}"
+    );
+    assert!(
+        got.contains("parallel = 4    # runs going at once"),
+        "{got}"
+    );
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_refused_and_stays_as_it_was() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("config.toml");
+    std::fs::write(&p, "[board\nenabled = false\n").unwrap();
+    let e = write_board_enabled(&p, true).unwrap_err();
+    assert!(format!("{e:#}").contains("does not parse"), "{e:#}");
+    assert_eq!(
+        std::fs::read_to_string(&p).unwrap(),
+        "[board\nenabled = false\n"
+    );
+}
+
+#[test]
+fn a_value_that_is_not_toml_is_refused_and_the_file_stays_as_it_was() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("config.toml");
+    std::fs::write(&p, "[board]\nport = 1\n").unwrap();
+    let e = write_keys(&p, &[("[board]", "port", "seven".to_string())]).unwrap_err();
+    assert!(format!("{e:#}").contains("does not parse"), "{e:#}");
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "[board]\nport = 1\n");
+}

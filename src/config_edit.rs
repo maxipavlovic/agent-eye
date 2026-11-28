@@ -238,4 +238,27 @@ mod tests {
         let e = rewrite_within(&p, Duration::from_millis(200), |s| s.to_string()).unwrap_err();
         assert!(format!("{e:#}").contains("another eye"), "{e:#}");
     }
+
+    #[test]
+    fn a_writer_that_gives_up_leaves_the_file_as_it_was() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("config.toml");
+        std::fs::write(&p, "[board]\nport = 7500\n").unwrap();
+        let held = std::fs::File::create(t.path().join("config.lock")).unwrap();
+        // SAFETY: flock on a file descriptor we own.
+        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let edit = |s: &str| s.replace("7500", "7600");
+        assert!(rewrite_within(&p, Duration::from_millis(100), edit).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "[board]\nport = 7500\n"
+        );
+        // and once the lock is let go, the same edit goes through
+        drop(held);
+        rewrite_within(&p, Duration::from_millis(100), edit).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "[board]\nport = 7600\n"
+        );
+    }
 }
