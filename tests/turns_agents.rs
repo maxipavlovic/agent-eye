@@ -2,15 +2,16 @@
 //! session that grows (or is rewritten) in the middle of a turn, and the backfill of a session an
 //! older eye already read. The Claude side is in `turns.rs`.
 
-use agent_eye::agents::Agents;
-use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::scan::scan;
 use agent_eye::turns::backfill;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::World;
 
 const CODEX: &str = include_str!("fixtures/codex-turns.jsonl");
 const AGY: &str = include_str!("fixtures/agy-turns.jsonl");
@@ -20,49 +21,14 @@ const CODEX_ID: &str = "019a7000-0000-7000-8000-00000000c0de";
 const AGY_ID: &str = "a7777777-7777-4777-8777-777777777777";
 const OPENCODE_ID: &str = "ses_turns1";
 
-struct Env {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
+/// A world whose sessions may live in temp folders, which eye leaves out by default.
+fn world(agent: &str) -> World {
+    let mut w = World::new(agent);
+    w.cfg.exclude.temp = false;
+    w
 }
 
-impl Env {
-    /// An empty folder of `agent`, the only agent that is followed.
-    fn new(agent: &str) -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join(agent);
-        std::fs::create_dir_all(&dir).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
-        let mut cfg = Config::parse(&format!(
-            "[agents]\nenabled = [\"{agent}\"]\n[agents.{agent}]\ndir = \"{}\"\n",
-            dir.display()
-        ))
-        .unwrap();
-        // the test's sessions live in temp folders, which eye leaves out by default
-        cfg.exclude.temp = false;
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            dir,
-            paths,
-            cfg,
-            db,
-        }
-    }
-
-    fn agents(&self) -> Agents {
-        agent_eye::agents::enabled(&self.cfg)
-    }
-
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
-    }
-
+impl World {
     fn forget_turns(&self) {
         self.db.conn.execute("DELETE FROM turn", []).unwrap();
         self.db.conn.execute("DELETE FROM turn_state", []).unwrap();
@@ -99,7 +65,7 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn codex_rollout(e: &Env) -> PathBuf {
+fn codex_rollout(e: &World) -> PathBuf {
     e.dir.join(format!(
         "sessions/2026/11/03/rollout-2026-11-03T09-00-00-{CODEX_ID}.jsonl"
     ))
@@ -107,7 +73,7 @@ fn codex_rollout(e: &Env) -> PathBuf {
 
 /// The log of the agy conversation, and the files that make agy list it (a database, a folder in
 /// `history.jsonl`).
-fn agy_log(e: &Env) -> PathBuf {
+fn agy_log(e: &World) -> PathBuf {
     write(&e.dir.join(format!("conversations/{AGY_ID}.db")), "");
     write(
         &e.dir.join("history.jsonl"),
@@ -164,7 +130,7 @@ fn halves(text: &str, at: usize) -> (String, String) {
 
 #[test]
 fn codex_turns_come_from_the_read_a_growing_rollout_and_the_backfill() {
-    let mut e = Env::new("codex");
+    let mut e = world("codex");
     let path = codex_rollout(&e);
     // the first read stops inside the second turn, which the rest of the file then finishes
     let (head, tail) = halves(CODEX, 12);
@@ -181,7 +147,7 @@ fn codex_turns_come_from_the_read_a_growing_rollout_and_the_backfill() {
 
 #[test]
 fn a_rewritten_codex_rollout_replaces_its_turns() {
-    let mut e = Env::new("codex");
+    let mut e = world("codex");
     let path = codex_rollout(&e);
     // a third prompt, which the shorter file that takes its place does not have
     let extra = r#"{"timestamp":"2026-11-03T09:10:00.000Z","ordinal":99,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u3","content":[{"type":"text","text":"one more"}]}}}"#;
@@ -201,7 +167,7 @@ fn a_rewritten_codex_rollout_replaces_its_turns() {
 
 #[test]
 fn agy_turns_come_from_the_read_a_growing_log_and_the_backfill() {
-    let mut e = Env::new("agy");
+    let mut e = world("agy");
     let log = agy_log(&e);
     let (head, tail) = halves(AGY, 10);
     write(&log, &head);
@@ -217,7 +183,7 @@ fn agy_turns_come_from_the_read_a_growing_log_and_the_backfill() {
 
 #[test]
 fn a_rewritten_agy_log_replaces_its_turns() {
-    let mut e = Env::new("agy");
+    let mut e = world("agy");
     let log = agy_log(&e);
     // a third prompt, which the shorter file that takes its place does not have
     let extra = r#"{"step_index":99,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-04T08:10:00Z","content":"<USER_REQUEST>\none more\n</USER_REQUEST>"}"#;
@@ -237,7 +203,7 @@ fn a_rewritten_agy_log_replaces_its_turns() {
 
 /// The OpenCode session of the fixture as files of its older layout; only the first `upto`
 /// messages are written.
-fn opencode_files(e: &Env, upto: usize) {
+fn opencode_files(e: &World, upto: usize) {
     let f: Value = serde_json::from_str(OPENCODE).unwrap();
     let root = e.dir.join("storage");
     let session = serde_json::json!({"id": OPENCODE_ID, "directory": "/tmp/demo", "title": "Turns",
@@ -269,7 +235,7 @@ fn opencode_files(e: &Env, upto: usize) {
 
 #[test]
 fn opencode_turns_come_from_the_read_a_session_that_grows_and_the_backfill() {
-    let mut e = Env::new("opencode");
+    let mut e = world("opencode");
     // the first read stops after the aborted message; the session is read whole again when it grows
     opencode_files(&e, 3);
     e.scan();
@@ -312,7 +278,7 @@ impl Agent {
     }
 
     /// A session with all that its fixture holds but the last lines, which `grow` adds.
-    fn write_short(self, e: &Env) {
+    fn write_short(self, e: &World) {
         match self {
             Agent::Codex => write(&codex_rollout(e), &halves(CODEX, 15).0),
             Agent::Agy => write(&agy_log(e), &halves(AGY, 11).0),
@@ -320,7 +286,7 @@ impl Agent {
         }
     }
 
-    fn grow(self, e: &Env) {
+    fn grow(self, e: &World) {
         match self {
             Agent::Codex => append(&codex_rollout(e), &halves(CODEX, 15).1),
             Agent::Agy => append(&agy_log(e), &halves(AGY, 11).1),
@@ -328,7 +294,7 @@ impl Agent {
         }
     }
 
-    fn remove(self, e: &Env) {
+    fn remove(self, e: &World) {
         let gone = match self {
             Agent::Codex => codex_rollout(e),
             // the conversation is the folder that holds the log
@@ -343,8 +309,8 @@ impl Agent {
 }
 
 /// A session that has grown and been read again, as the daemon would have it.
-fn read_session(a: Agent) -> Env {
-    let mut e = Env::new(a.id());
+fn read_session(a: Agent) -> World {
+    let mut e = world(a.id());
     a.write_short(&e);
     e.scan();
     a.grow(&e);
@@ -365,7 +331,7 @@ fn a_full_scan_replaces_the_turns_of_every_agent_instead_of_adding() {
 fn the_backfill_of_every_agent_leaves_the_cursor_alone() {
     for a in AGENTS {
         let mut e = read_session(a);
-        let cursors = |e: &Env| -> Vec<(String, String)> {
+        let cursors = |e: &World| -> Vec<(String, String)> {
             e.db.conn
                 .prepare("SELECT path, marker FROM cursor ORDER BY path")
                 .unwrap()
@@ -386,7 +352,7 @@ fn the_backfill_of_every_agent_leaves_the_cursor_alone() {
 fn a_codex_or_agy_session_that_is_not_counted_yet_waits_for_the_backfill_when_it_grows() {
     // OpenCode is read whole each time, so its read stands for the whole session and counts it
     for a in [Agent::Codex, Agent::Agy] {
-        let mut e = Env::new(a.id());
+        let mut e = world(a.id());
         a.write_short(&e);
         e.scan();
         e.forget_turns();
@@ -417,7 +383,7 @@ fn a_session_of_any_agent_whose_files_are_gone_waits_for_nothing() {
 #[test]
 fn an_empty_home_of_any_agent_has_nothing_to_backfill() {
     for a in AGENTS {
-        let mut e = Env::new(a.id());
+        let mut e = world(a.id());
         e.scan();
         e.backfill();
         assert!(e.counts().is_empty(), "{}", a.id());
@@ -455,7 +421,7 @@ fn a_session_whose_transcript_is_gone_gets_its_turns_from_eyes_archive_copy() {
 
 #[test]
 fn an_opencode_session_that_grows_one_message_at_a_time_ends_with_the_turns_of_a_whole_read() {
-    let mut e = Env::new("opencode");
+    let mut e = world("opencode");
     for upto in 1..=6 {
         opencode_files(&e, upto);
         e.scan();
@@ -497,7 +463,7 @@ fn every_prompt_of_every_agent_has_its_exchange_in_the_conversation() {
 }
 
 /// Every row of the turn table in the order the reader stored it.
-fn turn_rows(e: &Env) -> Vec<(String, i64, i64)> {
+fn turn_rows(e: &World) -> Vec<(String, i64, i64)> {
     e.db.conn
         .prepare("SELECT kind, ts, n FROM turn ORDER BY rowid")
         .unwrap()
@@ -512,18 +478,18 @@ fn turn_rows(e: &Env) -> Vec<(String, i64, i64)> {
 #[test]
 fn a_growing_file_gives_the_rows_of_a_whole_read_for_every_split_and_every_order() {
     for (a, text) in [(Agent::Codex, CODEX), (Agent::Agy, AGY)] {
-        let place = |e: &Env| match a {
+        let place = |e: &World| match a {
             Agent::Codex => codex_rollout(e),
             _ => agy_log(e),
         };
-        let mut whole = Env::new(a.id());
+        let mut whole = world(a.id());
         write(&place(&whole), text);
         whole.scan();
         let want = turn_rows(&whole);
         for at in 1..text.lines().count() {
             let (head, tail) = halves(text, at);
             // read, grown, back-filled, read
-            let mut e = Env::new(a.id());
+            let mut e = world(a.id());
             write(&place(&e), &head);
             e.scan();
             append(&place(&e), &tail);
@@ -531,7 +497,7 @@ fn a_growing_file_gives_the_rows_of_a_whole_read_for_every_split_and_every_order
             e.scan();
             assert_eq!(turn_rows(&e), want, "{} read first, split {at}", a.id());
             // an older eye's session: back-filled, grown, read
-            let mut e = Env::new(a.id());
+            let mut e = world(a.id());
             write(&place(&e), &head);
             e.scan();
             e.forget_turns();

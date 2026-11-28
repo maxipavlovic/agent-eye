@@ -6,6 +6,10 @@
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::agents::{self, Agents};
 use agent_eye::archive;
 use agent_eye::config::Config;
@@ -17,6 +21,7 @@ use agent_eye::worked::summary::local_offset_ms;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::index_temp;
 
 const SID: &str = "dddddddd-0000-4000-8000-000000000004";
 
@@ -480,10 +485,4 @@ fn the_newest_codex_limits_are_kept_with_the_time_they_were_seen() {
     );
     assert!(l.seen_at > 1_790_000_000_000);
     assert_eq!(l.plan.as_deref(), Some("go"));
-}
-
-/// Let eye index sessions in temp folders, in the config file a CLI run reads (`[exclude] temp`).
-fn index_temp(config: &std::path::Path) {
-    let t = std::fs::read_to_string(config).unwrap();
-    std::fs::write(config, t.replacen("temp = true", "temp = false", 1)).unwrap();
 }

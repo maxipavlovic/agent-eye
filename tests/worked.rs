@@ -1,6 +1,10 @@
 //! The work timeline from the files to the database: the normal read, the backfill of sessions an
 //! older eye already read, and the rule that keeps a message from being counted twice.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::agents::Agents;
 use agent_eye::archive;
 use agent_eye::config::Config;
@@ -10,6 +14,7 @@ use agent_eye::scan::scan;
 use agent_eye::worked::{backfill, store};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::index_temp;
 
 const SID: &str = "dddddddd-0000-4000-8000-000000000004";
 const MIN: i64 = 60_000;
@@ -333,10 +338,4 @@ fn a_hidden_or_archived_session_keeps_its_hours() {
         .unwrap();
     e.scan();
     assert_eq!(e.totals(), (15 * MIN, 3, 5));
-}
-
-/// Let eye index sessions in temp folders, in the config file a CLI run reads (`[exclude] temp`).
-fn index_temp(config: &std::path::Path) {
-    let t = std::fs::read_to_string(config).unwrap();
-    std::fs::write(config, t.replacen("temp = true", "temp = false", 1)).unwrap();
 }

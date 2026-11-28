@@ -1,6 +1,10 @@
 //! `eye export` and `eye import`: a pack moves everything to another home, merges into an existing
 //! one, refuses damaged and newer packs, and writes one session as a page.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::backup::{self, Reason};
 use agent_eye::config::Config;
 use agent_eye::db::{Db, SCHEMA_VERSION};
@@ -10,6 +14,7 @@ use agent_eye::paths::Paths;
 use agent_eye::platform::service::{Manager, Timing};
 use agent_eye::scan::scan;
 use std::path::{Path, PathBuf};
+use world::index_temp;
 
 const S1: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const S2: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -760,10 +765,4 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
         }
     }
     v
-}
-
-/// Let eye index sessions in temp folders, in the config file a CLI run reads (`[exclude] temp`).
-fn index_temp(config: &std::path::Path) {
-    let t = std::fs::read_to_string(config).unwrap();
-    std::fs::write(config, t.replacen("temp = true", "temp = false", 1)).unwrap();
 }
