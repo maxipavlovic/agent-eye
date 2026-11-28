@@ -100,11 +100,11 @@ listens on `127.0.0.1:<port>` (default 7420) and on no other address. Every requ
    The page and its files (`/`, `/assets/*`, the icons) need no token, because the page needs them
    before it can send one: they are the same files as in the repository and hold nothing about you.
    The app manifest (its start address is `/`) holds nothing private and needs no token either. No
-   address carries the token to the API. A link from 0.5.0-rc.3 or rc.4, with the token in it, is
-   still taken by the page for one more release, after the same check. The first start after
-   upgrading from 0.5.0-rc.3 or earlier replaces the token (once), because the old one was also a
-   cookie; run `eye board` for a new link. A cookie an older eye set is no longer read, and the
-   page clears it.
+   address carries the token to the API. A link from 0.5.0-rc.3 or earlier, with the token in it,
+   is still taken by the page for one more release, after the same check. The first start after
+   upgrading from 0.5.0-rc.3 or earlier (0.4 included) replaces the token (once), because the old
+   one was also a cookie, so an old link or bookmark opens nothing: run `eye board` for a new link.
+   A cookie an older eye set is no longer read, and the page clears it.
 3. **Origin**: a request that changes something (POST) must carry an `Origin` that is one of the
    loopback names above, so another website in your browser cannot make it.
 4. The web page is served with a strict Content-Security-Policy (own files only, no framing), and

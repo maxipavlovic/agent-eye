@@ -3,7 +3,9 @@
 Settings live in `~/.agent-eye/config.toml` (or `$EYE_HOME/config.toml`). eye writes the defaults on
 first run and reads the file on every start; the file is private to you (mode 0600). A key you leave
 out keeps its default, so an old file keeps working. The board and the daemon read the file when
-they start: after a change, run `eye restart`.
+they start: after a change, run `eye restart`. The night shift, reminders, the steering clock and
+`[board] quiet` are read again as they run, so a change to those counts without one (each section
+says so).
 
 ## `[agents]`
 
@@ -52,7 +54,7 @@ Why macOS once showed a notice without asking: `osascript` posts it as "Script E
 
 ## `[night]`
 
-Runs that start by themselves inside a time window. Off until you switch it on. See `night.md`.
+Runs that start by themselves inside a time window. Off until you switch it on. The daemon reads this section again every minute, so a change counts without a restart. See `night.md`.
 
 | Key | Default | Meaning |
 |---|---|---|
