@@ -4,7 +4,7 @@ Four layers, from fastest to most realistic.
 
 | Layer | Where | Run it | Covers |
 |---|---|---|---|
-| Rust unit and integration tests | `src/**/tests.rs`, `tests/*.rs` | `cargo test` | the engine, adapters, API routes |
+| Rust unit and integration tests | `src/**/tests.rs`, `tests/*.rs` | `cargo test` | the engine, adapters, API routes; `tests/git_hostile.rs` runs eye's git commands on a repo whose config, hooks and attributes name a program for every key (plain git runs each, eye's runs none) and fails when any other code starts git |
 | CLI end to end | `tests/cli_e2e.rs` | `cargo test --test cli_e2e` | the real binary on temporary homes: `usage`, `loose` (stop and remove on things the test made), `night`, `find`, `ls`, `show`, `pick`, `idea`, export and import through `-` |
 | Face unit tests | `face/src/**/*.test.ts` (happy-dom) | `cd face && npm test` | components and the store, not the real page |
 | Browser end to end | `e2e/` (Playwright) | `scripts/e2e.sh` | the real `agent-eye serve` and the real board in Chromium and WebKit, in both looks (ink and iris): flows and screenshots |
