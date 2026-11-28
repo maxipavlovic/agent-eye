@@ -136,6 +136,18 @@ test.describe('access', () => {
     expect(asked).toEqual([]);
   });
 
+  test('a page whose kept token the engine no longer takes, as an installed app after the upgrade, drops it and offers the paste field', async ({ page, eye }) => {
+    await page.goto(`${eye.base}/`);
+    await page.evaluate((t) => localStorage.setItem('eye.token', t), 'f'.repeat(64));
+    await page.reload();
+    await expect(page.getByText(/run `eye board` in a terminal and open the link it prints/)).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBeNull();
+    await page.getByRole('textbox', { name: 'Paste the link from eye board' }).fill(eye.link());
+    await page.getByRole('button', { name: 'OPEN' }).click();
+    await expect(page.getByRole('region', { name: /^needs you/i })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
+  });
+
   test('a token the engine refuses is not kept, and the page says the same words', async ({ page, eye }) => {
     await page.goto(`${eye.base}/?t=${'f'.repeat(64)}`);
     await expect(page.getByText(/run `eye board` in a terminal and open the link it prints/)).toBeVisible();
