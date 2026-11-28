@@ -7,20 +7,21 @@
 #[allow(dead_code)]
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
-use agent_eye::agents::{self, agy::Agy, Agent, Agents};
+use agent_eye::agents::{self, agy::Agy, Agent};
 use agent_eye::archive::{self, Archived};
 use agent_eye::config::Config;
 use agent_eye::conversation;
 use agent_eye::db::Db;
-use agent_eye::model::Session;
-use agent_eye::paths::Paths;
-use agent_eye::scan::{scan, ScanStats};
 use agent_eye::search;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::World;
 
 /// A conversation with two prompts, tool calls, a failed tool, a pull request link, a title.
 const A: &str = "a1111111-1111-4111-8111-111111111111";
@@ -64,92 +65,67 @@ fn gen_row(model: &str) -> Vec<u8> {
     row
 }
 
-struct World {
-    _tmp: tempfile::TempDir,
-    agy: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
-impl World {
-    fn new() -> World {
-        let tmp = tempfile::tempdir().unwrap();
-        let agy = tmp.path().join("agy");
-        fixtures::copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy-home"),
-            &agy,
-        );
-        let spec: Value =
-            serde_json::from_str(&std::fs::read_to_string(agy.join("databases.json")).unwrap())
-                .unwrap();
-        std::fs::remove_file(agy.join("databases.json")).unwrap();
-        std::fs::create_dir_all(agy.join("conversations")).unwrap();
-        for c in spec["conversations"].as_array().unwrap() {
-            let id = c["id"].as_str().unwrap();
-            let conn = Connection::open(agy.join(format!("conversations/{id}.db"))).unwrap();
-            conn.execute_batch(
+/// An agy folder with the recorded conversations and the databases made from them.
+fn world() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let agy = tmp.path().join("agy");
+    fixtures::copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy-home"),
+        &agy,
+    );
+    let spec: Value =
+        serde_json::from_str(&std::fs::read_to_string(agy.join("databases.json")).unwrap())
+            .unwrap();
+    std::fs::remove_file(agy.join("databases.json")).unwrap();
+    std::fs::create_dir_all(agy.join("conversations")).unwrap();
+    for c in spec["conversations"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let conn = Connection::open(agy.join(format!("conversations/{id}.db"))).unwrap();
+        conn.execute_batch(
                 "CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob, size integer NOT NULL DEFAULT 0);",
             )
             .unwrap();
-            for (i, m) in c["models"].as_array().unwrap().iter().enumerate() {
-                conn.execute(
-                    "INSERT INTO gen_metadata(idx, data) VALUES(?1, ?2)",
-                    (i as i64, gen_row(m.as_str().unwrap())),
-                )
-                .unwrap();
-            }
+        for (i, m) in c["models"].as_array().unwrap().iter().enumerate() {
+            conn.execute(
+                "INSERT INTO gen_metadata(idx, data) VALUES(?1, ?2)",
+                (i as i64, gen_row(m.as_str().unwrap())),
+            )
+            .unwrap();
         }
-        let conn = Connection::open(agy.join("conversation_summaries.db")).unwrap();
-        conn.execute_batch(
+    }
+    let conn = Connection::open(agy.join("conversation_summaries.db")).unwrap();
+    conn.execute_batch(
             "CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT '',
              last_modified_time datetime NOT NULL, workspace_uris text NOT NULL, parent_conversation_id text NOT NULL DEFAULT '');",
         )
         .unwrap();
-        for s in spec["summaries"].as_array().unwrap() {
-            conn.execute(
-                "INSERT INTO conversation_summaries VALUES(?1, ?2, ?3, ?4, ?5)",
-                (
-                    s["id"].as_str(),
-                    s["title"].as_str(),
-                    s["modified"].as_str(),
-                    s["uris"].as_str(),
-                    s["parent"].as_str(),
-                ),
-            )
-            .unwrap();
-        }
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+    for s in spec["summaries"].as_array().unwrap() {
+        conn.execute(
+            "INSERT INTO conversation_summaries VALUES(?1, ?2, ?3, ?4, ?5)",
+            (
+                s["id"].as_str(),
+                s["title"].as_str(),
+                s["modified"].as_str(),
+                s["uris"].as_str(),
+                s["parent"].as_str(),
+            ),
+        )
+        .unwrap();
+    }
+    World::around(tmp, agy.clone(), |_| {
         let mut cfg = Config::parse(&format!(
             "[agents]\nenabled = [\"agy\"]\n[agents.agy]\ndir = \"{}\"\n[outputs]\njira_projects = [\"APP\"]\n",
             agy.display()
         ))
         .unwrap();
         cfg.summary.enabled = true;
-        let db = Db::open(&paths.db_path()).unwrap();
-        World {
-            _tmp: tmp,
-            agy,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
-    fn scan(&mut self) -> ScanStats {
-        scan(&mut self.db, &self.cfg, false).unwrap()
-    }
-    fn session(&self, id: &str) -> Session {
-        self.db.session_by_id(id).unwrap().unwrap()
-    }
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
-    }
+impl World {
     fn folder(&self, id: &str) -> PathBuf {
-        self.agy.join("brain").join(id)
+        self.dir.join("brain").join(id)
     }
     fn log(&self, id: &str) -> PathBuf {
         self.folder(id)
@@ -167,7 +143,7 @@ fn hits(db: &Db, word: &str) -> Vec<String> {
 
 #[test]
 fn the_scan_finds_the_conversations_a_person_has_and_leaves_the_rest() {
-    let mut w = World::new();
+    let mut w = world();
     let st = w.scan();
     assert_eq!((st.files_seen, st.files_parsed), (2, 2), "A and B");
     for id in [A, B] {
@@ -208,7 +184,7 @@ fn the_scan_finds_the_conversations_a_person_has_and_leaves_the_rest() {
 
 #[test]
 fn tokens_add_up_and_the_model_comes_from_the_database() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let t = w.session(A).tokens.unwrap();
     assert_eq!(
@@ -232,7 +208,7 @@ fn tokens_add_up_and_the_model_comes_from_the_database() {
 
 #[test]
 fn search_finds_what_was_said_and_not_the_metadata() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     assert!(hits(&w.db, "quokkas").contains(&A.to_string()));
     assert!(hits(&w.db, "lake").contains(&A.to_string()));
@@ -246,7 +222,7 @@ fn search_finds_what_was_said_and_not_the_metadata() {
 
 #[test]
 fn a_log_that_grows_is_read_on_and_a_title_change_is_noticed() {
-    let mut w = World::new();
+    let mut w = world();
     let log = w.log(A);
     let full = std::fs::read_to_string(&log).unwrap();
     let cut: usize = full.lines().take(4).map(|l| l.len() + 1).sum();
@@ -278,7 +254,7 @@ fn a_log_that_grows_is_read_on_and_a_title_change_is_noticed() {
     assert_eq!((t.input, t.output, t.cache_read), (5_300, 370, 3_000));
     // a new title is in the summaries database only
     std::thread::sleep(std::time::Duration::from_millis(20));
-    let conn = Connection::open(w.agy.join("conversation_summaries.db")).unwrap();
+    let conn = Connection::open(w.dir.join("conversation_summaries.db")).unwrap();
     conn.execute(
         "UPDATE conversation_summaries SET title='Marsupial headcount', last_modified_time='2099-01-01 00:00:00.000000+00:00' WHERE conversation_id=?1",
         [A],
@@ -291,7 +267,7 @@ fn a_log_that_grows_is_read_on_and_a_title_change_is_noticed() {
 
 #[test]
 fn the_history_keeps_prompts_of_conversations_that_are_gone() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let g = w.session(GONE);
     assert_eq!(g.kind.as_deref(), Some("history_only"));
@@ -303,7 +279,7 @@ fn the_history_keeps_prompts_of_conversations_that_are_gone() {
 
 #[test]
 fn the_conversation_reads_turns_with_their_tool_calls() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     let s = w.session(A);
@@ -339,7 +315,7 @@ fn the_conversation_reads_turns_with_their_tool_calls() {
 
 #[test]
 fn resume_and_start_lines() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     assert_eq!(
@@ -354,7 +330,7 @@ fn resume_and_start_lines() {
 
 #[test]
 fn the_archive_keeps_a_snapshot_and_the_folder_without_scratch() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     assert!(matches!(
@@ -378,7 +354,7 @@ fn the_archive_keeps_a_snapshot_and_the_folder_without_scratch() {
     ));
     // agy deletes the conversation: the board still reads it from the copy
     std::fs::remove_dir_all(w.folder(A)).unwrap();
-    std::fs::remove_file(w.agy.join("conversations").join(format!("{A}.db"))).unwrap();
+    std::fs::remove_file(w.dir.join("conversations").join(format!("{A}.db"))).unwrap();
     let s = w.session(A);
     let msgs = conversation::read(&s, &w.paths, agents.get("agy").unwrap().as_ref()).unwrap();
     assert_eq!(msgs.len(), 4);
@@ -390,7 +366,7 @@ fn the_archive_keeps_a_snapshot_and_the_folder_without_scratch() {
         !dest.join("eye-conversation.db").exists(),
         "the snapshot moved to agy's own place and would shadow it"
     );
-    let snap = Connection::open(w.agy.join("conversations").join(format!("{A}.db"))).unwrap();
+    let snap = Connection::open(w.dir.join("conversations").join(format!("{A}.db"))).unwrap();
     let n: i64 = snap
         .query_row("SELECT count(*) FROM gen_metadata", [], |r| r.get(0))
         .unwrap();

@@ -6,19 +6,20 @@
 #[allow(dead_code)]
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
-use agent_eye::agents::{self, opencode::OpenCode, Agent, Agents};
+use agent_eye::agents::{self, opencode::OpenCode, Agent};
 use agent_eye::archive::{self, Archived};
 use agent_eye::config::Config;
 use agent_eye::conversation;
 use agent_eye::db::Db;
-use agent_eye::model::Session;
-use agent_eye::paths::Paths;
-use agent_eye::scan::{scan, ScanStats};
 use agent_eye::search;
 use rusqlite::Connection;
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use world::World;
 
 /// A `session_v2` session with a tool call and tokens, also present in the older tables.
 const V2: &str = "ses_v2koala";
@@ -29,30 +30,22 @@ const CHILD: &str = "ses_child";
 /// A session of the JSON file layout.
 const JSON: &str = "ses_json1";
 
-struct World {
-    _tmp: tempfile::TempDir,
-    dir: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
 fn sql(conn: &Connection, q: &str, p: impl rusqlite::Params) {
     conn.execute(q, p).unwrap();
 }
 
-impl World {
-    fn new() -> World {
-        // never the real `opencode`: the archive asks it for an export
-        std::env::set_var("EYE_OPENCODE_BIN", "/nonexistent/opencode");
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("opencode");
-        fixtures::copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencode-home"),
-            &dir,
-        );
-        let c = Connection::open(dir.join("opencode.db")).unwrap();
-        c.execute_batch(
+/// An OpenCode folder with sessions in the three layouts, in a temp folder.
+fn world() -> World {
+    // never the real `opencode`: the archive asks it for an export
+    std::env::set_var("EYE_OPENCODE_BIN", "/nonexistent/opencode");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("opencode");
+    fixtures::copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencode-home"),
+        &dir,
+    );
+    let c = Connection::open(dir.join("opencode.db")).unwrap();
+    c.execute_batch(
             "CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text, directory text NOT NULL, parent_id text, title text, time_created integer, time_updated integer);
              CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer, time_updated integer, data text NOT NULL);
              CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, data text NOT NULL, PRIMARY KEY (message_id, ordinal));
@@ -61,147 +54,132 @@ impl World {
              CREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL, time_created integer, data text NOT NULL);",
         )
         .unwrap();
-        let ins = "INSERT INTO session_v2 VALUES(?1,'p',?2,?3,?4,?5,?6)";
+    let ins = "INSERT INTO session_v2 VALUES(?1,'p',?2,?3,?4,?5,?6)";
+    sql(
+        &c,
+        ins,
+        (
+            V2,
+            "/work/koala hub",
+            None::<String>,
+            "Koala census",
+            1_793_100_000_000i64,
+            1_793_100_010_000i64,
+        ),
+    );
+    sql(
+        &c,
+        ins,
+        (
+            CHILD,
+            "/work/koala hub",
+            Some(V2),
+            "Sub task",
+            1_793_100_001_000i64,
+            1_793_100_002_000i64,
+        ),
+    );
+    sql(
+        &c,
+        "INSERT INTO session VALUES(?1,'p',?2,NULL,?3,?4,?5)",
+        (V2, "/elsewhere", "Older copy of the same", 1i64, 2i64),
+    );
+    sql(
+        &c,
+        "INSERT INTO session VALUES(?1,'p',?2,NULL,?3,?4,?5)",
+        (
+            V1,
+            "/work/old",
+            "Old session",
+            1_792_000_000_000i64,
+            1_792_000_005_000i64,
+        ),
+    );
+    let msg = |id: &str, kind: &str, seq: i64, t: i64, data: serde_json::Value| {
         sql(
             &c,
-            ins,
-            (
-                V2,
-                "/work/koala hub",
-                None::<String>,
-                "Koala census",
-                1_793_100_000_000i64,
-                1_793_100_010_000i64,
-            ),
+            "INSERT INTO session_message VALUES(?1,?2,?3,?4,?5,?5,?6)",
+            (id, V2, kind, seq, t, data.to_string()),
         );
-        sql(
-            &c,
-            ins,
-            (
-                CHILD,
-                "/work/koala hub",
-                Some(V2),
-                "Sub task",
-                1_793_100_001_000i64,
-                1_793_100_002_000i64,
-            ),
-        );
-        sql(
-            &c,
-            "INSERT INTO session VALUES(?1,'p',?2,NULL,?3,?4,?5)",
-            (V2, "/elsewhere", "Older copy of the same", 1i64, 2i64),
-        );
-        sql(
-            &c,
-            "INSERT INTO session VALUES(?1,'p',?2,NULL,?3,?4,?5)",
-            (
-                V1,
-                "/work/old",
-                "Old session",
-                1_792_000_000_000i64,
-                1_792_000_005_000i64,
-            ),
-        );
-        let msg = |id: &str, kind: &str, seq: i64, t: i64, data: serde_json::Value| {
-            sql(
-                &c,
-                "INSERT INTO session_message VALUES(?1,?2,?3,?4,?5,?5,?6)",
-                (id, V2, kind, seq, t, data.to_string()),
-            );
-        };
-        msg(
-            "msg_1",
-            "user",
-            1,
-            1_793_100_000_000,
-            json!({"text": "List the koala enclosures", "files": []}),
-        );
-        msg(
-            "msg_2",
-            "assistant",
-            2,
-            1_793_100_005_000,
-            json!({"agent": "build", "model": {"id": "koala-2", "providerID": "acme"}, "content": [],
+    };
+    msg(
+        "msg_1",
+        "user",
+        1,
+        1_793_100_000_000,
+        json!({"text": "List the koala enclosures", "files": []}),
+    );
+    msg(
+        "msg_2",
+        "assistant",
+        2,
+        1_793_100_005_000,
+        json!({"agent": "build", "model": {"id": "koala-2", "providerID": "acme"}, "content": [],
                 "tokens": {"input": 200, "output": 50, "reasoning": 5, "cache": {"read": 800, "write": 0}}}),
-        );
-        sql(&c, "INSERT INTO session_message VALUES('msg_3',?1,'system',3,1,1,'{\"text\":\"injected\"}')", [V2]);
-        for (o, kind, data) in [
-            (
-                0,
-                "tool",
-                json!({"type": "tool", "id": "t1", "name": "read", "state": {"status": "completed", "input": {"filePath": "/work/koala hub/map.txt"}}}),
-            ),
-            (
-                1,
-                "text",
-                json!({"type": "text", "text": "The enclosure is by the lake."}),
-            ),
-        ] {
-            sql(
-                &c,
-                "INSERT INTO session_part VALUES('msg_2',?1,?2,?3,?4)",
-                (V2, o, kind, data.to_string()),
-            );
-        }
+    );
+    sql(
+        &c,
+        "INSERT INTO session_message VALUES('msg_3',?1,'system',3,1,1,'{\"text\":\"injected\"}')",
+        [V2],
+    );
+    for (o, kind, data) in [
+        (
+            0,
+            "tool",
+            json!({"type": "tool", "id": "t1", "name": "read", "state": {"status": "completed", "input": {"filePath": "/work/koala hub/map.txt"}}}),
+        ),
+        (
+            1,
+            "text",
+            json!({"type": "text", "text": "The enclosure is by the lake."}),
+        ),
+    ] {
         sql(
             &c,
-            "INSERT INTO message VALUES('m_a',?1,1792000000000,?2)",
-            (
-                V1,
-                json!({"role": "user", "time": {"created": 1_792_000_000_000i64}}).to_string(),
-            ),
+            "INSERT INTO session_part VALUES('msg_2',?1,?2,?3,?4)",
+            (V2, o, kind, data.to_string()),
         );
-        sql(
+    }
+    sql(
+        &c,
+        "INSERT INTO message VALUES('m_a',?1,1792000000000,?2)",
+        (
+            V1,
+            json!({"role": "user", "time": {"created": 1_792_000_000_000i64}}).to_string(),
+        ),
+    );
+    sql(
             &c,
             "INSERT INTO message VALUES('m_b',?1,1792000002000,?2)",
             (V1, json!({"role": "assistant", "modelID": "old-1", "time": {"created": 1_792_000_002_000i64},
                 "tokens": {"input": 10, "output": 4, "reasoning": 0, "cache": {"read": 0, "write": 2}}}).to_string()),
         );
-        sql(
-            &c,
-            "INSERT INTO part VALUES('p1','m_a',?1,1,?2)",
-            (
-                V1,
-                json!({"type": "text", "text": "Ping the old server"}).to_string(),
-            ),
-        );
-        sql(
-            &c,
-            "INSERT INTO part VALUES('p2','m_b',?1,2,?2)",
-            (
-                V1,
-                json!({"type": "text", "text": "Pong, see APP-77"}).to_string(),
-            ),
-        );
-        drop(c);
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+    sql(
+        &c,
+        "INSERT INTO part VALUES('p1','m_a',?1,1,?2)",
+        (
+            V1,
+            json!({"type": "text", "text": "Ping the old server"}).to_string(),
+        ),
+    );
+    sql(
+        &c,
+        "INSERT INTO part VALUES('p2','m_b',?1,2,?2)",
+        (
+            V1,
+            json!({"type": "text", "text": "Pong, see APP-77"}).to_string(),
+        ),
+    );
+    drop(c);
+    World::around(tmp, dir.clone(), |_| {
         let mut cfg = Config::parse(&format!(
             "[agents]\nenabled = [\"opencode\"]\n[agents.opencode]\ndir = \"{}\"\n[outputs]\njira_projects = [\"APP\"]\n",
             dir.display()
         ))
         .unwrap();
         cfg.summary.enabled = true;
-        let db = Db::open(&paths.db_path()).unwrap();
-        World {
-            _tmp: tmp,
-            dir,
-            paths,
-            cfg,
-            db,
-        }
-    }
-    fn scan(&mut self) -> ScanStats {
-        scan(&mut self.db, &self.cfg, false).unwrap()
-    }
-    fn session(&self, id: &str) -> Session {
-        self.db.session_by_id(id).unwrap().unwrap()
-    }
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
-    }
+        cfg
+    })
 }
 
 fn hits(db: &Db, word: &str) -> Vec<String> {
@@ -214,7 +192,7 @@ fn hits(db: &Db, word: &str) -> Vec<String> {
 
 #[test]
 fn the_scan_reads_all_three_layouts_and_leaves_sub_agents_out() {
-    let mut w = World::new();
+    let mut w = world();
     let st = w.scan();
     assert_eq!(
         (st.files_seen, st.files_parsed),
@@ -250,7 +228,7 @@ fn the_scan_reads_all_three_layouts_and_leaves_sub_agents_out() {
 
 #[test]
 fn tokens_and_models_come_from_the_messages() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let t = w.session(V2).tokens.unwrap();
     assert_eq!(
@@ -280,7 +258,7 @@ fn tokens_and_models_come_from_the_messages() {
 
 #[test]
 fn a_database_session_is_read_though_it_is_no_file() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     let agent = agents.get("opencode").unwrap();
@@ -314,7 +292,7 @@ fn a_database_session_is_read_though_it_is_no_file() {
 
 #[test]
 fn a_new_message_changes_the_stamp_and_is_read() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let c = Connection::open(w.dir.join("opencode.db")).unwrap();
     sql(
@@ -337,7 +315,7 @@ fn a_new_message_changes_the_stamp_and_is_read() {
 
 #[test]
 fn the_archive_is_an_export_that_reads_after_the_database_is_gone() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     for id in [V2, JSON] {
@@ -377,7 +355,7 @@ fn the_archive_is_an_export_that_reads_after_the_database_is_gone() {
 
 #[test]
 fn resume_and_start_lines() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     assert_eq!(

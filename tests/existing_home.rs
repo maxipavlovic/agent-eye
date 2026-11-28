@@ -7,11 +7,12 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
 use agent_eye::archive;
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use agent_eye::server::{new_state, router};
 use axum::body::Body;
@@ -20,6 +21,7 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use std::path::PathBuf;
 use tower::ServiceExt;
+use world::World;
 
 const A: &str = "a0000001-0000-4000-8000-000000000001"; // sub-agents, a PR, a commit, a job child
 const B: &str = "b0000002-0000-4000-8000-000000000002"; // compacted
@@ -29,30 +31,11 @@ const E: &str = "e0000005-0000-4000-8000-000000000005"; // transcript deleted, a
 const F: &str = "f0000006-0000-4000-8000-000000000006"; // history only
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
-struct World {
-    _tmp: tempfile::TempDir,
-    claude: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
+/// The synthetic Claude Code home, copied into a temp folder.
 fn world() -> World {
     let tmp = tempfile::tempdir().unwrap();
     let claude = fixtures::claude_home(tmp.path());
-    let paths = Paths {
-        home: tmp.path().join("home"),
-    };
-    paths.ensure_home().unwrap();
-    let cfg = Config::with_claude_dir(&claude);
-    let db = Db::open(&paths.db_path()).unwrap();
-    World {
-        _tmp: tmp,
-        claude,
-        paths,
-        cfg,
-        db,
-    }
+    World::around(tmp, claude.clone(), |_| Config::with_claude_dir(&claude))
 }
 
 impl World {
@@ -66,7 +49,7 @@ impl World {
     }
 
     fn transcript(&self, project: &str, id: &str) -> PathBuf {
-        self.claude
+        self.dir
             .join("projects")
             .join(project)
             .join(format!("{id}.jsonl"))
@@ -339,7 +322,7 @@ fn the_terminal_picker_lists_what_the_scan_found() {
     let w = world();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
         .args(["pick", "--filter", "rounding"])
-        .env("EYE_CLAUDE_DIR", &w.claude)
+        .env("EYE_CLAUDE_DIR", &w.dir)
         .env("EYE_HOME", &w.paths.home)
         .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null())
@@ -352,7 +335,7 @@ fn the_terminal_picker_lists_what_the_scan_found() {
     );
     let ls = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
         .args(["ls", "--json"])
-        .env("EYE_CLAUDE_DIR", &w.claude)
+        .env("EYE_CLAUDE_DIR", &w.dir)
         .env("EYE_HOME", &w.paths.home)
         .output()
         .unwrap();

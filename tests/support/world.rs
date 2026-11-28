@@ -10,7 +10,8 @@ use agent_eye::scan::{scan, ScanStats};
 use std::path::{Path, PathBuf};
 
 pub struct World {
-    pub _tmp: tempfile::TempDir,
+    /// The temporary folder everything of the world is in; it is removed with the world.
+    pub tmp: tempfile::TempDir,
     /// The agent's folder, `<tmp>/<agent>`: empty until the test fills it.
     pub dir: PathBuf,
     pub paths: Paths,
@@ -47,7 +48,7 @@ impl World {
         let cfg = cfg(&paths);
         let db = Db::open(&paths.db_path()).unwrap();
         World {
-            _tmp: tmp,
+            tmp,
             dir,
             paths,
             cfg,

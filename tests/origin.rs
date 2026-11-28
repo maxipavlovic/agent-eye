@@ -4,52 +4,38 @@
 #[allow(dead_code)]
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
-
-struct World {
-    tmp: tempfile::TempDir,
-    claude: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
+use world::World;
 
 fn id(n: u32) -> String {
     format!("aaaaaaaa-0000-4000-8000-{n:012}")
 }
 
-impl World {
-    fn new() -> World {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        std::fs::create_dir_all(claude.join("projects/-work-p")).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("eye"),
-        };
-        paths.ensure_home().unwrap();
+/// A Claude Code folder with one project, in a temp folder eye is told to index.
+fn world() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    std::fs::create_dir_all(claude.join("projects/-work-p")).unwrap();
+    World::around(tmp, claude.clone(), |paths| {
         // the test's sessions live in temp folders, which eye leaves out by default
         let mut cfg =
             Config::parse("[agents]\nenabled = [\"claude\"]\n[exclude]\ntemp = false\n").unwrap();
-        cfg.override_agent_dir("claude", claude.clone());
+        cfg.override_agent_dir("claude", claude);
         cfg.night_dir = Some(paths.home.join("night"));
-        let db = Db::open(&paths.db_path()).unwrap();
-        World {
-            tmp,
-            claude,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
+impl World {
     /// A session of one prompt; `entrypoint` None leaves the field out.
-    fn session(&self, n: u32, entrypoint: Option<&str>, cwd: &Path) {
+    fn write_session(&self, n: u32, entrypoint: Option<&str>, cwd: &Path) {
         let ep = entrypoint
             .map(|e| format!(r#""entrypoint":"{e}","#))
             .unwrap_or_default();
@@ -59,8 +45,7 @@ impl World {
             cwd.display()
         );
         std::fs::write(
-            self.claude
-                .join(format!("projects/-work-p/{}.jsonl", id(n))),
+            self.dir.join(format!("projects/-work-p/{}.jsonl", id(n))),
             format!("{line}\n"),
         )
         .unwrap();
@@ -78,17 +63,17 @@ fn some(a: &str, b: &str) -> (Option<String>, Option<String>) {
 
 #[test]
 fn a_scan_stores_where_each_session_started() {
-    let mut w = World::new();
+    let mut w = world();
     let night = w.paths.home.join("night/1/wt");
-    w.session(1, Some("cli"), Path::new("/work/p"));
-    w.session(2, Some("sdk-ts"), Path::new("/work/p"));
-    w.session(3, Some("claude-vscode"), Path::new("/work/p"));
-    w.session(4, Some("sdk-cli"), &night);
-    w.session(5, Some("sdk-cli"), Path::new("/work/p"));
-    w.session(6, Some("brand-new-thing"), Path::new("/work/p"));
-    w.session(7, None, Path::new("/work/p"));
+    w.write_session(1, Some("cli"), Path::new("/work/p"));
+    w.write_session(2, Some("sdk-ts"), Path::new("/work/p"));
+    w.write_session(3, Some("claude-vscode"), Path::new("/work/p"));
+    w.write_session(4, Some("sdk-cli"), &night);
+    w.write_session(5, Some("sdk-cli"), Path::new("/work/p"));
+    w.write_session(6, Some("brand-new-thing"), Path::new("/work/p"));
+    w.write_session(7, None, Path::new("/work/p"));
     // the user's own folder that happens to be called night/7/wt is not a night run
-    w.session(8, Some("sdk-cli"), &w.tmp.path().join("own/night/7/wt"));
+    w.write_session(8, Some("sdk-cli"), &w.tmp.path().join("own/night/7/wt"));
     scan(&mut w.db, &w.cfg, false).unwrap();
     assert_eq!(w.origin(1), some("terminal", "cli"));
     assert_eq!(w.origin(2), some("app", "sdk-ts"));
@@ -103,7 +88,7 @@ fn a_scan_stores_where_each_session_started() {
 
 #[test]
 fn a_symlinked_eye_home_still_finds_its_night_runs() {
-    let w = World::new();
+    let w = world();
     let real = w.paths.home.join("night");
     std::fs::create_dir_all(real.join("4/wt")).unwrap();
     let link = w.tmp.path().join("link");
@@ -132,9 +117,9 @@ fn a_symlinked_eye_home_still_finds_its_night_runs() {
 
 #[test]
 fn sessions_indexed_before_origin_are_filled_without_a_re_read() {
-    let mut w = World::new();
-    w.session(1, Some("sdk-py"), Path::new("/work/p"));
-    w.session(2, Some("cli"), Path::new("/work/p"));
+    let mut w = world();
+    w.write_session(1, Some("sdk-py"), Path::new("/work/p"));
+    w.write_session(2, Some("cli"), Path::new("/work/p"));
     let first = scan(&mut w.db, &w.cfg, false).unwrap();
     assert_eq!(first.files_parsed, 2);
     // what a database from before schema 17 looks like after its migration
@@ -155,10 +140,10 @@ fn sessions_indexed_before_origin_are_filled_without_a_re_read() {
 
 #[test]
 fn a_later_read_keeps_the_origin() {
-    let mut w = World::new();
-    w.session(1, Some("sdk-ts"), Path::new("/work/p"));
+    let mut w = world();
+    w.write_session(1, Some("sdk-ts"), Path::new("/work/p"));
     scan(&mut w.db, &w.cfg, false).unwrap();
-    let p = w.claude.join(format!("projects/-work-p/{}.jsonl", id(1)));
+    let p = w.dir.join(format!("projects/-work-p/{}.jsonl", id(1)));
     let mut text = std::fs::read_to_string(&p).unwrap();
     text.push_str(&format!(
         r#"{{"type":"user","sessionId":"{}","cwd":"/work/p","timestamp":"2026-11-01T10:05:00.000Z","message":{{"role":"user","content":"more"}}}}"#,
@@ -172,16 +157,16 @@ fn a_later_read_keeps_the_origin() {
 
 #[test]
 fn ls_filters_by_origin_and_shows_it_in_json() {
-    let mut w = World::new();
-    w.session(1, Some("cli"), Path::new("/work/p"));
-    w.session(2, Some("sdk-ts"), Path::new("/work/p"));
+    let mut w = world();
+    w.write_session(1, Some("cli"), Path::new("/work/p"));
+    w.write_session(2, Some("sdk-ts"), Path::new("/work/p"));
     scan(&mut w.db, &w.cfg, false).unwrap();
     // no replies yet: both sit in the archive column, which the listing asks for by name
     let eye = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_agent-eye"))
             .env("HOME", w.tmp.path())
             .env("EYE_HOME", &w.paths.home)
-            .env("EYE_CLAUDE_DIR", &w.claude)
+            .env("EYE_CLAUDE_DIR", &w.dir)
             .env("PATH", "/usr/bin:/bin")
             .env("NO_COLOR", "1")
             .args(args)
