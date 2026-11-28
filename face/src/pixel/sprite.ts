@@ -1,8 +1,7 @@
 /**
  * Pixel art authored as text: one string per row, one character per pixel.
  * The palette maps characters to colours; '.' and ' ' (and any unmapped char) are transparent.
- * Colours may be CSS variables (e.g. 'var(--ink)') when drawn inline with <Pix>;
- * data URLs (spriteURL/stripURL) are isolated images and need concrete colours.
+ * Colours may be CSS variables (e.g. 'var(--ink)') when drawn inline with <Pix>.
  */
 export type Rows = readonly string[];
 export type Palette = Readonly<Record<string, string>>;
@@ -31,35 +30,6 @@ export function rects(rows: Rows, pal: Palette, dx = 0): string {
 export function svg(rows: Rows, pal: Palette): string {
   const { w, h } = size(rows);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="crispEdges">${rects(rows, pal)}</svg>`;
-}
-
-const urlCache = new Map<string, string>();
-
-/** data: URL for CSS backgrounds, border-image or <img>. Concrete colours only. */
-export function spriteURL(rows: Rows, pal: Palette): string {
-  const key = rows.join('\n') + '|' + JSON.stringify(pal);
-  let url = urlCache.get(key);
-  if (!url) {
-    url = 'data:image/svg+xml,' + encodeURIComponent(svg(rows, pal));
-    urlCache.set(key, url);
-  }
-  return url;
-}
-
-/** Frames laid side by side, for a CSS `steps(n)` background animation. */
-export function stripURL(frames: readonly Rows[], pal: Palette): { url: string; w: number; h: number; n: number } {
-  const { w, h } = size(frames[0] ?? []);
-  const body = frames.map((f, i) => rects(f, pal, i * w)).join('');
-  const s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w * frames.length} ${h}" width="${w * frames.length}" height="${h}" shape-rendering="crispEdges">${body}</svg>`;
-  return { url: 'data:image/svg+xml,' + encodeURIComponent(s), w, h, n: frames.length };
-}
-
-/**
- * CSS for a 9-slice pixel frame: `border-image` from a small tile whose outer `slice` pixels
- * are the border. Drawn at `scale` CSS px per art pixel.
- */
-export function frameCSS(rows: Rows, pal: Palette, slice: number, scale: number): string {
-  return `border-style: solid; border-width: ${slice * scale}px; border-image: url("${spriteURL(rows, pal)}") ${slice} fill / ${slice * scale}px / 0 repeat; image-rendering: pixelated;`;
 }
 
 /** FNV-1a: a stable 32-bit number from a string (e.g. a session id). */
