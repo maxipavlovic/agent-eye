@@ -16,8 +16,6 @@ pub mod columns;
 pub mod config;
 /// `[clock]` in `config.toml`: the steering clock's settings.
 pub mod config_clock;
-/// Rewriting `config.toml` under one lock, refusing a result that does not parse.
-pub mod config_edit;
 /// Reading `config.toml` again in a long-running part, keeping the last settings that parsed.
 pub mod config_fresh;
 /// A session's conversation as messages, from its transcript or archive copy.
