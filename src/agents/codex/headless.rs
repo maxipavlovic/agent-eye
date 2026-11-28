@@ -1,12 +1,13 @@
 //! Summaries through `codex exec`: one question, answered once, leaving nothing behind in Codex.
 
 use super::Codex;
+use crate::agents::headless::{drain, json_in};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
-use std::io::{BufReader, Read, Write};
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -110,14 +111,6 @@ impl Drop for Scratch {
     }
 }
 
-fn drain<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = BufReader::new(r).read_to_end(&mut v);
-        v
-    })
-}
-
 /// Run `exe args` in `dir` with `stdin` as its input; what it printed on stderr when it failed.
 fn run(exe: &str, args: &[String], dir: &Path, stdin: String, timeout: Duration) -> Result<()> {
     let mut child = Command::new(exe)
@@ -162,12 +155,7 @@ fn run(exe: &str, args: &[String], dir: &Path, stdin: String, timeout: Duration)
 
 /// The JSON in what the last message says, which may be wrapped in a code fence.
 fn answer(text: &str) -> Result<Value> {
-    let t = text.trim();
-    let t = t
-        .strip_prefix("```json")
-        .or_else(|| t.strip_prefix("```"))
-        .map_or(t, |r| r.trim_end_matches("```").trim());
-    serde_json::from_str(t).with_context(|| {
+    json_in(text).with_context(|| {
         format!(
             "codex did not answer with JSON: {}",
             head_chars(text.trim(), 200)

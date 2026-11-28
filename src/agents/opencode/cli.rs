@@ -130,8 +130,8 @@ fn to_end(mut cmd: Command, exe: &str, args: &[&str]) -> Result<String> {
     let mut child = cmd
         .spawn()
         .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
-    let out = child.stdout.take().map(super::headless::drain);
-    let err = child.stderr.take().map(super::headless::drain);
+    let out = child.stdout.take().map(crate::agents::headless::drain);
+    let err = child.stderr.take().map(crate::agents::headless::drain);
     let start = Instant::now();
     let status = loop {
         if let Some(st) = child.try_wait()? {

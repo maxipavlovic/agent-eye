@@ -2,11 +2,11 @@
 //! from an empty folder, keeps no transcript, loads no tools, MCP servers or hooks.
 
 use super::Claude;
+use crate::agents::headless::drain;
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::head_chars;
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::io::{BufReader, Read};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -29,14 +29,6 @@ pub fn parse_reply(raw: &str) -> Result<HeadlessReply> {
         duration_ms: v.get("duration_ms").and_then(Value::as_i64).unwrap_or(0),
         usage: v.get("usage").cloned().unwrap_or(Value::Null),
         cost_usd: v.get("total_cost_usd").and_then(Value::as_f64),
-    })
-}
-
-fn drain<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = BufReader::new(r).read_to_end(&mut v);
-        v
     })
 }
 
