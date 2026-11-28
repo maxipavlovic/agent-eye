@@ -265,3 +265,16 @@ describe('apiFetch', () => {
     expect(new Headers((f.mock.calls[0]![1] as RequestInit).headers).has('X-Eye-Token')).toBe(false);
   });
 });
+
+describe('what the engine answers for a code', () => {
+  it('is kept only when it has the shape of a token', async () => {
+    forgetToken();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/api/landing'
+        ? new Response(JSON.stringify({ token: '<img src=x>' }), { status: 200 })
+        : new Response('{}', { status: 200 })));
+    at(`/?code=${CODE}`);
+    await signIn();
+    expect(localStorage.getItem('eye.token')).toBeNull();
+  });
+});
