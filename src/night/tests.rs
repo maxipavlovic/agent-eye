@@ -720,7 +720,7 @@ fn the_window_default_is_one_to_seven() {
 
 // ---------- isolation, in a real temporary repo ----------
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .args(["-c", "user.email=t@example.com", "-c", "user.name=t"])
         .args(args)
@@ -1546,6 +1546,7 @@ fn the_settings_of_a_run_turn_the_sandbox_on_and_keep_the_push_deny_list() {
         allow_read: vec![],
         allow_write: vec![PathBuf::from("/run/wt")],
         deny_write: vec![PathBuf::from("/orig/a.txt")],
+        deny_read: vec![PathBuf::from("/home/me/.ssh")],
         deny_edit: vec!["Edit(//orig/a.txt)".into()],
         guard: vec![PathBuf::from("/orig")],
     };
@@ -1562,6 +1563,7 @@ fn the_settings_of_a_run_turn_the_sandbox_on_and_keep_the_push_deny_list() {
     assert!(!sb["allowUnsandboxedCommands"].as_bool().unwrap());
     assert_eq!(sb["filesystem"]["allowWrite"][0], "/run/wt");
     assert_eq!(sb["filesystem"]["denyWrite"][0], "/orig/a.txt");
+    assert_eq!(sb["filesystem"]["denyRead"][0], "/home/me/.ssh");
     let deny = v["permissions"]["deny"].as_array().unwrap();
     assert!(deny.iter().any(|d| d == "Bash(git push*)"));
     assert!(deny.iter().any(|d| d == "Edit(//orig/a.txt)"));
@@ -1636,27 +1638,54 @@ fn git_acts_do_not_wait_for_the_repos_hooks_and_never_page() {
     assert!(branches.is_empty(), "{branches}");
 }
 
-#[test]
-fn the_network_of_a_run_is_the_registries_and_no_git_host() {
+/// The `sandbox.network` section of the settings of a run with this `[night] network`.
+fn network_section(cfg: &Config) -> serde_json::Value {
     let b = barrier::Barrier::default();
-    let net = Config::default().night.network_list();
-    let v: serde_json::Value =
-        serde_json::from_str(&barrier::settings(&b, &launch::DENY, &net, true)).unwrap();
-    let n = &v["sandbox"]["network"];
+    let v: serde_json::Value = serde_json::from_str(&barrier::settings(
+        &b,
+        &launch::DENY,
+        &cfg.night.network_list(),
+        true,
+    ))
+    .unwrap();
+    v["sandbox"]["network"].clone()
+}
+
+#[test]
+fn bash_in_a_run_reaches_no_host_unless_the_config_lists_one() {
+    // a package registry takes uploads, so a run that can reach one can send out what it read
+    let n = network_section(&Config::default());
+    assert_eq!(n["allowedDomains"], serde_json::json!([]));
+    assert!(n["strictAllowlist"].as_bool().unwrap());
+    // `network = []` in a config is the same as no key
+    let n = network_section(&Config::parse("[night]\nnetwork = []\n").unwrap());
+    assert_eq!(n["allowedDomains"], serde_json::json!([]));
+}
+
+#[test]
+fn a_config_that_lists_hosts_keeps_its_list_and_no_git_host_is_ever_reachable() {
+    // the list of 0.4 and 0.5.0-rc.3, written out in a config
+    let old = [
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "proxy.golang.org",
+    ];
+    let toml = format!(
+        "[night]\nnetwork = [{}]\n",
+        old.map(|h| format!("\"{h}\"")).join(", ")
+    );
+    let n = network_section(&Config::parse(&toml).unwrap());
     let allowed: Vec<&str> = n["allowedDomains"]
         .as_array()
         .unwrap()
         .iter()
         .map(|d| d.as_str().unwrap())
         .collect();
-    for h in [
-        "registry.npmjs.org",
-        "pypi.org",
-        "crates.io",
-        "proxy.golang.org",
-    ] {
-        assert!(allowed.contains(&h), "{h}");
-    }
+    assert_eq!(allowed, old);
     for h in ["github.com", "gitlab.com", "bitbucket.org"] {
         assert!(!allowed.contains(&h), "{h}");
         assert!(n["deniedDomains"]
@@ -1665,13 +1694,10 @@ fn the_network_of_a_run_is_the_registries_and_no_git_host() {
             .iter()
             .any(|d| d == h));
     }
-    assert!(n["strictAllowlist"].as_bool().unwrap());
-    // [night] network replaces the list
-    let cfg = Config::parse("[night]\nnetwork = [\"example.org\"]\n").unwrap();
-    assert_eq!(cfg.night.network_list(), vec!["example.org".to_string()]);
-    // no sandbox, no network section
+    // without a sandbox there is no network section at all
+    let b = barrier::Barrier::default();
     let v: serde_json::Value =
-        serde_json::from_str(&barrier::settings(&b, &launch::DENY, &net, false)).unwrap();
+        serde_json::from_str(&barrier::settings(&b, &launch::DENY, &[], false)).unwrap();
     assert!(v.get("sandbox").is_none());
 }
 

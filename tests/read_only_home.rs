@@ -245,3 +245,88 @@ fn a_home_of_another_schema_is_refused_where_it_cannot_be_upgraded() {
         "{said}"
     );
 }
+
+/// A Seatbelt profile like the one Claude Code's sandbox makes for a night run (see
+/// `night::barrier`): writes only in `wt`, no reads of what `secret_paths` lists, no network.
+#[cfg(target_os = "macos")]
+fn night_profile(home: &Path, wt: &Path) -> String {
+    let unread: String = agent_eye::night::barrier::secret_paths(None, home)
+        .iter()
+        .map(|p| format!("(subpath {p:?}) "))
+        .collect();
+    format!(
+        "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* (subpath {wt:?}) (literal \"/dev/null\") (literal \"/dev/tty\"))\n(deny file-read* {unread})\n(deny network*)\n"
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_read_commands_work_where_a_night_run_may_not_read_eyes_transcripts_or_token() {
+    if as_root() {
+        return;
+    }
+    let h = Home::new(true);
+    let home = h.paths().home;
+    for d in ["archive", "backups", "logs", "queue", "bin"] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+    }
+    std::fs::write(home.join("board.token"), "secret").unwrap();
+    std::fs::write(home.join("archive/x"), "a transcript").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let wt = tmp.path().canonicalize().unwrap().join("wt");
+    std::fs::create_dir_all(&wt).unwrap();
+    let profile = tmp.path().join("run.sb");
+    std::fs::write(&profile, night_profile(&home, &wt)).unwrap();
+    let boxed = |program: &str, args: &[&str]| {
+        Command::new("sandbox-exec")
+            .arg("-f")
+            .arg(&profile)
+            .arg(program)
+            .args(args)
+            .env("HOME", h.dir.path())
+            .env("EYE_HOME", &home)
+            .env_remove("EYE_CLAUDE_DIR")
+            .env("PATH", "/usr/bin:/bin")
+            .env("TZ", "UTC")
+            .env("NO_COLOR", "1")
+            .current_dir(&wt)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    // a machine that cannot apply a sandbox profile (one already inside a sandbox) has nothing to test
+    if !boxed("/usr/bin/true", &[]).status.success() {
+        eprintln!("sandbox-exec cannot apply a profile here; skipped");
+        return;
+    }
+    // the profile does what it says: the token and the transcripts are closed, the database is not
+    for p in ["board.token", "archive/x"] {
+        let o = boxed("/bin/cat", &[&home.join(p).to_string_lossy()]);
+        assert!(!o.status.success(), "{p} could be read");
+    }
+    assert!(boxed("/bin/cat", &[&home.join("eye.db").to_string_lossy()])
+        .status
+        .success());
+    let before = h.files();
+    let eye = env!("CARGO_BIN_EXE_agent-eye");
+    let ok = |args: &[&str]| {
+        let o = boxed(eye, args);
+        assert!(
+            o.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    assert!(ok(&["find", "webhook"]).contains("Retry failed webhook"));
+    assert!(ok(&["ls", "--json"]).contains(SID));
+    assert!(ok(&["show", &SID[..8]]).contains("Retry failed webhook"));
+    assert!(ok(&["idea", "ls"]).contains("Look at the queue"));
+    assert!(ok(&["night", "ls"]).contains("night shift"));
+    assert!(ok(&["usage"]).contains("no usage in this window"));
+    assert!(ok(&["resume", &SID[..8], "--dry-run"]).contains(SID));
+    // nothing in eye's folder was made or changed, and the board's link is not given out
+    assert_eq!(h.files(), before);
+    let o = boxed(eye, &["board"]);
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("secret"));
+}

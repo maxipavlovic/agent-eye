@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 
 /// What a run is never allowed to run. A rule matches the command text, so these are a first line
 /// only (`git -c x=y push` is not matched); what stops a push is the network allowlist in
-/// `barrier::settings`, which has no git host in it.
+/// `barrier::settings`, which is empty unless `[night] network` lists hosts, and has no git host.
 pub const DENY: [&str; 11] = [
     "Bash(git push*)",
     "Bash(git -C * push*)",
@@ -63,17 +63,6 @@ pub fn opencode_permissions(mcp: &[String]) -> String {
     });
     crate::agents::opencode::agent_config(OPENCODE_AGENT, rules, mcp).to_string()
 }
-
-/// Package registries a sandboxed run may reach by default: `[night] network` replaces it.
-pub const NETWORK: [&str; 7] = [
-    "registry.npmjs.org",
-    "pypi.org",
-    "files.pythonhosted.org",
-    "crates.io",
-    "index.crates.io",
-    "static.crates.io",
-    "proxy.golang.org",
-];
 
 /// Hosts a run never reaches, even when `[night] network` lists them or a wildcard covers them.
 pub const NETWORK_DENIED: [&str; 3] = ["github.com", "gitlab.com", "bitbucket.org"];
@@ -450,6 +439,16 @@ pub fn start(
         run.id,
         run.mode(),
     )?;
+    // what the original repo looks like now, to say after the run what is different
+    if let Err(e) = super::outside::record(probe, &dir, run, &iso) {
+        crate::daemon::log(
+            paths,
+            &format!(
+                "night: run {}: the original was not written down ({e:#})",
+                run.id
+            ),
+        );
+    }
     let new_id = if run.agent == LEGACY_ID {
         Some(new_uuid().context("choosing a session id")?)
     } else {
@@ -479,6 +478,8 @@ pub fn start(
                 // the sandbox must be able to run the `eye` the run finds on its PATH
                 b.allow_reading(&bin);
                 b.allow_reading(&exe);
+                let home = std::env::var_os("HOME").map(PathBuf::from);
+                b.deny_read = barrier::secret_paths(home.as_deref(), &paths.home);
                 barrier::settings(&b, &DENY, &cfg.night.network_list(), sandboxed)
             })
         };

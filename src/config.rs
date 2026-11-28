@@ -66,7 +66,7 @@ codex_model = ""       # a model for Codex night runs; empty = Codex's default
 agy_model = ""         # a model for Antigravity (agy) night runs; empty = agy's default
 opencode_model = ""    # a model (provider/model) for OpenCode night runs; empty = OpenCode's default
 allow_unsandboxed = false # start Claude runs even where its sandbox is missing (Linux without bubblewrap and socat), and agy and OpenCode runs at all (agy: eye could not verify that its --sandbox keeps a run in its folder; OpenCode has no sandbox); Bash is then not confined
-# network = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org"]  # the only hosts a sandboxed Claude run may reach (never github.com, gitlab.com, bitbucket.org); this is the default
+# network = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org"]  # the only hosts Bash in a sandboxed Claude run may reach (never github.com, gitlab.com, bitbucket.org); none by default, so `npm install` and `cargo build` cannot fetch anything; a package registry accepts uploads, so list one only when the run needs it
 
 [loose]
 enabled = true         # list what a session left behind (servers still running, commits on no remote, ...); it never changes repos or processes, it keeps what it found in eye's database
@@ -446,23 +446,17 @@ pub struct NightCfg {
     /// Start Claude runs even where its sandbox is not available, and agy and OpenCode runs at
     /// all (eye cannot confine them): Bash is then not confined.
     pub allow_unsandboxed: bool,
-    /// The hosts a sandboxed Claude run may reach (package registries); empty = the built-in list.
+    /// The hosts Bash in a sandboxed Claude run may reach; empty = none.
     pub network: Vec<String>,
     /// `worktree` (a git worktree of the repo, the default) or `copy` (a separate local copy, the
     /// original folder fully locked). A run can choose its own.
     pub isolation: String,
 }
 impl NightCfg {
-    /// The hosts to allow: the configured list, or the built-in package registries.
+    /// The hosts Bash in a sandboxed run may reach: the configured list, which is empty unless the
+    /// user wrote one.
     pub fn network_list(&self) -> Vec<String> {
-        if self.network.is_empty() {
-            crate::night::launch::NETWORK
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect()
-        } else {
-            self.network.clone()
-        }
+        self.network.clone()
     }
 }
 impl Default for NightCfg {

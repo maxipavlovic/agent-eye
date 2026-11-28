@@ -377,7 +377,7 @@ pub fn resume(g: &Global, id: &str, dry_run: bool, fork: bool) -> Result<()> {
     };
     let id = env.db.resolve_id(id)?;
     let s = env.db.session_by_id(&id)?.context("session vanished")?;
-    let (agent, _) = env.agents.runnable(&s).map_err(anyhow::Error::msg)?;
+    let (agent, cwd) = env.agents.runnable(&s).map_err(anyhow::Error::msg)?;
     let line = if fork {
         env.agents
             .fork_line(&s)
@@ -390,6 +390,7 @@ pub fn resume(g: &Global, id: &str, dry_run: bool, fork: bool) -> Result<()> {
     if dry_run {
         println!("{line}");
     } else {
+        crate::night::outside::check_cwd(&env.db, cwd)?;
         crate::archive::restore_if_missing(&env.db, &env.paths, &env.agents, &s)?;
         let plan = resume::plan_command(line, &resume::target(&env.cfg, &env.paths));
         println!("{}", plan.command);

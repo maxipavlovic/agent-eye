@@ -417,11 +417,20 @@ fn a_started_claude_run_lets_its_sandbox_read_what_its_path_points_to() {
         night: "2026-11-21".into(),
         ..Run::default()
     };
+    // what eye keeps that a run may not read, and what it may
+    for d in ["archive", "queue", "bin"] {
+        std::fs::create_dir_all(paths.home.join(d)).unwrap();
+    }
+    for f in ["board.token", "eye.db"] {
+        std::fs::write(paths.home.join(f), "x").unwrap();
+    }
     let db = Db::open_memory().unwrap();
     launch::start(&System::new(), &db, &paths, &cfg, &agents, &run).unwrap();
     wait_for(&super::run_dir(&paths, 7).join("exit"));
     let v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(bin.join("settings.json")).unwrap()).unwrap();
+    // the original repo is written down for the comparison after the run
+    assert!(super::run_dir(&paths, 7).join("outside.json").is_file());
     // the settings carry the sandbox exactly when this machine has one
     assert_eq!(v.get("sandbox").is_some(), barrier::available().is_ok());
     if let Some(sandbox) = v.get("sandbox") {
@@ -431,6 +440,26 @@ fn a_started_claude_run_lets_its_sandbox_read_what_its_path_points_to() {
             .iter()
             .filter_map(|p| p.as_str())
             .collect();
+        // no network without a `[night] network`, and eye's transcripts and token are not readable
+        assert_eq!(sandbox["network"]["allowedDomains"], serde_json::json!([]));
+        let unread: Vec<&str> = sandbox["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .collect();
+        let eye = paths.home.canonicalize().unwrap();
+        for hidden in ["archive", "queue", "board.token"] {
+            let p = eye.join(hidden);
+            assert!(
+                unread.contains(&p.to_str().unwrap()),
+                "{hidden}: {unread:?}"
+            );
+        }
+        for open in ["eye.db", "bin"] {
+            let p = eye.join(open);
+            assert!(!unread.contains(&p.to_str().unwrap()), "{open}: {unread:?}");
+        }
         assert!(
             read.contains(&bin::dir(&paths).to_str().unwrap()),
             "{read:?}"

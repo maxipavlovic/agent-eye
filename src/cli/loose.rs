@@ -121,6 +121,8 @@ fn send(g: &Global, session: &str, yes: bool, dry_run: bool) -> Result<()> {
         println!("nothing was changed");
         return Ok(());
     }
+    let (_, cwd) = env.agents.runnable(&s).map_err(anyhow::Error::msg)?;
+    crate::night::outside::check_cwd(&env.db, cwd)?;
     crate::archive::restore_if_missing(&env.db, &env.paths, &env.agents, &s)?;
     let plan = resume::plan_command(line, &resume::target(&env.cfg, &env.paths));
     println!("{}", resume::execute(&plan)?);
