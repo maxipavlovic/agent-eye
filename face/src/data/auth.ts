@@ -91,20 +91,18 @@ function keep(t: string): void {
 
 /**
  * Open the board with the link it was opened with. The code goes out of the address and the history
- * entry first, so a reload never offers a used code again. An older eye printed the token itself
- * (`?t=`): that still works, for this release, and goes through the same check. A token that is not
- * accepted leaves the one the page already has alone.
+ * entry first, so a reload never offers a used code again. A link an older eye printed held the token
+ * itself (`?t=`); the upgrade replaced that token, so the page only takes `t` out of the address and
+ * reads nothing from it. A code that is not accepted leaves the token the page already has alone.
  */
 export async function signIn(): Promise<void> {
   const url = new URL(location.href);
   const code = url.searchParams.get('code');
-  const older = url.searchParams.get('t');
-  if (code === null && older === null) return;
+  if (code === null && !url.searchParams.has('t')) return;
   url.searchParams.delete('code');
   url.searchParams.delete('t');
   history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
   if (code !== null) await exchange(code);
-  else if (older && await accepted(older)) keep(older);
 }
 
 /** The code in what a person pasted: the whole link `eye board` printed, or just the code. */

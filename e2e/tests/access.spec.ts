@@ -71,14 +71,14 @@ test.describe('access', () => {
     await expect(board.locator('.err')).toHaveCount(0);
   });
 
-  test('a link an older eye printed, with the token in it, still opens the board and is taken out of the address', async ({ browser, eye }) => {
+  test('a link an older eye printed, with the token in it, opens nothing and is taken out of the address', async ({ browser, eye }) => {
     const other = await browser.newContext();
     try {
       const page = await other.newPage();
       await page.goto(`${eye.base}/?t=${eye.token}`);
-      await expect(page.getByRole('region', { name: /^needs you/i })).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Paste the link from eye board' })).toBeVisible();
       expect(new URL(page.url()).searchParams.has('t')).toBe(false);
-      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
+      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBeNull();
     } finally {
       await other.close();
     }
