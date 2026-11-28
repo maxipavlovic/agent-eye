@@ -103,8 +103,13 @@ export const test = base.extend<{ look: string; eye: Eye; board: Page }>({
       cli: (...args) => execFileSync(EYE, args, { env, encoding: 'utf8' }),
       addProcess: (pid) => execFileSync(FIXTURE, [dir, '--proc', String(pid)], { env, encoding: 'utf8' }).trim(),
     });
+    // the server writes as it stops: wait for it to be gone, then remove its home (retrying a late write)
+    const gone = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise<void>((done) => { child.once('exit', () => done()); setTimeout(done, 5000); });
     child.kill('SIGTERM');
-    rmSync(dir, { recursive: true, force: true });
+    await gone;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   },
 
   /** A page on the fixture board, in the project's look, with the browser clock pinned to NOW and every console problem recorded in `page.problems`. */

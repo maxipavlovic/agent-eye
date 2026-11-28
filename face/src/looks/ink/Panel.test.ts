@@ -194,8 +194,11 @@ describe('the panel keys and the keys list', () => {
     m.$('.lane, .col, main')!.dispatchEvent(new Event('scroll'));
     await tick();
     expect(m.$('.ctx')).not.toBeNull();
-    m.$('.lane, .col, main')!.dispatchEvent(new Event('scroll'));
-    await vi.waitFor(() => expect(m.$('.ctx')).toBeNull());
+    // the menu listens from after its first frame, which a slow run may not have reached yet: scroll until it does
+    await vi.waitFor(() => {
+      m.$('.lane, .col, main')?.dispatchEvent(new Event('scroll'));
+      expect(m.$('.ctx')).toBeNull();
+    });
   });
 
   it('folds only the long or seldom needed parts, ends with the receipt and the actions, and keeps a section you open open', async () => {
@@ -223,14 +226,12 @@ describe('the panel keys and the keys list', () => {
     // a session's panel lists every key, X (forget) included
     for (const [k] of KEY_LIST) expect(shown).toContain(k);
     press('Escape');
-    await tick();
-    expect(m.$('.keyhelp')).toBeNull();
+    await vi.waitFor(() => expect(m.$('.keyhelp')).toBeNull());
     expect(m.store.selected.value).not.toBeNull();
     m.$<HTMLButtonElement>('.page .qk')!.click();
     await vi.waitFor(() => expect(m.$('.keyhelp')).not.toBeNull());
     press('?', { shiftKey: true });
-    await tick();
-    expect(m.$('.keyhelp')).toBeNull();
+    await vi.waitFor(() => expect(m.$('.keyhelp')).toBeNull());
     press('?', { shiftKey: true });
     await vi.waitFor(() => expect(m.$('.keyhelp')).not.toBeNull());
     // the list scrolls with the keys, as nothing in it takes the focus
@@ -239,8 +240,7 @@ describe('the panel keys and the keys list', () => {
     press('ArrowDown');
     expect(to).toHaveBeenCalledTimes(2);
     m.$$('.keyhelp button').find((b) => text(b) === 'CLOSE')!.click();
-    await tick();
-    expect(m.$('.keyhelp')).toBeNull();
+    await vi.waitFor(() => expect(m.$('.keyhelp')).toBeNull());
   });
 
   it('N still moves the open session to Needs you, as it always did', async () => {
