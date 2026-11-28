@@ -173,33 +173,30 @@ fn set_enabled_only_touches_the_board_section() {
     );
 }
 
-fn end(text: &str, key_line: usize) -> (usize, Option<&str>) {
-    let lines: Vec<&str> = text.lines().collect();
-    let from = lines[key_line].find('=').unwrap() + 1;
-    value_end(&lines, key_line, from)
-}
-
 #[test]
-fn a_value_ends_where_its_brackets_and_strings_do() {
-    assert_eq!(end("a = 1", 0), (0, None));
-    assert_eq!(end("a = 1  # one", 0), (0, Some("# one")));
-    assert_eq!(end("a = [\"x\", \"y\"]  # two", 0), (0, Some("# two")));
-    assert_eq!(end("a = [\n  \"x\",\n]\nb = 1", 0), (2, None));
-    assert_eq!(end("a = [\n]\n", 0), (1, None));
-    // brackets and # inside strings, and comments between the elements
-    assert_eq!(
-        end("a = [\"]\", '[#', \"q\\\"]\"]  # c", 0),
-        (0, Some("# c"))
-    );
-    assert_eq!(
-        end("a = [\n  \"x\", # ]\n  # [\n  \"#]\",\n]  # end\nb = 2", 0),
-        (4, Some("# end"))
-    );
-    assert_eq!(end("a = {\n  k = 1,\n}\nb = 2", 0), (2, None));
-    // a multi-line string closes on its own line
-    assert_eq!(end("a = \"\"\"x\n]\n\"\"\"\nb = 1", 0), (2, None));
-    // a value that never closes runs to the end
-    assert_eq!(end("a = [\n  \"x\"\n", 0), (1, None));
+fn a_value_is_replaced_to_where_its_brackets_and_strings_end() {
+    for (old, new) in [
+        ("a = 1", "a = 0\n"),
+        ("a = 1  # one", "a = 0    # one\n"),
+        ("a = [\"x\", \"y\"]  # two", "a = 0    # two\n"),
+        ("a = [\n  \"x\",\n]\nb = 1", "a = 0\nb = 1\n"),
+        ("a = [\n]", "a = 0\n"),
+        // brackets and # inside strings, and comments between the elements
+        ("a = [\"]\", '[#', \"q\\\"]\"]  # c", "a = 0    # c\n"),
+        (
+            "a = [\n  \"x\", # ]\n  # [\n  \"#]\",\n]  # end\nb = 2",
+            "a = 0    # end\nb = 2\n",
+        ),
+        ("a = {\n  k = 1,\n}\nb = 2", "a = 0\nb = 2\n"),
+        // a multi-line string closes on its own line
+        ("a = \"\"\"x\n]\n\"\"\"\nb = 1", "a = 0\nb = 1\n"),
+    ] {
+        assert_eq!(
+            set_key(&format!("[t]\n{old}\n"), "[t]", "a", "0"),
+            format!("[t]\n{new}"),
+            "{old:?}"
+        );
+    }
 }
 
 #[test]
@@ -518,10 +515,10 @@ fn a_list_on_several_lines_with_comments_inside_is_replaced_to_its_closing_brack
         set_key(src, "[agents]", "enabled", "[\"codex\"]"),
         "[agents]\nenabled = [\"codex\"]    # shut\n\n[board]\nport = 1\n"
     );
-    // a value that never closes runs to the last line
+    // a value that never closes is not TOML, and text that is not TOML is not edited
     assert_eq!(
         set_key("[a]\nx = [\n  1,\n", "[a]", "x", "2"),
-        "[a]\nx = 2\n"
+        "[a]\nx = [\n  1,\n"
     );
     // an inline table over several lines
     assert_eq!(
