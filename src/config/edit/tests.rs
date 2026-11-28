@@ -619,6 +619,19 @@ fn a_file_that_does_not_parse_is_refused_and_stays_as_it_was() {
 }
 
 #[test]
+fn a_value_that_never_closes_is_left_alone_and_the_save_is_refused() {
+    // 0.5.0 took such a value to run to the last line and saved `a = 0` over it; now the file is not TOML
+    let text = "[t]\na = [\n  \"x\"\n";
+    assert_eq!(set_key(text, "[t]", "a", "0"), text);
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("config.toml");
+    std::fs::write(&p, text).unwrap();
+    let e = write_keys(&p, &[("[t]", "a", "0".to_string())]).unwrap_err();
+    assert!(format!("{e:#}").contains("does not parse"), "{e:#}");
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+}
+
+#[test]
 fn a_value_that_is_not_toml_is_refused_and_the_file_stays_as_it_was() {
     let t = tempfile::tempdir().unwrap();
     let p = t.path().join("config.toml");
