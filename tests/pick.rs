@@ -1,3 +1,7 @@
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -61,12 +65,10 @@ impl Env {
     }
 
     fn eye(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_agent-eye"));
+        let mut c = world::eye_command();
         c.env("EYE_CLAUDE_DIR", self.tmp.path().join("claude"))
             .env("EYE_HOME", self.tmp.path().join("home"))
-            .env("NO_COLOR", "1")
-            .args(args)
-            .stdin(std::process::Stdio::null());
+            .args(args);
         c
     }
 }

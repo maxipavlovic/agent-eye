@@ -2,6 +2,10 @@
 //! another program holds, it carries a code that works once and not the token, and the board's port
 //! is looked at again after a failed bind.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -67,9 +71,7 @@ impl Home {
             .env("PATH", "/usr/bin:/bin")
             .env("NO_COLOR", "1")
             .stdin(Stdio::null());
-        if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
-            c.env("LLVM_PROFILE_FILE", v);
-        }
+        world::keep_coverage(&mut c);
         c
     }
 

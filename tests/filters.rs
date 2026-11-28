@@ -3,6 +3,10 @@
 //! scan, the back-fill, the corrections pass and the summaries, leaves them alone. The tables are
 //! found from the schema, so a table added later is swept too.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::archive::archive_all;
 use agent_eye::backup::{self, Reason};
 use agent_eye::config::Config;
@@ -273,13 +277,11 @@ fn archive_all_on_the_command_line_leaves_out_a_folder_excluded_since() {
     session(&claude, 1, WORK, "cli", "mark-own");
     session(&claude, 4, LATER, "cli", "mark-later");
     let eye = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
+        let out = world::eye_command()
             .env("HOME", tmp.path())
             .env("EYE_HOME", tmp.path().join("eye"))
             .env("EYE_CLAUDE_DIR", &claude)
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");

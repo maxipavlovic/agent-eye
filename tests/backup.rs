@@ -94,14 +94,9 @@ fn restoring_an_older_snapshot_and_scanning_brings_back_the_newer_session() {
 
 /// Run the binary with its home and eye home in temp folders, and nothing on the terminal.
 fn eye(t: &std::path::Path, args: &[&str]) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-        .env("HOME", t)
+    world::eye_at(t)
         .env("EYE_HOME", t.join("eye"))
-        .env_remove("EYE_CLAUDE_DIR")
-        .env("PATH", "/usr/bin:/bin")
-        .env("NO_COLOR", "1")
         .args(args)
-        .stdin(std::process::Stdio::null())
         .output()
         .unwrap()
 }

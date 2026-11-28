@@ -320,12 +320,10 @@ async fn a_session_whose_transcript_was_deleted_is_kept_by_the_archive() {
 #[test]
 fn the_terminal_picker_lists_what_the_scan_found() {
     let w = world();
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
+    let out = world::eye_command()
         .args(["pick", "--filter", "rounding"])
         .env("EYE_CLAUDE_DIR", &w.dir)
         .env("EYE_HOME", &w.paths.home)
-        .env("NO_COLOR", "1")
-        .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
@@ -333,7 +331,7 @@ fn the_terminal_picker_lists_what_the_scan_found() {
         out.status.success() && text.contains("Fix invoice rounding"),
         "{text}"
     );
-    let ls = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
+    let ls = world::eye_command()
         .args(["ls", "--json"])
         .env("EYE_CLAUDE_DIR", &w.dir)
         .env("EYE_HOME", &w.paths.home)

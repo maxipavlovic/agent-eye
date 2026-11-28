@@ -71,27 +71,16 @@ impl Home {
         p
     }
     fn eye(&self, args: &[&str]) -> std::process::Output {
-        std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", &self.home)
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
+        world::eye_at(&self.home)
             .args(args)
             .current_dir(&self.home)
-            .stdin(std::process::Stdio::null())
             .output()
             .unwrap()
     }
     /// Run eye with `input` on its standard input; standard output comes back as bytes.
     fn piped(&self, args: &[&str], input: &[u8]) -> std::process::Output {
         use std::io::Write;
-        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", &self.home)
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
+        let mut child = world::eye_at(&self.home)
             .args(args)
             .current_dir(&self.home)
             .stdin(std::process::Stdio::piped())

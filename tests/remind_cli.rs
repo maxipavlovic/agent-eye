@@ -1,8 +1,12 @@
 //! `eye remind`: set, clear and list reminders on sessions and ideas, through the real binary.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::db::Db;
 use agent_eye::paths::Paths;
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 
 struct Home {
     dir: tempfile::TempDir,
@@ -32,14 +36,9 @@ impl Home {
     }
 
     fn eye(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", self.dir.path())
+        world::eye_at(self.dir.path())
             .env("EYE_HOME", self.paths().home)
-            .env_remove("EYE_CLAUDE_DIR")
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     }

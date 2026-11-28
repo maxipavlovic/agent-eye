@@ -20,7 +20,7 @@ use four_agents::{AGY_A, AGY_B, OC_A, OC_B};
 use rusqlite::Connection;
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 use world::World;
 
 const CLAUDE_A: &str = "a0000001-0000-4000-8000-000000000001";
@@ -452,13 +452,11 @@ impl Cli {
         c
     }
     fn eye(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
+        world::eye_command()
             .env("HOME", self.dir.path())
             .env("EYE_HOME", self.dir.path().join("eye"))
             .env("EYE_CLAUDE_DIR", &self.claude)
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     }

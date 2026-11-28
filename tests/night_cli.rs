@@ -1,6 +1,10 @@
 //! `eye night` through the real binary, with fake `claude` and `codex` scripts first on PATH. No
 //! real agent runs; nothing outside the temporary home is touched.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::db::Db;
 use agent_eye::paths::Paths;
 use std::path::{Path, PathBuf};
@@ -93,17 +97,11 @@ impl Home {
             "{}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
             self.path().join("bin").display()
         );
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", self.path())
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env_remove("EYE_CLAUDE_BIN")
+        world::eye_at(self.path())
             .env("PATH", path)
             .env("FAKE_MODE", mode)
-            .env("NO_COLOR", "1")
             .args(args)
             .current_dir(self.path())
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     }

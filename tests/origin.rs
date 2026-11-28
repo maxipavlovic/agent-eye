@@ -11,7 +11,6 @@ mod world;
 use agent_eye::config::Config;
 use agent_eye::scan::scan;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use world::World;
 
 fn id(n: u32) -> String {
@@ -163,14 +162,10 @@ fn ls_filters_by_origin_and_shows_it_in_json() {
     scan(&mut w.db, &w.cfg, false).unwrap();
     // no replies yet: both sit in the archive column, which the listing asks for by name
     let eye = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", w.tmp.path())
+        world::eye_at(w.tmp.path())
             .env("EYE_HOME", &w.paths.home)
             .env("EYE_CLAUDE_DIR", &w.dir)
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     };

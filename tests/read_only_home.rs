@@ -2,6 +2,10 @@
 //! real binary. A folder and its files made read-only stand in for the sandbox; the real one was
 //! tried with `sandbox-exec` (see the CHANGELOG entry). Skipped as root, which writes anywhere.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::db::Db;
 use agent_eye::ideas::{self, NewIdea};
 use agent_eye::paths::Paths;
@@ -98,15 +102,10 @@ impl Home {
     }
 
     fn eye(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", self.dir.path())
+        world::eye_at(self.dir.path())
             .env("EYE_HOME", self.paths().home)
-            .env_remove("EYE_CLAUDE_DIR")
-            .env("PATH", "/usr/bin:/bin")
             .env("TZ", "UTC")
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     }

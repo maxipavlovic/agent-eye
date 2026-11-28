@@ -3,6 +3,10 @@
 //! `pick`, `eye idea` and the export/import round trip through `-`. Every home is a temporary
 //! folder (`HOME` included), PATH holds a fake `claude` that only fails, and no real agent runs.
 
+#[allow(dead_code)]
+#[path = "../support/world.rs"]
+mod world;
+
 use agent_eye::db::Db;
 use agent_eye::loose::{Probe, System};
 use agent_eye::paths::Paths;
@@ -96,10 +100,7 @@ impl World {
             )
             .env("TZ", "UTC")
             .env("NO_COLOR", "1");
-        // keeps the binary's own coverage when the suite runs under `cargo llvm-cov`
-        if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
-            c.env("LLVM_PROFILE_FILE", v);
-        }
+        world::keep_coverage(&mut c);
         c
     }
 

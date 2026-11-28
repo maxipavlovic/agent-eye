@@ -2,6 +2,10 @@
 //! command must give a clean, sensible result: no panic, a clear message, nothing created that the
 //! command was not asked to create.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::config::Config;
 use agent_eye::db::Db;
 use agent_eye::paths::Paths;
@@ -27,18 +31,8 @@ impl Bare {
     }
 
     fn eye(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_agent-eye"));
-        c.env("HOME", self.home.path())
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env_remove("EYE_CLAUDE_BIN")
-            // no claude on PATH either
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let mut c = world::eye_at(self.home.path());
+        c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
         c
     }
 

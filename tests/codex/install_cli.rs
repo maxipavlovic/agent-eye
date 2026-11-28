@@ -1,5 +1,5 @@
 use super::*;
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 
 /// A machine: a home folder, a place for eye's program and one for the service file.
 struct Machine {
@@ -20,20 +20,7 @@ impl Machine {
     }
 
     fn eye(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", self.home())
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env_remove("EYE_CLAUDE_BIN")
-            .env_remove("EYE_CODEX_BIN")
-            .env_remove("CODEX_HOME")
-            // no agent program on PATH: an agent is there when its folder is
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        world::eye_at(&self.home()).args(args).output().unwrap()
     }
 
     fn setup(&self, cmd: &str, extra: &[&str]) -> String {

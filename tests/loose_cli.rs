@@ -1,6 +1,10 @@
 //! `eye loose`: what a session left behind in a real (temporary) git repo, through the real
 //! binary. Nothing here touches a process or a repo of the person running the tests.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::db::Db;
 use agent_eye::paths::Paths;
 use std::path::Path;
@@ -47,14 +51,10 @@ impl Home {
 
     fn eye(&self, args: &[&str]) -> Output {
         let path = std::env::var("PATH").unwrap_or_default();
-        Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", self.dir.path())
+        world::eye_at(self.dir.path())
             .env("EYE_HOME", self.paths().home)
-            .env_remove("EYE_CLAUDE_DIR")
             .env("PATH", path)
-            .env("NO_COLOR", "1")
             .args(args)
-            .stdin(Stdio::null())
             .output()
             .unwrap()
     }

@@ -3,7 +3,9 @@
 //! end.
 //! Everything runs against a temp HOME with `--no-service`; no service manager is run.
 
-use std::process::{Command, Stdio};
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
 struct Out {
     stdout: String,
@@ -54,20 +56,7 @@ impl Machine {
             }
         }
         all.push("--no-service".into());
-        let o = Command::new(env!("CARGO_BIN_EXE_agent-eye"))
-            .env("HOME", &home)
-            .env_remove("EYE_HOME")
-            .env_remove("EYE_CLAUDE_DIR")
-            .env_remove("EYE_CLAUDE_BIN")
-            .env_remove("EYE_CODEX_BIN")
-            .env_remove("CODEX_HOME")
-            // no agent program on PATH: an agent is there when its folder is
-            .env("PATH", "/usr/bin:/bin")
-            .env("NO_COLOR", "1")
-            .args(&all)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let o = world::eye_at(&home).args(&all).output().unwrap();
         Out {
             stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
