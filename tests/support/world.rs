@@ -1,9 +1,10 @@
-//! The temporary home most integration tests build: eye's own home, a config that follows one
-//! agent's folder, and the database.
+//! The temporary home the integration tests build: eye's own home, a config that follows one
+//! agent's folder, and the database. A test adds what is its own as `impl World` in its file.
 
 use agent_eye::agents::{self, Agents};
 use agent_eye::config::Config;
 use agent_eye::db::Db;
+use agent_eye::model::Session;
 use agent_eye::paths::Paths;
 use agent_eye::scan::{scan, ScanStats};
 use std::path::{Path, PathBuf};
@@ -23,15 +24,27 @@ impl World {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join(agent);
         std::fs::create_dir_all(&dir).unwrap();
+        World::around(tmp, dir.clone(), |_| {
+            Config::parse(&format!(
+                "[agents]\nenabled = [\"{agent}\"]\n[agents.{agent}]\ndir = \"{}\"\n",
+                dir.display()
+            ))
+            .unwrap()
+        })
+    }
+
+    /// A home of its own below `tmp` (`<tmp>/home`) and the config `cfg` makes once that home
+    /// exists, for a test whose agents or settings are its own. `dir` is the folder it follows.
+    pub fn around(
+        tmp: tempfile::TempDir,
+        dir: PathBuf,
+        cfg: impl FnOnce(&Paths) -> Config,
+    ) -> World {
         let paths = Paths {
             home: tmp.path().join("home"),
         };
         paths.ensure_home().unwrap();
-        let cfg = Config::parse(&format!(
-            "[agents]\nenabled = [\"{agent}\"]\n[agents.{agent}]\ndir = \"{}\"\n",
-            dir.display()
-        ))
-        .unwrap();
+        let cfg = cfg(&paths);
         let db = Db::open(&paths.db_path()).unwrap();
         World {
             _tmp: tmp,
@@ -48,6 +61,11 @@ impl World {
 
     pub fn scan(&mut self) -> ScanStats {
         scan(&mut self.db, &self.cfg, false).unwrap()
+    }
+
+    /// The session the index holds under `id`.
+    pub fn session(&self, id: &str) -> Session {
+        self.db.session_by_id(id).unwrap().unwrap()
     }
 }
 

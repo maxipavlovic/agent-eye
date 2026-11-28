@@ -5,27 +5,16 @@
 #[path = "support/world.rs"]
 mod world;
 
-use agent_eye::agents::Agents;
 use agent_eye::archive;
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use agent_eye::worked::{backfill, store};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use world::index_temp;
+use world::{index_temp, World};
 
 const SID: &str = "dddddddd-0000-4000-8000-000000000004";
 const MIN: i64 = 60_000;
-
-struct Env {
-    _tmp: tempfile::TempDir,
-    transcript: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
 
 fn line(ts: &str, ty: &str, text: &str) -> String {
     let content = if ty == "user" {
@@ -47,39 +36,28 @@ fn old_transcript() -> String {
         + &line("2026-11-03T09:05:00.000Z", "assistant", "done")
 }
 
-impl Env {
-    fn new() -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let proj = claude.join("projects/-tmp-demo");
-        std::fs::create_dir_all(&proj).unwrap();
-        let transcript = proj.join(format!("{SID}.jsonl"));
-        std::fs::write(&transcript, old_transcript()).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+/// A Claude Code session with two days of work, in a temp folder eye is told to index.
+fn env() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    let proj = claude.join("projects/-tmp-demo");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join(format!("{SID}.jsonl")), old_transcript()).unwrap();
+    World::around(tmp, claude.clone(), |paths| {
         let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
         // the test's sessions live in temp folders, which eye leaves out by default
         index_temp(&paths.config_path());
         cfg.exclude.temp = false;
         cfg.override_agent_dir("claude", claude);
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            transcript,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
-    fn agents(&self) -> Agents {
-        agent_eye::agents::enabled(&self.cfg)
-    }
-
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
+impl World {
+    fn transcript(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(format!("{SID}.jsonl"))
     }
 
     /// The database as it was before this feature: sessions read, nothing counted.
@@ -164,7 +142,7 @@ fn append(path: &Path, text: &str) {
 
 #[test]
 fn a_session_read_for_the_first_time_is_counted_by_the_normal_read() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     assert_eq!(e.totals(), (15 * MIN, 3, 5));
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
@@ -172,10 +150,10 @@ fn a_session_read_for_the_first_time_is_counted_by_the_normal_read() {
 
 #[test]
 fn a_session_that_grows_is_added_to_and_the_gap_between_reads_counts_once() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     append(
-        &e.transcript,
+        &e.transcript(),
         &(line("2026-11-03T09:12:00.000Z", "assistant", "more")
             + &line("2026-11-03T09:14:00.000Z", "user", "thanks")),
     );
@@ -189,7 +167,7 @@ fn a_session_that_grows_is_added_to_and_the_gap_between_reads_counts_once() {
 
 #[test]
 fn a_full_scan_replaces_the_hours_instead_of_adding() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     scan(&mut e.db, &e.cfg, true).unwrap();
     assert_eq!(e.totals(), (15 * MIN, 3, 5));
@@ -197,7 +175,7 @@ fn a_full_scan_replaces_the_hours_instead_of_adding() {
 
 #[test]
 fn an_old_session_is_counted_from_its_timestamps_and_nothing_else_changes() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let counted = e.totals();
     e.forget_hours();
@@ -214,7 +192,7 @@ fn an_old_session_is_counted_from_its_timestamps_and_nothing_else_changes() {
 
 #[test]
 fn running_the_backfill_twice_counts_once() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.forget_hours();
     e.backfill();
@@ -226,7 +204,7 @@ fn running_the_backfill_twice_counts_once() {
 
 #[test]
 fn a_batch_counts_the_newest_sessions_first_and_says_what_is_left() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.db.conn
         .execute(
@@ -244,12 +222,12 @@ fn a_batch_counts_the_newest_sessions_first_and_says_what_is_left() {
 
 #[test]
 fn a_read_that_comes_before_the_backfill_is_not_counted_twice() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.forget_hours();
     // the session grows, and the normal read sees only what is new
     append(
-        &e.transcript,
+        &e.transcript(),
         &line("2026-11-03T09:10:00.000Z", "assistant", "later"),
     );
     e.scan();
@@ -258,7 +236,7 @@ fn a_read_that_comes_before_the_backfill_is_not_counted_twice() {
     assert_eq!(e.totals(), (20 * MIN, 3, 6));
     // and a read after the backfill adds only what came after it
     append(
-        &e.transcript,
+        &e.transcript(),
         &line("2026-11-03T09:12:00.000Z", "user", "one more"),
     );
     e.scan();
@@ -267,12 +245,12 @@ fn a_read_that_comes_before_the_backfill_is_not_counted_twice() {
 
 #[test]
 fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let counted = e.totals();
     let agents = e.agents();
     archive::archive_session(&e.db, &e.paths, &agents, SID).unwrap();
-    std::fs::remove_file(&e.transcript).unwrap();
+    std::fs::remove_file(&e.transcript()).unwrap();
     e.scan();
     let state: String =
         e.db.conn
@@ -284,17 +262,17 @@ fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
     assert_eq!((pass.counted, pass.unreadable), (1, 0));
     assert_eq!(e.totals(), counted);
     // nothing was written back into the agent's folder, nor left in eye's temporary one
-    assert!(!e.transcript.exists());
+    assert!(!e.transcript().exists());
     let tmp = e.paths.home.join("tmp");
     assert!(!tmp.exists() || std::fs::read_dir(tmp).unwrap().next().is_none());
 }
 
 #[test]
 fn a_session_with_no_transcript_and_no_copy_is_given_up_once() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.forget_hours();
-    std::fs::remove_file(&e.transcript).unwrap();
+    std::fs::remove_file(&e.transcript()).unwrap();
     e.db.conn
         .execute("UPDATE session SET transcript_state='archived'", [])
         .unwrap();
@@ -306,7 +284,7 @@ fn a_session_with_no_transcript_and_no_copy_is_given_up_once() {
 
 #[test]
 fn a_session_of_an_agent_that_is_switched_off_waits_instead_of_being_given_up() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.forget_hours();
     e.db.conn
@@ -324,14 +302,14 @@ fn a_session_of_an_agent_that_is_switched_off_waits_instead_of_being_given_up() 
 
 #[test]
 fn an_empty_database_has_nothing_to_backfill() {
-    let mut e = Env::new();
+    let mut e = env();
     let pass = e.backfill();
     assert_eq!((pass.counted, pass.unreadable, pass.left), (0, 0, 0));
 }
 
 #[test]
 fn a_hidden_or_archived_session_keeps_its_hours() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.db.conn
         .execute("UPDATE session SET hidden=1, archived=1", [])

@@ -1,47 +1,32 @@
 //! A5 data-quality fixes: pending tool results across scans, commits without a sha, Jira
 //! project learning, ignored folders, live entries without a transcript.
 
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use serde_json::json;
 use std::io::Write;
 use std::path::PathBuf;
+use world::World;
 
 const S: &str = "dddddddd-0000-4000-8000-000000000001";
 const T: &str = "dddddddd-0000-4000-8000-000000000002";
 
-struct Env {
-    _tmp: tempfile::TempDir,
-    claude: PathBuf,
-    #[allow(dead_code)]
-    paths: Paths,
-    cfg: Config,
-    db: Db,
+/// A Claude Code folder with a project and a sessions folder, both empty.
+fn env() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    std::fs::create_dir_all(claude.join("projects/-work-p")).unwrap();
+    std::fs::create_dir_all(claude.join("sessions")).unwrap();
+    World::around(tmp, claude.clone(), |_| Config::with_claude_dir(&claude))
 }
 
-impl Env {
-    fn new() -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        std::fs::create_dir_all(claude.join("projects/-work-p")).unwrap();
-        std::fs::create_dir_all(claude.join("sessions")).unwrap();
-        paths.ensure_home().unwrap();
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            cfg: Config::with_claude_dir(&claude),
-            claude,
-            paths,
-            db,
-        }
-    }
+impl World {
     fn path(&self, id: &str) -> PathBuf {
-        self.claude
+        self.dir
             .join("projects")
             .join("-work-p")
             .join(format!("{id}.jsonl"))
@@ -55,9 +40,6 @@ impl Env {
         for l in lines {
             writeln!(f, "{l}").unwrap();
         }
-    }
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
     }
     fn outs(&self, id: &str, kind: &str) -> Vec<String> {
         let mut v: Vec<String> = self
@@ -94,7 +76,7 @@ fn tool_result(id: &str, ts: &str, tid: &str, text: &str, is_error: bool) -> ser
 
 #[test]
 fn output_survives_a_scan_between_tool_use_and_result() {
-    let mut e = Env::new();
+    let mut e = env();
     e.append(
         S,
         &[
@@ -153,7 +135,7 @@ fn output_survives_a_scan_between_tool_use_and_result() {
 
 #[test]
 fn failed_commit_and_heredoc_message() {
-    let mut e = Env::new();
+    let mut e = env();
     e.append(
         S,
         &[
@@ -176,7 +158,7 @@ fn failed_commit_and_heredoc_message() {
 
 #[test]
 fn jira_prefixes_are_learned() {
-    let mut e = Env::new();
+    let mut e = env();
     // PROJ: seen in a browse URL; BR: in a branch; ONCE: typed once; TYPED: typed in 2 sessions
     let mut l = user(
         S,
@@ -234,7 +216,7 @@ fn jira_prefixes_are_learned() {
 
 #[test]
 fn claude_dir_and_temp_folders_are_dropped() {
-    let mut e = Env::new();
+    let mut e = env();
     let home = std::env::var("HOME").unwrap_or_default();
     let w = |p: &str| {
         tool_use(
@@ -250,7 +232,7 @@ fn claude_dir_and_temp_folders_are_dropped() {
         &[
             user(S, "2026-11-01T10:00:00Z", "write"),
             w("/work/p/src/a.rs"),
-            w(&format!("{}/memory/m.md", e.claude.display())),
+            w(&format!("{}/memory/m.md", e.dir.display())),
             w(&format!("{home}/.claude/memory/m.md")),
             w("/tmp/scratch/x"),
             w("/private/tmp/y/z"),
@@ -264,7 +246,7 @@ fn claude_dir_and_temp_folders_are_dropped() {
 
 #[test]
 fn live_entries_without_transcript_never_become_cards() {
-    let mut e = Env::new();
+    let mut e = env();
     e.append(
         S,
         &[
@@ -275,7 +257,7 @@ fn live_entries_without_transcript_never_become_cards() {
     let pid = std::process::id();
     // the summarizer: sdk-cli, session id with no transcript
     std::fs::write(
-        e.claude.join("sessions").join(format!("{pid}.json")),
+        e.dir.join("sessions").join(format!("{pid}.json")),
         format!(r#"{{"pid":{pid},"sessionId":"{T}","cwd":"/work/p","status":"busy","entrypoint":"sdk-cli","updatedAt":5}}"#),
     )
     .unwrap();
@@ -284,7 +266,7 @@ fn live_entries_without_transcript_never_become_cards() {
     assert_eq!(e.db.all_sessions().unwrap().len(), 1);
     // a real live session gets its status
     std::fs::write(
-        e.claude.join("sessions").join(format!("{pid}.json")),
+        e.dir.join("sessions").join(format!("{pid}.json")),
         format!(r#"{{"pid":{pid},"sessionId":"{S}","cwd":"/work/p","status":"busy","entrypoint":"cli","updatedAt":7}}"#),
     )
     .unwrap();
@@ -299,7 +281,7 @@ fn live_entries_without_transcript_never_become_cards() {
     );
     // history-only rows (no transcript) are not given a live status either
     std::fs::write(
-        e.claude.join("sessions").join(format!("{pid}.json")),
+        e.dir.join("sessions").join(format!("{pid}.json")),
         format!(r#"{{"pid":{pid},"sessionId":"{T}","cwd":"/work/p","status":"busy","entrypoint":"sdk-cli","updatedAt":8}}"#),
     )
     .unwrap();
@@ -321,7 +303,7 @@ fn live_entries_without_transcript_never_become_cards() {
 
 #[test]
 fn a_continued_night_run_lives_in_its_own_folder_not_in_the_one_its_copied_start_names() {
-    let mut e = Env::new();
+    let mut e = env();
     // continue tonight: Claude's fork starts with the copied conversation of /work/p, then the run's
     // own turn in the worktree; the session lives (and resumes) in the worktree
     e.db.conn

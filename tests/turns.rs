@@ -2,58 +2,42 @@
 //! backfill of sessions an older eye already read, and the rule that keeps an event from being
 //! stored twice.
 
-use agent_eye::agents::Agents;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
 use agent_eye::config::Config;
 use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use agent_eye::turns::backfill;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use world::World;
 
 const SID: &str = "eeeeeeee-0000-4000-8000-000000000005";
 const FIXTURE: &str = include_str!("fixtures/claude-turns.jsonl");
 
-struct Env {
-    _tmp: tempfile::TempDir,
-    transcript: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
-impl Env {
-    fn new(text: &str) -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let proj = claude.join("projects/-tmp-demo");
-        std::fs::create_dir_all(&proj).unwrap();
-        let transcript = proj.join(format!("{SID}.jsonl"));
-        std::fs::write(&transcript, text).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+/// A Claude Code session with `text` as its transcript, in a temp folder eye is told to index.
+fn env(text: &str) -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    let proj = claude.join("projects/-tmp-demo");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join(format!("{SID}.jsonl")), text).unwrap();
+    World::around(tmp, claude.clone(), |paths| {
         let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
         // the test's sessions live in temp folders, which eye leaves out by default
         cfg.exclude.temp = false;
         cfg.override_agent_dir("claude", claude);
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            transcript,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
-    fn agents(&self) -> Agents {
-        agent_eye::agents::enabled(&self.cfg)
-    }
-
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
+impl World {
+    fn transcript(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(format!("{SID}.jsonl"))
     }
 
     /// The database as it was before schema 18: sessions read, no turns.
@@ -106,7 +90,7 @@ fn all_of_the_fixture() -> Vec<(String, i64)> {
 
 #[test]
 fn a_session_read_for_the_first_time_gets_its_turns_from_the_normal_read() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     assert_eq!(e.counts(), all_of_the_fixture());
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
@@ -140,7 +124,7 @@ fn the_prompt_count_is_the_number_of_prompt_rows_with_queued_prompts_and_comment
         "message": {"content": [{"type": "tool_result", "tool_use_id": "t9", "is_error": true, "content": said}]}});
     // a queued prompt as the agent writes it: the type is not the first key
     let queued = r#"{"attachment":{"type":"queued_command","prompt":"and the tests","commandMode":"prompt","origin":{"kind":"human"}},"timestamp":"2026-11-02T10:09:00.000Z","type":"attachment"}"#;
-    let mut e = Env::new(&format!("{FIXTURE}{comment}\n{queued}\n"));
+    let mut e = env(&format!("{FIXTURE}{comment}\n{queued}\n"));
     e.scan();
     let one = |sql: &str| -> i64 { e.db.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
     assert_eq!(one("SELECT count(*) FROM turn WHERE kind='prompt'"), 4);
@@ -151,10 +135,10 @@ fn the_prompt_count_is_the_number_of_prompt_rows_with_queued_prompts_and_comment
 fn a_session_that_grows_gets_what_is_new_and_a_scan_that_finds_nothing_changes_nothing() {
     let lines: Vec<&str> = FIXTURE.lines().collect();
     let (head, tail) = lines.split_at(14);
-    let mut e = Env::new(&(head.join("\n") + "\n"));
+    let mut e = env(&(head.join("\n") + "\n"));
     e.scan();
     e.scan();
-    append(&e.transcript, &(tail.join("\n") + "\n"));
+    append(&e.transcript(), &(tail.join("\n") + "\n"));
     e.scan();
     e.scan();
     // the turn the first read stopped in stays open: the last turn has no end until a prompt follows
@@ -167,7 +151,7 @@ fn a_session_that_grows_gets_what_is_new_and_a_scan_that_finds_nothing_changes_n
 }
 
 /// The times of the session's `end` events, in order.
-fn end_times(e: &Env) -> Vec<i64> {
+fn end_times(e: &World) -> Vec<i64> {
     e.db.conn
         .prepare("SELECT ts FROM turn WHERE session_id=?1 AND kind='end' ORDER BY ts")
         .unwrap()
@@ -184,10 +168,10 @@ const NEXT_PROMPT: &str = r#"{"type": "user", "timestamp": "2026-11-02T10:09:00.
 fn a_turn_a_first_read_caught_in_the_middle_ends_once_at_its_last_reply() {
     let lines: Vec<&str> = FIXTURE.lines().collect();
     let (head, tail) = lines.split_at(14);
-    let mut e = Env::new(&(head.join("\n") + "\n"));
+    let mut e = env(&(head.join("\n") + "\n"));
     e.scan();
     append(
-        &e.transcript,
+        &e.transcript(),
         &(tail.join("\n") + "\n" + NEXT_PROMPT + "\n"),
     );
     e.scan();
@@ -199,11 +183,11 @@ fn a_turn_a_first_read_caught_in_the_middle_ends_once_at_its_last_reply() {
 
 #[test]
 fn a_session_active_during_the_upgrade_gets_one_end_for_its_open_turn() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     e.forget_turns();
     e.backfill();
-    append(&e.transcript, &(NEXT_PROMPT.to_string() + "\n"));
+    append(&e.transcript(), &(NEXT_PROMPT.to_string() + "\n"));
     e.scan();
     assert_eq!(end_times(&e).len(), 2);
 }
@@ -211,19 +195,19 @@ fn a_session_active_during_the_upgrade_gets_one_end_for_its_open_turn() {
 /// What a session that was read, lost its turns (as before the upgrade) and then grew holds when
 /// the whole file is read at once.
 fn whole_read() -> Vec<(String, i64)> {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     e.counts()
 }
 
 /// A session read up to line `at`, without turns, that then grew by the rest of the fixture.
-fn grown_without_turns(at: usize) -> Env {
+fn grown_without_turns(at: usize) -> World {
     let lines: Vec<&str> = FIXTURE.lines().collect();
     let (head, tail) = lines.split_at(at);
-    let mut e = Env::new(&(head.join("\n") + "\n"));
+    let mut e = env(&(head.join("\n") + "\n"));
     e.scan();
     e.forget_turns();
-    append(&e.transcript, &(tail.join("\n") + "\n"));
+    append(&e.transcript(), &(tail.join("\n") + "\n"));
     e
 }
 
@@ -251,7 +235,7 @@ fn a_session_that_grew_before_the_backfill_got_to_it_is_counted_once_whichever_c
 
 #[test]
 fn a_session_in_a_folder_excluded_after_it_was_indexed_gets_no_turns_from_the_backfill() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     e.forget_turns();
     e.cfg.exclude.paths = vec!["/tmp/demo".into()];
@@ -262,7 +246,7 @@ fn a_session_in_a_folder_excluded_after_it_was_indexed_gets_no_turns_from_the_ba
 
 #[test]
 fn a_full_scan_replaces_the_turns_instead_of_adding() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     scan(&mut e.db, &e.cfg, true).unwrap();
     assert_eq!(e.counts(), all_of_the_fixture());
@@ -270,11 +254,11 @@ fn a_full_scan_replaces_the_turns_instead_of_adding() {
 
 #[test]
 fn a_rewritten_transcript_replaces_what_was_stored() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     // shorter than before: the adapter reads it again from the start
     let first = FIXTURE.lines().next().unwrap().to_string() + "\n";
-    std::fs::write(&e.transcript, first).unwrap();
+    std::fs::write(&e.transcript(), first).unwrap();
     e.scan();
     assert_eq!(
         e.counts(),
@@ -284,9 +268,9 @@ fn a_rewritten_transcript_replaces_what_was_stored() {
 
 #[test]
 fn an_old_session_gets_its_turns_from_its_transcript_and_nothing_else_changes() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
-    let cursor = |e: &Env| -> String {
+    let cursor = |e: &World| -> String {
         e.db.conn
             .query_row("SELECT marker FROM cursor", [], |r| r.get(0))
             .unwrap()
@@ -303,7 +287,7 @@ fn an_old_session_gets_its_turns_from_its_transcript_and_nothing_else_changes() 
     assert!(e.db.meta_get(backfill::DONE_KEY).unwrap().is_some());
     // a normal read of the grown file adds only what is new
     append(
-        &e.transcript,
+        &e.transcript(),
         &(FIXTURE.lines().nth(4).unwrap().to_string() + "\n"),
     );
     e.scan();
@@ -313,11 +297,11 @@ fn an_old_session_gets_its_turns_from_its_transcript_and_nothing_else_changes() 
 
 #[test]
 fn a_session_not_counted_yet_is_left_to_the_backfill_when_it_grows() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     e.forget_turns();
     append(
-        &e.transcript,
+        &e.transcript(),
         &(FIXTURE.lines().nth(4).unwrap().to_string() + "\n"),
     );
     e.scan();
@@ -338,10 +322,10 @@ fn a_session_not_counted_yet_is_left_to_the_backfill_when_it_grows() {
 
 #[test]
 fn a_session_whose_transcript_is_gone_waits_for_nothing() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     e.forget_turns();
-    std::fs::remove_file(&e.transcript).unwrap();
+    std::fs::remove_file(&e.transcript()).unwrap();
     e.scan();
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
     assert_eq!(e.backfill().counted, 0);
@@ -349,14 +333,14 @@ fn a_session_whose_transcript_is_gone_waits_for_nothing() {
 
 #[test]
 fn an_empty_home_has_nothing_to_backfill() {
-    let mut e = Env::new("");
+    let mut e = env("");
     e.scan();
     let pass = e.backfill();
     assert_eq!((pass.counted, pass.unreadable, pass.left), (0, 0, 0));
 }
 
 /// How many turn rows the database has, of any session.
-fn all_rows(e: &Env) -> i64 {
+fn all_rows(e: &World) -> i64 {
     e.db.conn
         .query_row("SELECT count(*) FROM turn", [], |r| r.get(0))
         .unwrap()
@@ -364,7 +348,7 @@ fn all_rows(e: &Env) -> i64 {
 
 #[test]
 fn a_session_in_an_excluded_folder_gets_no_turns() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.cfg.exclude.paths = vec!["/tmp/demo".into()];
     e.scan();
     assert_eq!(all_rows(&e), 0);
@@ -378,7 +362,7 @@ fn a_session_in_an_excluded_folder_gets_no_turns() {
 
 #[test]
 fn a_session_in_a_temp_folder_gets_no_turns_unless_temp_folders_are_followed() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.cfg.exclude.temp = true;
     e.scan();
     assert_eq!(all_rows(&e), 0);
@@ -392,11 +376,11 @@ fn a_session_in_a_temp_folder_gets_no_turns_unless_temp_folders_are_followed() {
 
 #[test]
 fn with_the_clock_off_nothing_new_is_recorded_and_what_is_there_stays() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     let before = all_rows(&e);
     e.cfg.clock.enabled = false;
-    append(&e.transcript, &(NEXT_PROMPT.to_string() + "\n"));
+    append(&e.transcript(), &(NEXT_PROMPT.to_string() + "\n"));
     e.scan();
     scan(&mut e.db, &e.cfg, true).unwrap();
     assert_eq!(all_rows(&e), before);
@@ -414,7 +398,7 @@ fn with_the_clock_off_nothing_new_is_recorded_and_what_is_there_stays() {
 
 #[test]
 fn turns_of_sessions_outside_the_index_are_cleared_once_when_the_database_is_opened() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     let kept = all_rows(&e);
     e.db.conn
@@ -443,7 +427,7 @@ fn turns_of_sessions_outside_the_index_are_cleared_once_when_the_database_is_ope
 
 #[test]
 fn a_claude_session_whose_transcript_is_gone_gets_its_turns_from_eyes_archive_copy() {
-    let mut e = Env::new(FIXTURE);
+    let mut e = env(FIXTURE);
     e.scan();
     let id: String =
         e.db.conn
@@ -451,7 +435,7 @@ fn a_claude_session_whose_transcript_is_gone_gets_its_turns_from_eyes_archive_co
             .unwrap();
     agent_eye::archive::archive_session(&e.db, &e.paths, &e.agents(), &id).unwrap();
     e.forget_turns();
-    std::fs::remove_file(&e.transcript).unwrap();
+    std::fs::remove_file(&e.transcript()).unwrap();
     e.scan();
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 1);
     e.backfill();

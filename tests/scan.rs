@@ -4,46 +4,36 @@ mod world;
 
 use agent_eye::config::Config;
 use agent_eye::db::Db;
-use agent_eye::paths::Paths;
-use agent_eye::scan::{scan, ScanStats};
+use agent_eye::scan::scan;
 use agent_eye::search;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use world::index_temp;
+use world::{index_temp, World};
 
 const S1: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const S2: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 const FIXTURE: &str = include_str!("fixtures/full.jsonl");
 
-struct Env {
-    _tmp: tempfile::TempDir,
-    claude: PathBuf,
-    #[allow(dead_code)]
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
-impl Env {
-    fn new() -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let home = tmp.path().join("home");
-        let proj = claude.join("projects/-tmp-demo");
-        std::fs::create_dir_all(proj.join(S1).join("subagents")).unwrap();
-        std::fs::write(proj.join(format!("{S1}.jsonl")), FIXTURE).unwrap();
-        std::fs::write(
-            proj.join(S1).join("subagents/agent-a1.meta.json"),
-            r#"{"agentType":"general-purpose","description":"Review the widget","finished":true}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            proj.join(S1).join("subagents/agent-a2.meta.json"),
-            r#"{"agentType":"Explore","description":"Still going","finished":false}"#,
-        )
-        .unwrap();
-        let line = |ts: &str, ty: &str, text: &str| {
-            format!(
+/// A Claude Code home with two sessions (one with sub-agents), a job and a history file, in
+/// temp folders eye is told to index.
+fn env() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    let proj = claude.join("projects/-tmp-demo");
+    std::fs::create_dir_all(proj.join(S1).join("subagents")).unwrap();
+    std::fs::write(proj.join(format!("{S1}.jsonl")), FIXTURE).unwrap();
+    std::fs::write(
+        proj.join(S1).join("subagents/agent-a1.meta.json"),
+        r#"{"agentType":"general-purpose","description":"Review the widget","finished":true}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        proj.join(S1).join("subagents/agent-a2.meta.json"),
+        r#"{"agentType":"Explore","description":"Still going","finished":false}"#,
+    )
+    .unwrap();
+    let line = |ts: &str, ty: &str, text: &str| {
+        format!(
                 "{{\"type\":\"{ty}\",\"timestamp\":\"{ts}\",\"cwd\":\"/tmp/demo\",\"sessionId\":\"{S2}\",\"message\":{{\"content\":{}}}}}\n",
                 if ty == "user" {
                     format!("\"{text}\"")
@@ -51,31 +41,34 @@ impl Env {
                     format!("[{{\"type\":\"text\",\"text\":\"{text}\"}}]")
                 }
             )
-        };
-        let s2 = line(
-            "2026-11-01T10:01:40.000Z",
-            "user",
-            "Do the background chore",
-        ) + &line("2026-11-01T10:02:40.000Z", "assistant", "Chore done");
-        std::fs::write(proj.join(format!("{S2}.jsonl")), s2).unwrap();
-        let job = claude.join("jobs/beef0001");
-        std::fs::create_dir_all(&job).unwrap();
-        std::fs::write(
+    };
+    let s2 = line(
+        "2026-11-01T10:01:40.000Z",
+        "user",
+        "Do the background chore",
+    ) + &line("2026-11-01T10:02:40.000Z", "assistant", "Chore done");
+    std::fs::write(proj.join(format!("{S2}.jsonl")), s2).unwrap();
+    let job = claude.join("jobs/beef0001");
+    std::fs::create_dir_all(&job).unwrap();
+    std::fs::write(
             job.join("state.json"),
             format!(
                 r#"{{"state":"done","detail":"Job finished fine","name":"Background chore","sessionId":"{S2}","createdAt":"2026-11-01T10:01:30Z","updatedAt":"2026-11-01T11:00:00Z"}}"#
             ),
         )
         .unwrap();
-        std::fs::write(claude.join("jobs/pins.json"), "[]").unwrap();
-        std::fs::create_dir_all(claude.join("sessions")).unwrap();
-        std::fs::write(
-            claude.join("sessions/1.json"),
-            format!(r#"{{"pid":{},"sessionId":"{S1}","cwd":"/tmp/demo","status":"idle","updatedAt":5}}"#, std::process::id()),
-        )
-        .unwrap();
-        std::fs::write(claude.join("sessions/999.key"), "SECRET").unwrap();
-        let hist = [
+    std::fs::write(claude.join("jobs/pins.json"), "[]").unwrap();
+    std::fs::create_dir_all(claude.join("sessions")).unwrap();
+    std::fs::write(
+        claude.join("sessions/1.json"),
+        format!(
+            r#"{{"pid":{},"sessionId":"{S1}","cwd":"/tmp/demo","status":"idle","updatedAt":5}}"#,
+            std::process::id()
+        ),
+    )
+    .unwrap();
+    std::fs::write(claude.join("sessions/999.key"), "SECRET").unwrap();
+    let hist = [
             r#"{{"display":"find the zebra widget","project":"/tmp/gone","sessionId":"cccccccc-0000-4000-8000-000000000003","timestamp":1790000000000}}"#.replace("{{", "{").replace("}}", "}"),
             r#"{{"display":"and the zebra footer","project":"/tmp/gone","sessionId":"cccccccc-0000-4000-8000-000000000003","timestamp":1790000100000}}"#.replace("{{", "{").replace("}}", "}"),
             format!(r#"{{"display":"already indexed prompt","project":"/tmp/demo","sessionId":"{S1}","timestamp":1790000200000}}"#),
@@ -83,31 +76,21 @@ impl Env {
         ]
         .join("\n")
             + "\n";
-        std::fs::write(claude.join("history.jsonl"), hist).unwrap();
-        let paths = Paths { home };
-        paths.ensure_home().unwrap();
+    std::fs::write(claude.join("history.jsonl"), hist).unwrap();
+    World::around(tmp, claude.clone(), |paths| {
         let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
         // the test's sessions live in temp folders, which eye leaves out by default
         index_temp(&paths.config_path());
         cfg.exclude.temp = false;
-        cfg.override_agent_dir("claude", claude.clone());
+        cfg.override_agent_dir("claude", claude);
         cfg.outputs.jira_projects = vec!["PROJ".into(), "ZED".into()];
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            claude,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
-    fn scan(&mut self) -> ScanStats {
-        scan(&mut self.db, &self.cfg, false).unwrap()
-    }
-
+impl World {
     fn s1_path(&self) -> PathBuf {
-        self.claude
+        self.dir
             .join("projects")
             .join("-tmp-demo")
             .join(format!("{S1}.jsonl"))
@@ -126,14 +109,14 @@ fn append(path: &Path, text: &str) {
 #[test]
 fn recaps_stored_with_claudes_tail_are_cleaned_once() {
     const TAIL: &str = "\n(disable recaps in /config)";
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
-    let set = |e: &Env, recap: &str| {
+    let set = |e: &World, recap: &str| {
         e.db.conn
             .execute("UPDATE session SET recap=?1 WHERE id=?2", [recap, S1])
             .unwrap();
     };
-    let recap = |e: &Env| e.db.session_by_id(S1).unwrap().unwrap().recap.unwrap();
+    let recap = |e: &World| e.db.session_by_id(S1).unwrap().unwrap().recap.unwrap();
     // what the scan stores is clean already
     assert!(!recap(&e).contains("disable recaps"));
     // an older row is cleaned by the first scan after the upgrade, which is the one that has
@@ -152,7 +135,7 @@ fn recaps_stored_with_claudes_tail_are_cleaned_once() {
 
 #[test]
 fn full_scan_builds_everything() {
-    let mut e = Env::new();
+    let mut e = env();
     let st = e.scan();
     assert_eq!(st.files_seen, 2);
     assert_eq!(st.files_parsed, 2);
@@ -262,7 +245,7 @@ fn full_scan_builds_everything() {
 
 #[test]
 fn rescan_is_a_noop_and_append_reads_only_new_lines() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let st = e.scan();
     assert_eq!(st.files_parsed, 0);
@@ -309,7 +292,7 @@ fn rescan_is_a_noop_and_append_reads_only_new_lines() {
 
 #[test]
 fn truncated_last_line_is_picked_up_once_complete() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let full = "{\"type\":\"user\",\"timestamp\":\"2026-11-02T10:00:00.000Z\",\"message\":{\"content\":\"half written prompt\"}}\n";
     let (a, b) = full.split_at(40);
@@ -325,7 +308,7 @@ fn truncated_last_line_is_picked_up_once_complete() {
 
 #[test]
 fn shrunk_file_is_reread_from_start() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let short = FIXTURE.lines().take(8).collect::<Vec<_>>().join("\n") + "\n";
     std::fs::write(e.s1_path(), short).unwrap();
@@ -346,14 +329,14 @@ fn shrunk_file_is_reread_from_start() {
 
 #[test]
 fn transcript_deleted_later_and_exclusion() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     std::fs::remove_file(e.s1_path()).unwrap();
     e.scan();
     let s = e.db.session_by_id(S1).unwrap().unwrap();
     assert_eq!(s.transcript_state.as_deref(), Some("deleted"));
 
-    let mut e2 = Env::new();
+    let mut e2 = env();
     e2.cfg.exclude.paths = vec!["/tmp/demo".into()];
     e2.scan();
     assert!(e2.db.session_by_id(S1).unwrap().is_none());
@@ -366,7 +349,7 @@ fn transcript_deleted_later_and_exclusion() {
 
 #[test]
 fn full_flag_rebuilds_without_double_counting() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let st = scan(&mut e.db, &e.cfg, true).unwrap();
     assert_eq!(st.files_parsed, 2);
@@ -389,13 +372,13 @@ fn usage_line(id: &str, sidechain: bool, u: [i64; 4]) -> String {
     )
 }
 
-fn tokens(e: &Env) -> agent_eye::model::Tokens {
+fn tokens(e: &World) -> agent_eye::model::Tokens {
     e.db.session_by_id(S1).unwrap().unwrap().tokens.unwrap()
 }
 
 #[test]
 fn tokens_count_each_message_once_and_add_up_incrementally() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let base = tokens(&e);
     // a message written as two lines counts once; a sidechain line in the main file is skipped
@@ -422,7 +405,7 @@ fn tokens_count_each_message_once_and_add_up_incrementally() {
 
     // sub-agent transcripts are a separate sub-total, read incrementally
     let sub = e
-        .claude
+        .dir
         .join("projects")
         .join("-tmp-demo")
         .join(S1)
@@ -451,7 +434,7 @@ fn tokens_count_each_message_once_and_add_up_incrementally() {
 
 #[test]
 fn tokens_are_rebuilt_when_the_transcript_shrinks() {
-    let mut e = Env::new();
+    let mut e = env();
     append(&e.s1_path(), &usage_line("m1", false, [7, 0, 0, 0]));
     e.scan();
     let before = tokens(&e);
@@ -464,9 +447,9 @@ fn tokens_are_rebuilt_when_the_transcript_shrinks() {
 
 #[test]
 fn a_database_from_before_read_markers_goes_on_where_it_stopped() {
-    let mut e = Env::new();
+    let mut e = env();
     let sub = e
-        .claude
+        .dir
         .join("projects/-tmp-demo")
         .join(S1)
         .join("subagents/agent-a1.jsonl");

@@ -10,29 +10,18 @@ mod fixtures;
 #[path = "support/world.rs"]
 mod world;
 
-use agent_eye::agents::{self, Agents};
+use agent_eye::agents;
 use agent_eye::archive;
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use agent_eye::usage::{backfill, day_of, limits};
 use agent_eye::worked::summary::local_offset_ms;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use world::index_temp;
+use world::{index_temp, World};
 
 const SID: &str = "dddddddd-0000-4000-8000-000000000004";
-
-struct Env {
-    _tmp: tempfile::TempDir,
-    transcript: PathBuf,
-    sub: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
 
 /// An assistant line; `id` repeats on every content block of a message.
 fn assistant(ts: &str, id: &str, model: &str, input: i64, output: i64, cr: i64) -> String {
@@ -92,42 +81,40 @@ fn sub_transcript() -> String {
     )
 }
 
-impl Env {
-    fn new() -> Env {
-        let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let proj = claude.join("projects/-tmp-demo");
-        std::fs::create_dir_all(proj.join(SID).join("subagents")).unwrap();
-        let transcript = proj.join(format!("{SID}.jsonl"));
-        std::fs::write(&transcript, main_transcript()).unwrap();
-        let sub = proj.join(SID).join("subagents/agent-1.jsonl");
-        std::fs::write(&sub, sub_transcript()).unwrap();
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+/// A Claude Code session with a sub-agent, in a temp folder eye is told to index.
+fn env() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    let proj = claude.join("projects/-tmp-demo");
+    std::fs::create_dir_all(proj.join(SID).join("subagents")).unwrap();
+    std::fs::write(proj.join(format!("{SID}.jsonl")), main_transcript()).unwrap();
+    std::fs::write(
+        proj.join(SID).join("subagents/agent-1.jsonl"),
+        sub_transcript(),
+    )
+    .unwrap();
+    World::around(tmp, claude.clone(), |paths| {
         let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
         // the test's sessions live in temp folders, which eye leaves out by default
         index_temp(&paths.config_path());
         cfg.exclude.temp = false;
         cfg.override_agent_dir("claude", claude);
-        let db = Db::open(&paths.db_path()).unwrap();
-        Env {
-            _tmp: tmp,
-            transcript,
-            sub,
-            paths,
-            cfg,
-            db,
-        }
+        cfg
+    })
+}
+
+impl World {
+    fn transcript(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(format!("{SID}.jsonl"))
     }
 
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
-    }
-
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.cfg, false).unwrap();
+    fn sub(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(SID)
+            .join("subagents/agent-1.jsonl")
     }
 
     fn backfill(&mut self) -> backfill::Pass {
@@ -235,7 +222,7 @@ const D2: i64 = D1 + 86_400_000;
 
 #[test]
 fn a_session_is_counted_by_day_and_model_with_its_sub_agents() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let pass = e.backfill();
     assert_eq!((pass.counted, pass.unreadable, pass.left), (1, 0, 0));
@@ -258,7 +245,7 @@ fn a_session_is_counted_by_day_and_model_with_its_sub_agents() {
 
 #[test]
 fn the_backfill_runs_once_touches_nothing_else_and_is_idempotent() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let before = e.untouched();
     e.backfill();
@@ -275,11 +262,11 @@ fn the_backfill_runs_once_touches_nothing_else_and_is_idempotent() {
 
 #[test]
 fn a_read_adds_to_a_counted_session_and_is_left_out_of_one_that_is_not() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     // not counted yet: the new line waits for the backfill, which reads the whole file
     append(
-        &e.transcript,
+        &e.transcript(),
         &assistant(
             "2026-11-02T13:00:00.000Z",
             "m3",
@@ -298,7 +285,7 @@ fn a_read_adds_to_a_counted_session_and_is_left_out_of_one_that_is_not() {
     );
     // counted: the next line is added, once
     append(
-        &e.transcript,
+        &e.transcript(),
         &assistant(
             "2026-11-02T14:00:00.000Z",
             "m4",
@@ -316,7 +303,7 @@ fn a_read_adds_to_a_counted_session_and_is_left_out_of_one_that_is_not() {
     );
     // and so is a new line of a sub-agent
     append(
-        &e.sub,
+        &e.sub(),
         &assistant(
             "2026-11-02T14:05:00.000Z",
             "s2",
@@ -336,11 +323,11 @@ fn a_read_adds_to_a_counted_session_and_is_left_out_of_one_that_is_not() {
 
 #[test]
 fn a_rewritten_transcript_is_counted_again_from_the_files() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     e.backfill();
     std::fs::write(
-        &e.transcript,
+        &e.transcript(),
         user("2026-11-01T12:00:00.000Z")
             + &assistant("2026-11-01T12:01:00.000Z", "n1", "claude-opus-5-5", 1, 1, 0),
     )
@@ -356,12 +343,12 @@ fn a_rewritten_transcript_is_counted_again_from_the_files() {
 
 #[test]
 fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     let agents = e.agents();
     archive::archive_session(&e.db, &e.paths, &agents, SID).unwrap();
-    std::fs::remove_file(&e.transcript).unwrap();
-    std::fs::remove_file(&e.sub).unwrap();
+    std::fs::remove_file(&e.transcript()).unwrap();
+    std::fs::remove_file(&e.sub()).unwrap();
     e.scan();
     let pass = e.backfill();
     assert_eq!(pass.counted, 1);
@@ -376,7 +363,7 @@ fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
 
 #[test]
 fn an_unreadable_session_is_given_up_on_and_not_tried_again() {
-    let mut e = Env::new();
+    let mut e = env();
     e.scan();
     // the index says there is a transcript, and there is neither it nor an archive copy
     e.db.conn
@@ -392,43 +379,26 @@ fn an_unreadable_session_is_given_up_on_and_not_tried_again() {
 
 // ---- Codex ----
 
-struct Codex {
-    _tmp: tempfile::TempDir,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
-impl Codex {
-    fn new() -> Codex {
-        let tmp = tempfile::tempdir().unwrap();
-        let codex = tmp.path().join("codex");
-        fixtures::copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex-home"),
-            &codex,
-        );
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
-        let cfg = Config::parse(&format!(
+/// A Codex folder with the recorded sessions, in temp folders eye is told to index.
+fn codex() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = tmp.path().join("codex");
+    fixtures::copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex-home"),
+        &codex,
+    );
+    World::around(tmp, codex.clone(), |_| {
+        Config::parse(&format!(
             "[agents]\nenabled = [\"codex\"]\n[agents.codex]\ndir = \"{}\"\n[exclude]\ntemp = false\n",
             codex.display()
         ))
-        .unwrap();
-        let db = Db::open(&paths.db_path()).unwrap();
-        Codex {
-            _tmp: tmp,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        .unwrap()
+    })
 }
 
 #[test]
 fn codex_usage_by_day_adds_up_to_the_session_columns_and_names_the_model() {
-    let mut c = Codex::new();
+    let mut c = codex();
     scan(&mut c.db, &c.cfg, false).unwrap();
     let agents = agents::enabled(&c.cfg);
     let pass = backfill::run_all(&mut c.db, &c.paths, &agents).unwrap();
@@ -471,7 +441,7 @@ fn codex_usage_by_day_adds_up_to_the_session_columns_and_names_the_model() {
 
 #[test]
 fn the_newest_codex_limits_are_kept_with_the_time_they_were_seen() {
-    let mut c = Codex::new();
+    let mut c = codex();
     scan(&mut c.db, &c.cfg, false).unwrap();
     let l = limits::load(&c.db.conn, "codex").unwrap().expect("limits");
     let w = &l.windows[0];
