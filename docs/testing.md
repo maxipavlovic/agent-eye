@@ -108,6 +108,7 @@ Before a push, everything CI runs:
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo test --locked --lib -- --ignored   # the slow ones, about a minute and a half; the Linux job runs it
 typos
 cd face && npm run typecheck && npm test && npm run build && npm run site:build
 scripts/e2e.sh        # when the board or the fixture changed
