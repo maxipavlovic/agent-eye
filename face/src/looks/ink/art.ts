@@ -1,5 +1,5 @@
 import { hash, rng, type Rows } from '../../pixel/sprite.ts';
-import type { ColumnId, OutputKind, TopicStatus } from '../../api/types.ts';
+import type { ColumnId, TopicStatus } from '../../api/types.ts';
 import { GLINT, PUPIL } from './eyeArt.ts';
 
 /** '#' = ink, 'o' = paper (filled inside), 'v' = vermilion, 'p' = the eye's pupil, 'h' = its highlight, '.' = clear. */
@@ -108,7 +108,6 @@ export const MARKS: Record<TopicStatus, Rows> = {
 };
 
 export const ARROW: Rows = ['....#..', '.....#.', '#######', '.....#.', '....#..'];
-export const PIN: Rows = ['.###.', '#ooo#', '#ooo#', '.###.', '..#..', '..#..'];
 export const BANG: Rows = ['..##..', '..##..', '..##..', '..##..', '......', '..##..', '..##..'];
 /** A reminder is set: the mark on a card's top edge beside `!`, and before the age of a row. */
 export const CLOCK: Rows = ['.#####.', '#..#..#', '#..#..#', '#..##.#', '#.....#', '#.....#', '.#####.'];
@@ -123,22 +122,11 @@ export const SIGNAL: Rows = ['#.....#', '#.#.#.#', '#.#.#.#', '#..#..#', '#.....
 export const SUN: Rows = ['....#....', '.#..#..#.', '..#####..', '..#ooo#..', '###ooo###', '..#ooo#..', '..#####..', '.#..#..#.', '....#....'];
 export const MOON: Rows = ['..####...', '.##ooo#..', '##oo##...', '#oo#.....', '#oo#.....', '##oo#..##', '.##ooo##.', '..#####..', '.........'];
 export const AUTO: Rows = ['#########', '#####oooo#', '#####oooo#', '#####oooo#', '#####oooo#', '#####oooo#', '#####oooo#', '#####oooo#', '#########'];
-export const CHECK: Rows = ['.....#', '....#.', '#..#..', '.##...'];
-export const CROSS: Rows = ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'];
 /** The time stepper's arrows. */
 export const UP: Rows = ['..#..', '.###.', '#####'];
 export const DOWN: Rows = ['#####', '.###.', '..#..'];
 /** Two arrowheads pointing in: fold this lane. */
 export const FOLD: Rows = ['#.....#', '##...##', '###.###', '##...##', '#.....#'];
-
-export const OUT_ICON: Record<OutputKind, Rows> = {
-  pr: ['#.....', '#..##.', '#...#.', '#..##.', '#.....', '#.....'].map((r) => r) as Rows,
-  artifact: ['.####.', '#oooo#', '#o##o#', '#oooo#', '#o##o#', '.####.'],
-  jira: ['.####.', '#oooo#', '#o##o#', '#o##o#', '#oooo#', '.####.'],
-  commit: ['..#...', '..#...', '#####.', '..#...', '..#...', '......'],
-  folder: ['###...', '#oo###', '#oooo#', '#oooo#', '#oooo#', '######'],
-};
-
 
 // ---- eye: the sprite rows are shared with the site and the README art (eyeArt.ts) ----
 export { EYE_FRAMES, EYE_STILL, IRIS } from './eyeArt.ts';
