@@ -2,6 +2,43 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.5.0 - 2026-11-28
+
+What changed since 0.4.1, in short. The release candidates below list every change in full.
+
+### Upgrading from 0.4
+
+- **Open the board once:** run `eye board` and open the link it prints. The link works once and runs out after 5 minutes; an installed board app has a field to paste it into. Links and bookmarks with the old token stop working.
+- **Night runs get no network for Bash by default.** List the package registries a run needs in `[night] network` (`docs/config.md` has them). A config that already lists hosts keeps its list. Your MCP servers and web tools still work in night runs.
+- `[exclude] paths` matches whole folder names: `/a/b` no longer covers `/a/bc`.
+- The look, colour, layout and theme buttons moved from the header into the settings gear; their keys and saved choices are unchanged.
+- Run `agent-eye install` once to update the `/eye` skills.
+
+### Added
+
+- **The steering clock:** `eye clock` and HOURS on the board show how often you correct the agent by hour of the day and by time since your last break, which hours run clearly worse (only when it is more than chance), and whether a bad stretch looks like you or the model. Turn timings are recorded locally for Claude Code, Codex CLI, agy and OpenCode: timings and sizes only, never text. See `docs/clock.md`.
+- **A settings gear** (or the `,` key) for the look, summaries, the night shift, reminder notices and the clock, saved at once; `GET` and `POST /api/settings`.
+- USAGE draws the cost of every day by project or by model; `eye usage --by-day`.
+- `[board] quiet` keeps sessions a program started (an SDK app, `claude -p`, `codex exec`) out of Needs you: Running while they work, in the archive otherwise.
+- `eye restart`.
+
+### Security
+
+- A repo's own git config can no longer make eye run a program; your global git config still applies.
+- The board's token is never in a cookie, a link, the browser's history or the installed app's start address, and a link from another website cannot log the board out. `eye board` prints a link only when eye holds the port.
+- Night runs cannot read your credentials (`~/.ssh`, `~/.aws`, `~/.config/gh` and the like) or eye's archive, backups and token; cannot move your branches, tags or the worktree's git pointer; and list changed refs and new top-level files in your folder before you RESUME or BRING.
+- OpenCode summaries and night runs run as eye's own locked-down agent, so permissions in your OpenCode config cannot loosen them.
+- Masking catches more secrets: quoted tokens, provider API keys, Basic auth and passwords in URLs.
+- A pack cannot make `eye import` read another file of yours, and the backup mirror never writes through a link someone placed in its folder.
+
+### Fixed
+
+- `eye find`, `ls`, `show` and the `/eye` skill work inside a night run's sandbox (they open `eye.db` read-only), and a run finds the same `eye` as the daemon.
+- A `config.toml` that does not parse for a moment no longer undoes settings changed on the board.
+- A folder that cannot be read for a moment no longer marks its sessions deleted.
+- An upgrade waits for background jobs, and no hook line is lost while the queue rotates.
+- The backup mirror works on FAT and exFAT disks.
+
 ## 0.5.0-rc.4 - 2026-11-28
 
 Two deep reviews of the whole code (one area by area, one from an attacker's side) and their fixes.
