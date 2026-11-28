@@ -141,7 +141,7 @@ pub fn import(g: &Global, file: &Path, yes: bool, dry_run: bool) -> Result<()> {
     } else {
         (file.to_path_buf(), None)
     };
-    let plan = pack::plan(&paths, &file)?;
+    let plan = pack::plan(&paths, &cfg, &file)?;
     println!(
         "import {}",
         if piped {

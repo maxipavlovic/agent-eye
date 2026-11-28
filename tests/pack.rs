@@ -280,6 +280,67 @@ fn a_pack_moves_everything_to_an_empty_home_with_another_path() {
     assert!(!b.eye_home().join("board.token").exists());
 }
 
+/// A pack is a file somebody else made: its database can name any path. A session pointed at a
+/// file of the person importing (a canary here, a config with secrets in real life) must not show
+/// that file's text, and a copy "in the archive" must be one.
+#[test]
+fn a_pack_cannot_point_a_session_at_a_file_that_is_not_the_agents_or_the_archives() {
+    const CANARY: &str = "CANARY-text-of-another-file";
+    let t = tempfile::tempdir().unwrap();
+    let a = home_a(t.path());
+    // outside both homes, so no path rewriting moves it; a transcript-shaped file. It is made
+    // after the export: the other machine never had it, only this one does.
+    let canary = t.path().join("canary.jsonl");
+    let sneaky = format!("{}/archive/../../canary.jsonl", a.eye_home().display());
+    {
+        let db = Db::open(&a.eye_home().join("eye.db")).unwrap();
+        let c = canary.to_string_lossy();
+        // S1: a copy outside the archive; S2: a copy that only looks as if it is inside, and a
+        // project folder that climbs out of the archive; both transcripts are somebody else's file
+        for (id, copy, project) in [
+            (S1, c.as_ref(), "-tmp-demo"),
+            (S2, sneaky.as_str(), "../../outside"),
+        ] {
+            db.conn
+                .execute(
+                    "UPDATE session SET transcript_path=?2, archive_path=?3, project_dir=?4 WHERE id=?1",
+                    rusqlite::params![id, c, copy, project],
+                )
+                .unwrap();
+        }
+    }
+    let out = t.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    a.ok(&["export", "--to", &out.to_string_lossy()]);
+    std::fs::write(&canary, transcript(S1, "/x", CANARY, 9)).unwrap();
+    let b = Home::new(t.path(), "b/home/max");
+    std::fs::create_dir_all(b.eye_home()).unwrap();
+    b.ok(&["import", &find_pack(&out).to_string_lossy(), "--yes"]);
+
+    let db = Db::open(&b.eye_home().join("eye.db")).unwrap();
+    for id in [S1, S2] {
+        let s = db.session_by_id(id).unwrap().unwrap();
+        assert_eq!(s.transcript_path, None, "{id}");
+        assert!(
+            s.archive_path.as_deref().is_none_or(|p| {
+                agent_eye::agents::is_inside(&b.eye_home().join("archive"), Path::new(p))
+            }),
+            "{id}: {:?}",
+            s.archive_path
+        );
+        assert_ne!(s.transcript_state.as_deref(), Some("present"), "{id}");
+        assert!(
+            s.project_dir.as_deref().is_none_or(|p| !p.contains("..")),
+            "{id}: {:?}",
+            s.project_dir
+        );
+        let shown = text(&b.eye(&["show", id, "--conversation"]));
+        assert!(!shown.contains(CANARY), "{id}: {shown}");
+        let page = text(&b.eye(&["export", id, "--md", "--to", "-"]));
+        assert!(!page.contains(CANARY), "{id}: {page}");
+    }
+}
+
 fn opts(paths: &Paths) -> Opts {
     Opts {
         eye_home: paths.home.clone(),
@@ -340,7 +401,7 @@ fn export_to(l: &Local, db: &Db, file: &Path) {
 }
 
 fn import_in(l: &Local, file: &Path) -> pack::Plan {
-    pack::plan(&l.paths, file).unwrap()
+    pack::plan(&l.paths, &l.cfg, file).unwrap()
 }
 
 fn count(db: &Db, sql: &str) -> i64 {
@@ -508,7 +569,7 @@ fn a_damaged_or_newer_pack_is_refused_before_anything_changes() {
     repack(&good, &bad, |m| {
         m.files.get_mut("eye.db").unwrap().sha256 = "0".repeat(64);
     });
-    let e = pack::plan(&b.paths, &bad)
+    let e = pack::plan(&b.paths, &b.cfg, &bad)
         .err()
         .expect("refused")
         .to_string();
@@ -516,7 +577,7 @@ fn a_damaged_or_newer_pack_is_refused_before_anything_changes() {
 
     let newer = t.path().join("newer.eyepack");
     repack(&good, &newer, |m| m.schema = SCHEMA_VERSION + 1);
-    let e = pack::plan(&b.paths, &newer)
+    let e = pack::plan(&b.paths, &b.cfg, &newer)
         .err()
         .expect("refused")
         .to_string();
@@ -524,17 +585,17 @@ fn a_damaged_or_newer_pack_is_refused_before_anything_changes() {
 
     let future = t.path().join("future.eyepack");
     repack(&good, &future, |m| m.format = pack::FORMAT + 1);
-    assert!(pack::plan(&b.paths, &future).is_err());
+    assert!(pack::plan(&b.paths, &b.cfg, &future).is_err());
 
     // cut short: the end of the file is missing
     let cut = t.path().join("cut.eyepack");
     let bytes = std::fs::read(&good).unwrap();
     std::fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
-    assert!(pack::plan(&b.paths, &cut).is_err());
+    assert!(pack::plan(&b.paths, &b.cfg, &cut).is_err());
     // not a pack at all
     let junk = t.path().join("junk.eyepack");
     std::fs::write(&junk, b"hello").unwrap();
-    assert!(pack::plan(&b.paths, &junk).is_err());
+    assert!(pack::plan(&b.paths, &b.cfg, &junk).is_err());
 
     // nothing changed in B, and the scratch folder is gone
     let db = Db::open(&b.paths.db_path()).unwrap();
@@ -688,7 +749,7 @@ fn a_pack_bigger_than_its_manifest_says_is_refused() {
     let mut mm = m.clone();
     mm.counts.bytes /= 2;
     handmade(&small, &mm, dir.path());
-    let e = pack::plan(&b.paths, &small)
+    let e = pack::plan(&b.paths, &b.cfg, &small)
         .err()
         .expect("refused")
         .to_string();
@@ -700,14 +761,14 @@ fn a_pack_bigger_than_its_manifest_says_is_refused() {
     mm.files.get_mut("eye.db").unwrap().bytes -= 1;
     mm.counts.bytes -= 1;
     handmade(&liar, &mm, dir.path());
-    let e = pack::plan(&b.paths, &liar)
+    let e = pack::plan(&b.paths, &b.cfg, &liar)
         .err()
         .expect("refused")
         .to_string();
     assert!(e.contains("eye.db") && e.contains("manifest"), "{e}");
 
     // within 1% of the claim is accepted: the real pack still reads
-    assert!(pack::plan(&b.paths, &good).is_ok());
+    assert!(pack::plan(&b.paths, &b.cfg, &good).is_ok());
 }
 
 #[test]

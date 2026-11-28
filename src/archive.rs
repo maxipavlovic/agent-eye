@@ -2,7 +2,7 @@
 //! here; how a session is copied and restored is the adapter's call (`Agent::archive` and
 //! `Agent::unarchive`). By default that is one zstd file per session.
 
-use crate::agents::{Agent, Agents, LEGACY_ID};
+use crate::agents::{is_inside, Agent, Agents, LEGACY_ID};
 use crate::config::Config;
 use crate::db::{meta_set, Db};
 use crate::model::Session;
@@ -97,6 +97,23 @@ fn disk_size(path: &Path) -> u64 {
         .sum()
 }
 
+/// Is `path` one of `agent`'s own transcripts, with no `..` in it?
+pub fn owns(agent: &dyn Agent, path: &Path) -> bool {
+    agent.owns_transcript(path) && !path.components().any(|c| c.as_os_str() == "..")
+}
+
+/// A session row can carry any path (the database of an imported pack is somebody else's file),
+/// and eye reads a transcript path to copy it and writes one to restore it.
+fn ensure_owned(agent: &dyn Agent, path: &Path) -> Result<()> {
+    anyhow::ensure!(
+        owns(agent, path),
+        "{} is not a transcript path of {}",
+        path.display(),
+        agent.name()
+    );
+    Ok(())
+}
+
 /// Copy the session `id` when it changed since the last copy.
 pub fn archive_session(db: &Db, paths: &Paths, agents: &Agents, id: &str) -> Result<Archived> {
     let s = db.session_by_id(id)?.context("no such session")?;
@@ -110,11 +127,16 @@ pub fn archive_session(db: &Db, paths: &Paths, agents: &Agents, id: &str) -> Res
     if s.transcript_state.as_deref() != Some("present") {
         return Ok(Archived::NoTranscript);
     }
+    ensure_owned(agent.as_ref(), src)?;
     let Some(stamp) = agent.transcript_stamp(src) else {
         return Ok(Archived::NoTranscript);
     };
     let sig = format!("{}:{}", stamp.size, stamp.mtime);
     let dest = archive_path(paths, agent.as_ref(), pd, id);
+    anyhow::ensure!(
+        is_inside(&paths.home.join("archive"), &dest),
+        "the copy of {id} would be written outside the archive"
+    );
     let key = format!("archived_sig:{id}");
     if dest.exists() && db.meta_get(&key)?.as_deref() == Some(sig.as_str()) {
         return Ok(Archived::Unchanged);
@@ -199,12 +221,7 @@ pub fn restore(db: &Db, paths: &Paths, agents: &Agents, id: &str) -> Result<Path
             .as_deref()
             .context("the original transcript path is unknown")?,
     );
-    anyhow::ensure!(
-        agent.owns_transcript(&dest) && !dest.components().any(|c| c.as_os_str() == ".."),
-        "{} is not a transcript path of {}",
-        dest.display(),
-        agent.name()
-    );
+    ensure_owned(agent.as_ref(), &dest)?;
     anyhow::ensure!(
         !dest.exists(),
         "{} already exists; nothing restored",
@@ -432,5 +449,46 @@ mod tests {
             ..Default::default()
         };
         assert!(readable(&none, &paths, agent.as_ref()).is_err());
+    }
+
+    /// A session row can carry any path (the database of an imported pack is somebody else's
+    /// file); the daemon reads a path to copy it, so it must be the agent's own.
+    #[test]
+    fn a_path_that_is_not_the_agents_own_transcript_is_never_copied() {
+        let (tmp, paths, db, _t, agents) = setup();
+        let strays = [
+            tmp.path().join("notes.jsonl"),
+            tmp.path().join("claude/projects/../../notes.jsonl"),
+        ];
+        for stray in strays {
+            std::fs::write(tmp.path().join("notes.jsonl"), "{\"secret\":1}\n").unwrap();
+            db.conn
+                .execute(
+                    "UPDATE session SET transcript_path=?1 WHERE id='abc'",
+                    [stray.to_string_lossy()],
+                )
+                .unwrap();
+            let e = archive_session(&db, &paths, &agents, "abc")
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("is not a transcript path of"), "{e}");
+        }
+        assert!(!paths.home.join("archive").exists());
+    }
+
+    #[test]
+    fn a_project_folder_that_climbs_out_of_the_archive_is_never_written_to() {
+        let (tmp, paths, db, _t, agents) = setup();
+        db.conn
+            .execute(
+                "UPDATE session SET project_dir='../../outside' WHERE id='abc'",
+                [],
+            )
+            .unwrap();
+        let e = archive_session(&db, &paths, &agents, "abc")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("outside the archive"), "{e}");
+        assert!(!tmp.path().join("outside").exists());
     }
 }
