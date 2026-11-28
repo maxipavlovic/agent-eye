@@ -2,6 +2,12 @@ import { ACCENTS, parseAccent, type AccentId } from './accents';
 import { remindWhen } from './format';
 import { pushPref } from './prefs';
 import { ApiError } from './data/live';
+import { ideaActions } from './store/ideas';
+import { looseActions } from './store/loose';
+import { nightActions } from './store/night';
+import { planNote } from './store/plan';
+import { settingsActions } from './store/settings';
+import { failure, type State, type Toast } from './store/state';
 import { signal, computed, effect, batch, type Signal, type ReadonlySignal } from '@preact/signals';
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, IdeaInput, MoveTarget,
@@ -16,13 +22,7 @@ const CLOCK_HINT_EVERY_MS = 5 * 60_000;
 export type ThemePref = 'auto' | 'light' | 'dark';
 export type Theme = 'light' | 'dark';
 
-export interface Toast {
-  id: number;
-  text: string;
-  tone: 'info' | 'error';
-  /** A button on the toast, e.g. Undo. */
-  action?: { label: string; run: () => void };
-}
+export type { Toast };
 
 /** Everything a look needs. Looks read signals and call actions; they never fetch. */
 export interface Store {
@@ -120,25 +120,6 @@ export interface Store {
 const THEME_KEY = 'eye.theme';
 const ACCENT_KEY = 'eye.accent';
 
-/** Puts text on the clipboard from the page; false when the page may not (an insecure context, no permission). */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * What a resume or a start did, as one sentence. A plan in copy mode is also copied here, in the
- * browser: the daemon often cannot reach the clipboard (Linux without a session clipboard), the page can.
- */
-async function planNote(plan: ResumePlan, doing: string): Promise<string> {
-  if (plan.mode === 'copy') return (await copyText(plan.command)) ? 'Command copied' : plan.note || 'Copy the command from the panel';
-  return plan.note || `${doing} in a new terminal`;
-}
-
 function readPref(fallback: ThemePref): ThemePref {
   try {
     const v = localStorage.getItem(THEME_KEY);
@@ -202,16 +183,15 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     return t.id;
   }
 
-  function fail(e: unknown): null {
-    toast(e instanceof Error ? e.message : String(e), 'error');
-    return null;
-  }
+  const fail = failure(toast);
+  const state: State = { night, notice, refresh };
+  const nights = nightActions(src, state, toast);
 
   async function refresh() {
     try {
       const b = await src.board();
       batch(() => { board.value = b; error.value = null; });
-      loadNight();
+      nights.loadNight();
       const id = selected.value;
       if (id) detail.value = await src.card(id);
     } catch (e) {
@@ -337,22 +317,6 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     }
   }
 
-  async function settings() {
-    try {
-      return await src.settings();
-    } catch {
-      return null;
-    }
-  }
-
-  async function saveSettings(input: SettingsInput) {
-    try {
-      return await src.saveSettings(input);
-    } catch (e) {
-      return fail(e);
-    }
-  }
-
   async function conversation(id: string, before: number | null = null, limit = 10) {
     try {
       return await src.conversation(id, limit, before);
@@ -380,44 +344,6 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     }
   }
 
-  async function addIdea(input: IdeaInput) {
-    try {
-      const card = await src.addIdea(input);
-      toast('Idea saved');
-      await refresh();
-      return card;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
-
-  async function editIdea(ideaId: number, input: Partial<IdeaInput>) {
-    try {
-      await src.editIdea(ideaId, input);
-      toast('Idea saved');
-      await refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  async function startIdea(card: Card, background: boolean) {
-    if (card.idea_id == null) return fail(new Error('Not an idea'));
-    try {
-      // a folder that is missing and may be made is made by the start (the button says so)
-      const plan = await src.startIdea(card.idea_id, background, false, card.folder_state === 'missing' && card.folder_creatable === true);
-      // a background start ran its command: there is nothing to copy
-      toast(background ? plan.note || `Started in the background (${plan.job ?? 'job'})` : await planNote(plan, 'Starting'));
-      await refresh();
-      return plan;
-    } catch (e) {
-      return fail(e);
-    }
-  }
-
   function setAccent(id: AccentId) {
     accent.value = id;
     pushPref(ACCENT_KEY, id);
@@ -435,70 +361,6 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     }
   }
 
-  async function looseAct(action: LooseAct, key: string) {
-    try {
-      const r = await src.looseAct(action, key);
-      toast(r.note || (action === 'ignore' ? 'Ignored' : 'Done'));
-      await refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      await refresh();
-      return false;
-    }
-  }
-
-  async function looseActAll(acts: { action: LooseAct; key: string }[]) {
-    let done = 0;
-    const failed: string[] = [];
-    for (const a of acts) {
-      try { await src.looseAct(a.action, a.key); done++; } catch (e) { failed.push(e instanceof Error ? e.message : String(e)); }
-    }
-    if (failed.length) toast(`${done} done, ${failed.length} not: ${failed[0]}`, 'error');
-    else toast(acts.every((a) => a.action === 'ignore') ? `Ignored ${done}` : `Done: ${done}`);
-    await refresh();
-    return failed.length === 0;
-  }
-
-  async function looseSend(id: string) {
-    try {
-      const plan = await src.looseSend(id, false);
-      toast(await planNote(plan, 'Opening'));
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
-  function loadNight() {
-    src.night().then((s) => { night.value = s; }, () => { night.value = null; });
-  }
-
-  /** Runs a night call; on success the state it answers with replaces `night`. */
-  async function nightCall<T>(call: () => Promise<T>, said: string, state?: (r: T) => NightState | undefined) {
-    try {
-      const r = await call();
-      const s = state?.(r);
-      if (s) night.value = s; else loadNight();
-      toast(said);
-      await refresh();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-  const nightSettings = (input: { enabled?: boolean; window?: string; parallel?: number }) =>
-    nightCall(() => src.nightSettings(input), input.enabled === undefined ? 'Night settings saved' : input.enabled ? 'Night shift on' : 'Night shift off', (s) => s);
-  const nightPlan = (input: NightPlanInput) =>
-    nightCall(() => src.nightPlan(input), night.value?.enabled === false ? 'Planned for tonight. The night shift is off: switch it on in the Tonight list' : 'Planned for tonight');
-  const nightCancel = (id: number) => nightCall(() => src.nightCancel(id), 'Cancelled', (s) => s);
-  const nightLimit = (id: number, limit: string) => nightCall(() => src.nightLimit(id, limit), limit.trim() ? 'Limit changed' : 'Limit removed', (s) => s);
-  const nightDiscard = (id: number, lose: boolean) => nightCall(() => src.nightDiscard(id, lose), 'Discarded');
-  const nightBring = (id: number) => nightCall(() => src.nightBring(id), 'Branch brought into your repo');
-  const nightOpen = (id: number) => nightCall(() => src.nightOpen(id), 'Opening the folder');
-
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   function loadClockHint() {
     clearTimeout(hintTimer);
@@ -507,18 +369,6 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
       // nobody needs the question again until hints are switched on, and the settings panel asks then
       if (c.enabled && c.hints) hintTimer = setTimeout(loadClockHint, CLOCK_HINT_EVERY_MS);
     }, () => { clockHint.value = null; });
-  }
-
-  function loadNotice() {
-    src.remindSettings().then((s) => { notice.value = s; }, () => { notice.value = null; });
-  }
-
-  async function setNotice(on: boolean) {
-    try {
-      notice.value = await src.setRemindSettings({ notify: on });
-    } catch (e) {
-      fail(e);
-    }
   }
 
   function setTheme(pref: ThemePref) {
@@ -532,9 +382,13 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
   src.agents().then((r) => { agents.value = r.agents; }, () => { /* an older engine has no agent list: one agent */ });
 
   return {
+    ...nights,
+    ...looseActions(src, state, toast),
+    ...ideaActions(src, state, toast),
+    ...settingsActions(src, state, toast),
     source: src.name,
     board, selected, detail, query, results, searching, connection, themePref, accent, theme, toasts, agents, notice, night, needsYou, clockHint, error,
-    open, close, search, move, setHidden, forget, resume, usage, clock, settings, saveSettings, conversation, exportSession, addIdea, editIdea, startIdea, folderCheck: (path) => src.folderCheck(path), remind, looseAct, looseActAll, looseSend, loadNotice, loadClockHint, setNotice, loadNight, nightSettings, nightPlan, nightCancel, nightLimit, nightDiscard, nightOpen, nightBring,
+    open, close, search, move, setHidden, forget, resume, usage, clock, conversation, exportSession, remind, loadClockHint,
     archive: (offset, limit = 50) => src.archive(offset, limit),
     setTheme, setAccent, toast, dismissToast, refresh,
   };
