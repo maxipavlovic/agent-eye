@@ -25,6 +25,11 @@ fn text_or_default(path: &Path) -> Result<String> {
 /// all while holding `config.lock` (flock) next to it, so two writers never lose each other's
 /// change. A result that does not parse is refused and the file stays as it was.
 pub fn rewrite(path: &Path, edit: impl FnOnce(&str) -> String) -> Result<()> {
+    rewrite_within(path, WAIT, edit)
+}
+
+/// `rewrite`, waiting at most `wait` for another writer to let go of the lock.
+fn rewrite_within(path: &Path, wait: Duration, edit: impl FnOnce(&str) -> String) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -36,7 +41,7 @@ pub fn rewrite(path: &Path, edit: impl FnOnce(&str) -> String) -> Result<()> {
         .mode(0o600)
         .open(path.with_file_name("config.lock"))
         .context("opening config.lock")?;
-    let until = Instant::now() + WAIT;
+    let until = Instant::now() + wait;
     // SAFETY: flock on a file descriptor we own; it is released when `lock` is dropped.
     while unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         if Instant::now() >= until {
@@ -230,7 +235,7 @@ mod tests {
         let held = std::fs::File::create(t.path().join("config.lock")).unwrap();
         // SAFETY: flock on a file descriptor we own.
         assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
-        let e = rewrite(&p, |s| s.to_string()).unwrap_err();
+        let e = rewrite_within(&p, Duration::from_millis(200), |s| s.to_string()).unwrap_err();
         assert!(format!("{e:#}").contains("another eye"), "{e:#}");
     }
 }

@@ -105,8 +105,10 @@ at the median and a few over a hundred, failures in bursts at about 1.5 times th
 independent calls, thoughts with a log-normal spread of 0.8), with two agents:
 
 - **No pattern:** the verdict names hours in under one week in ten, at 960 prompts and at 2,160
-  (6% and 2.5% of 200 weeks each). Test:
-  `pure_noise_gets_a_verdict_in_at_most_one_world_in_ten`.
+  (6% and 2.5% of 200 weeks each). Tests:
+  `pure_noise_gets_a_verdict_in_at_most_one_world_in_ten` (the 200 worlds; it takes over a minute,
+  so it is ignored in a plain `cargo test` and the Linux job of CI runs it) and, on 20 of them in
+  every run, `twenty_noise_worlds_name_a_pattern_in_at_most_two`.
 - **A doubled correction rate in three evening hours:** found in about nine weeks of ten with 2,160
   prompts (about four weeks of two agents in steady use), in about two of three with 1,440, and in
   about one in two with 960. Tests:

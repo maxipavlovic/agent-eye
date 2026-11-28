@@ -322,17 +322,41 @@ fn a_doubled_rate_over_1000_prompts_is_seen_about_half_the_time() {
     );
 }
 
+/// How many of the noise worlds of `seeds` the report names a pattern in, at each size from a
+/// light month to a heavy one.
+fn noise_worlds_with_a_verdict(seeds: std::ops::RangeInclusive<u64>) -> Vec<(i64, usize)> {
+    [40, 90]
+        .map(|per_hour| {
+            let named = reports(seeds.clone(), 0.08, per_hour)
+                .iter()
+                .filter(|r| r.verdict.kind.names_hours())
+                .count();
+            (per_hour, named)
+        })
+        .to_vec()
+}
+
 /// With nothing going on (the same 8% corrected in every hour; real shapes of calls, failures in
 /// bursts and thoughts), the report names a pattern in at most one world in ten, at every size
 /// from a light month to a heavy one: the spec's rate for a false alarm over every test the
-/// verdict uses (`holm`).
+/// verdict uses (`holm`). This is the guard that runs with every `cargo test`, on 20 worlds; the
+/// full sweep of 200 is `pure_noise_gets_a_verdict_in_at_most_one_world_in_ten`.
 #[test]
+fn twenty_noise_worlds_name_a_pattern_in_at_most_two() {
+    for (per_hour, named) in noise_worlds_with_a_verdict(1..=20) {
+        assert!(
+            named <= 2,
+            "{named} of 20 noise worlds with {per_hour} prompts an hour name a pattern"
+        );
+    }
+}
+
+/// The same on 200 worlds, which is what the spec's rate is about. It takes over a minute, so it
+/// runs on its own: `cargo test --lib -- --ignored`, which the Linux job of CI does.
+#[test]
+#[ignore = "over a minute; CI runs it with --ignored"]
 fn pure_noise_gets_a_verdict_in_at_most_one_world_in_ten() {
-    for per_hour in [40, 90] {
-        let named = reports(1..=200, 0.08, per_hour)
-            .iter()
-            .filter(|r| r.verdict.kind.names_hours())
-            .count();
+    for (per_hour, named) in noise_worlds_with_a_verdict(1..=200) {
         assert!(
             named <= 20,
             "{named} of 200 noise worlds with {per_hour} prompts an hour name a pattern"
