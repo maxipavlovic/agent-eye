@@ -147,7 +147,7 @@ for (const scheme of SCHEMES) {
 }
 
 // The clock's hint: the header mark on the board itself (the card's own mark shows only with its panel open, which
-// covers the header, so flows.spec checks that one), then the menu with Continue tonight first. Light; 1440 wide and 1280, where both looks are still on one row, so the
+// covers the header, so hours.spec checks that one), then the menu with Continue tonight first. Light; 1440 wide and 1280, where both looks are still on one row, so the
 // mark has to shrink to keep the gear and + IDEA in view.
 const HINT = { text: 'Evening: your corrections usually run 1.8x now.', offer: true };
 for (const width of [1440, 1280]) {

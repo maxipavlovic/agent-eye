@@ -1,0 +1,194 @@
+// What a card opens and offers: the panel, the right-click menu, reminders, ideas, leftovers and the export.
+import { spawn } from 'node:child_process';
+import { card, done, expect, lane, sid, test } from '../support';
+
+test.describe('panel', () => {
+  test('a card opens its panel with the sections that belong to it', async ({ board }) => {
+    await card(board, /Fix stale tokens/).click();
+    await expect(board.getByRole('heading', { level: 2, name: 'Fix stale tokens in the account store' })).toBeVisible();
+    await expect(board.getByRole('button', { name: 'Close (Esc)' })).toBeVisible();
+    for (const t of ['LEFTOVERS', 'REMINDER']) await expect(board.getByRole('heading', { name: new RegExp(t) })).toBeVisible();
+    await expect(board.getByRole('button', { name: 'MORE ▾' })).toBeVisible();
+    await board.keyboard.press('Escape');
+    await expect(board.getByRole('button', { name: 'Close (Esc)' })).toHaveCount(0);
+  });
+
+  test('D moves the open session to Done', async ({ board, eye }) => {
+    await card(board, /Retry failed webhook/).click();
+    await expect(board.getByRole('heading', { level: 2, name: /Retry failed webhook/ })).toBeVisible();
+    await board.keyboard.press('d');
+    await expect(done(board)).toHaveAccessibleName('Done, 5 cards. Unfold');
+    await expect.poll(async () => (await eye.api(`/api/cards/${sid(3)}`)).column).toBe('done');
+  });
+
+  test('? lists the keys, T opens CONTINUE TONIGHT and N still moves to Needs you', async ({ board, eye }) => {
+    await card(board, /Fix stale tokens/).click();
+    await expect(board.getByRole('heading', { level: 2, name: /Fix stale tokens/ })).toBeVisible();
+    await board.keyboard.press('?');
+    const keys = board.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(keys).toBeVisible();
+    for (const k of ['N', 'T', 'X', 'R']) await expect(keys.getByText(k, { exact: true })).toBeVisible();
+    await board.keyboard.press('Escape');
+    await expect(keys).toHaveCount(0);
+    await board.keyboard.press('t');
+    await expect(board.getByRole('form', { name: 'Continue tonight' })).toBeVisible();
+    await board.getByRole('form', { name: 'Continue tonight' }).getByRole('textbox').first().blur();
+    await board.keyboard.press('n');
+    await expect.poll(async () => (await eye.api(`/api/cards/${sid(4)}`)).column).toBe('needs_you');
+  });
+});
+
+test.describe('menu', () => {
+  test('right-click lists the actions of a session and Mark done moves it', async ({ board }) => {
+    await card(board, /Fix the flaky checkout/).click({ button: 'right' });
+    const menu = board.getByRole('menu', { name: /Actions for Fix the flaky checkout/ });
+    for (const t of ['MARK DONE', 'OPEN DETAILS', 'HIDE (USELESS)', 'NEEDS YOU', 'WAITING', 'TOMORROW 9:00', 'PICK A DATE…'])
+      await expect(menu.getByRole('menuitem', { name: t })).toBeVisible();
+    await menu.getByRole('menuitem', { name: 'MARK DONE' }).click();
+    await expect(done(board)).toHaveAccessibleName('Done, 5 cards. Unfold');
+    await done(board).click();
+    await expect(lane(board, /^done/i).getByRole('button', { name: /Fix the flaky checkout/ })).toBeVisible();
+  });
+
+  test('an idea card has its own menu', async ({ board }) => {
+    await card(board, /Write a changelog generator/).click({ button: 'right' });
+    const menu = board.getByRole('menu', { name: /Actions for Write a changelog/ });
+    for (const t of ['EDIT', 'OPEN DETAILS']) await expect(menu.getByRole('menuitem', { name: t })).toBeVisible();
+  });
+
+  test('CONTINUE TONIGHT… in a session menu opens the form with its prompt focused', async ({ board }) => {
+    // a laptop-height window: the panel is longer than the screen
+    await board.setViewportSize({ width: 1280, height: 600 });
+    await card(board, /Fix stale tokens/).click({ button: 'right' });
+    const menu = board.getByRole('menu', { name: /Actions for Fix stale tokens/ });
+    await menu.getByRole('menuitem', { name: 'CONTINUE TONIGHT…' }).click();
+    const form = board.getByRole('form', { name: 'Continue tonight' });
+    await expect(form).toBeVisible();
+    await expect(form.getByRole('textbox').first()).toBeFocused();
+    // in view, also after the panel's other sections have loaded above it
+    await board.waitForTimeout(800);
+    await expect(form.getByRole('textbox').first()).toBeInViewport();
+  });
+});
+
+test.describe('reminders', () => {
+  test('Remind me shows on the card and in the panel', async ({ board, eye }) => {
+    await card(board, /Fix the flaky checkout/).click({ button: 'right' });
+    await board.getByRole('menuitem', { name: 'TOMORROW 9:00' }).click();
+    await expect.poll(async () => (await eye.api(`/api/cards/${sid(8)}`)).remind_at).toBe(Date.UTC(2026, 10, 21, 9));
+    await expect(card(board, /Fix the flaky checkout/).getByRole('img', { name: /remind/i })).toBeVisible();
+    await card(board, /Fix the flaky checkout/).click();
+    // folded with the details: what is set in its heading, the rest when opened
+    const panel = board.locator('#reminder');
+    await expect(panel).toContainText(/Sat.*9:00|9:00/);
+    await panel.getByRole('button', { name: /^REMINDER/ }).click();
+    await expect(panel).not.toContainText('No reminder.');
+    await panel.getByRole('button', { name: 'CLEAR' }).click();
+    await expect(panel).toContainText('No reminder.');
+    expect((await eye.api(`/api/cards/${sid(8)}`)).remind_at).toBeNull();
+  });
+});
+
+test.describe('ideas', () => {
+  test('the idea form makes an idea and plans it for tonight', async ({ board, eye }) => {
+    await board.getByRole('button', { name: '+ IDEA' }).click();
+    const form = board.getByRole('form', { name: 'New idea' });
+    await form.getByLabel('TITLE').fill('Try the new linter');
+    await form.getByLabel(/^PROMPT FOR/).fill('Run the linter on the whole repo and list what it finds.');
+    await form.getByRole('textbox', { name: 'FOLDER' }).fill('~/code/notes-app');
+    await form.getByRole('button', { name: 'Run it tonight' }).click();
+    await form.getByRole('button', { name: 'SAVE IDEA' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(lane(board, /^ideas/i).getByRole('button', { name: /Try the new linter/ })).toBeVisible();
+    const night = await eye.api('/api/night');
+    expect(night.enabled).toBe(false);
+    expect(night.planned).toBe(3);
+    expect(night.open.map((r: any) => r.prompt)).toContain('Run the linter on the whole repo and list what it finds.');
+    await expect(board.getByRole('button', { name: /Tonight: 3/ })).toBeVisible();
+  });
+
+  test("an idea's panel has one action row and takes its keys", async ({ board }) => {
+    await card(board, /Write a changelog generator/).click();
+    const page = board.locator('.page');
+    await expect(page.getByRole('heading', { level: 2, name: /Write a changelog generator/ })).toBeVisible();
+    // START, IN BACKGROUND, TONIGHT and EDIT on one line, ARCHIVE in MORE
+    const mids = await page.locator(':scope > .acts .btn').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+    expect(mids.length).toBe(4);
+    expect(new Set(mids).size).toBe(1);
+    await page.getByRole('button', { name: 'MORE ▾' }).click();
+    await expect(page.getByRole('menuitem', { name: /ARCHIVE/ })).toBeVisible();
+    await board.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: /ARCHIVE/ })).toHaveCount(0);
+    await board.keyboard.press('?');
+    const keys = board.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(keys).toContainText('Start in the background');
+    await board.keyboard.press('Escape');
+    await expect(keys).toHaveCount(0);
+    await board.keyboard.press('e');
+    await expect(board.getByRole('form', { name: 'Edit idea' })).toBeVisible();
+  });
+
+  test('a title is required', async ({ board }) => {
+    await board.getByRole('button', { name: '+ IDEA' }).click();
+    const form = board.getByRole('form', { name: 'New idea' });
+    await form.getByRole('button', { name: 'SAVE IDEA' }).click();
+    await expect(form).toBeVisible();
+  });
+});
+
+test.describe('leftovers', () => {
+  test('Ignore asks first, and a yes removes the item', async ({ board, eye }) => {
+    await card(board, /Fix stale tokens/).click();
+    // the list is folded under the two-line summary
+    await board.locator('#leftovers').getByRole('button', { name: 'SHOW' }).click();
+    const items = board.locator('ul.dloose > li');
+    await expect(items).toHaveCount(3);
+    const git = items.filter({ hasText: '2 commits in auth-service' });
+    await git.getByRole('button', { name: 'IGNORE' }).click();
+    const ask = board.getByRole('alertdialog', { name: /Stop listing/ });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'CANCEL' }).click();
+    await expect(items).toHaveCount(3);
+    await git.getByRole('button', { name: 'IGNORE' }).click();
+    await board.getByRole('alertdialog', { name: /Stop listing/ }).getByRole('button', { name: 'YES' }).click();
+    await expect(items).toHaveCount(2);
+    const loose = await eye.api(`/api/loose?session=${sid(4)}`);
+    expect(loose.items).toHaveLength(2);
+    expect(loose.ignored).toBe(1);
+  });
+
+  test('Stop asks first and ends a process the test started', async ({ board, eye }) => {
+    const child = spawn('sleep', ['600'], { stdio: 'ignore' });
+    const gone = new Promise<void>((ok) => child.on('exit', () => ok()));
+    try {
+      expect(eye.addProcess(child.pid!)).toMatch(/^proc:\d+:\d+$/);
+      await board.reload();
+      await card(board, /Fix stale tokens/).click();
+      await board.locator('#leftovers').getByRole('button', { name: 'SHOW' }).click();
+      const item = board.locator('ul.dloose > li').filter({ hasText: `sleep (pid ${child.pid})` });
+      await item.getByRole('button', { name: 'STOP' }).click();
+      const ask = board.getByRole('alertdialog', { name: `Stop sleep (pid ${child.pid})?` });
+      await expect(ask).toBeVisible();
+      expect(child.exitCode).toBeNull();
+      await ask.getByRole('button', { name: 'YES' }).click();
+      await gone;
+      await expect(item).toHaveCount(0);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+});
+
+test.describe('export', () => {
+  test('Export downloads one self-contained HTML page with the secret masked', async ({ board }) => {
+    await card(board, /Fix stale tokens/).click();
+    await board.getByRole('button', { name: 'MORE ▾' }).click();
+    const [download] = await Promise.all([board.waitForEvent('download'), board.getByRole('menuitem', { name: /^EXPORT/ }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^eye-e2e00000.*\.html$/);
+    const path = await download.path();
+    const html = (await import('node:fs')).readFileSync(path, 'utf8');
+    expect(html).toContain('Fix stale tokens in the account store');
+    expect(html).toContain('expire them softly');
+    expect(html).not.toContain('ghp_AAAAAAAA');
+  });
+});
