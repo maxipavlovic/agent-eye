@@ -46,9 +46,11 @@ Flows, one file per panel in `e2e/tests/` (`board`, `panel`, `usage`, `hours`, `
 its sections; D in the panel; right-click menus; Remind me on the card and in the panel; the idea
 form with TONIGHT; the usage panel; LEFTOVERS (Ignore asks first, Stop ends a process the test
 started); the Tonight list; export (from MORE) downloads one HTML page with the secret masked; access
-(the page keeps the link's token in localStorage and takes it out of the address, sends it in a header on
-every call and sets no cookie, says how to open the board without one, drops one the engine refuses,
-ignores and clears an old cookie, keeps its event stream live and links the manifest with the token); the
+(the page trades the link's one-time code for the token and keeps it in localStorage, takes the code out of
+the address, sends the token in a header on every call and sets no cookie; a link works once, and one any
+website opens does not log the board out; the field on the no-token screen takes the whole link or just the
+code; it says how to open the board without a token, ignores and clears an old cookie, keeps its event
+stream live and serves a manifest with no secret in it); the
 look picker (the engine remembers the look, each look keeps its own layout, an unknown `?look=` is
 ignored); in iris, each lane's fact and timeline. Every flow runs in both looks: the projects
 `chromium` and `webkit` open the board in ink, `chromium-iris` and `webkit-iris` in iris, and each test
