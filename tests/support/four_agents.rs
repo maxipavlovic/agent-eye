@@ -1,6 +1,7 @@
 //! A home of each agent in a temporary folder: the fixture Claude and Codex homes, and an Agy and an
 //! OpenCode home made here, each with two small sessions. Nothing real is read.
 
+use super::world::World;
 use agent_eye::config::Config;
 use rusqlite::Connection;
 use serde_json::json;
@@ -11,13 +12,33 @@ pub const AGY_B: &str = "b2222222-2222-4222-8222-222222222222";
 pub const OC_A: &str = "ses_v1old";
 pub const OC_B: &str = "ses_v1new";
 
+/// The folder of Claude and the config of the four agents, each looking in its folder.
 pub struct Homes {
     pub claude: PathBuf,
-    pub codex: PathBuf,
-    pub agy: PathBuf,
-    pub opencode: PathBuf,
-    /// All four agents on, each looking in its folder here.
+    /// All four agents on.
     pub cfg: Config,
+}
+
+impl World {
+    pub fn codex(&self) -> PathBuf {
+        self.tmp.path().join("codex")
+    }
+
+    pub fn agy(&self) -> PathBuf {
+        self.tmp.path().join("agy")
+    }
+
+    pub fn opencode(&self) -> PathBuf {
+        self.tmp.path().join("opencode")
+    }
+}
+
+/// A World around the four homes: `dir` is Claude's, the others are `codex()`, `agy()` and
+/// `opencode()`.
+pub fn world() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let Homes { claude, cfg } = homes(tmp.path());
+    World::around(tmp, claude, |_| cfg)
 }
 
 fn sql(c: &Connection, q: &str, p: impl rusqlite::Params) {
@@ -105,11 +126,5 @@ pub fn homes(tmp: &Path) -> Homes {
     ))
     .unwrap();
     cfg.override_agent_dir("claude", claude.clone());
-    Homes {
-        claude,
-        codex,
-        agy,
-        opencode,
-        cfg,
-    }
+    Homes { claude, cfg }
 }

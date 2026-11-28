@@ -7,17 +7,18 @@
 mod fixtures;
 #[path = "support/four_agents.rs"]
 mod four_agents;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
 use agent_eye::agents;
 use agent_eye::archive;
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
-use agent_eye::scan::scan;
 use four_agents::{Homes, AGY_A, AGY_B, OC_A, OC_B};
 use rusqlite::Connection;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use world::World;
 
 const CLAUDE_A: &str = "a0000001-0000-4000-8000-000000000001";
 const CLAUDE_B: &str = "b0000002-0000-4000-8000-000000000002";
@@ -29,36 +30,13 @@ fn as_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
-struct World {
-    _tmp: tempfile::TempDir,
-    homes: Homes,
-    paths: Paths,
-    db: Db,
-}
-
 fn world() -> World {
-    let tmp = tempfile::tempdir().unwrap();
-    let homes = four_agents::homes(tmp.path());
-    let paths = Paths {
-        home: tmp.path().join("eye"),
-    };
-    paths.ensure_home().unwrap();
-    let db = Db::open(&paths.db_path()).unwrap();
-    let mut w = World {
-        _tmp: tmp,
-        homes,
-        paths,
-        db,
-    };
+    let mut w = four_agents::world();
     w.scan();
     w
 }
 
 impl World {
-    fn scan(&mut self) {
-        scan(&mut self.db, &self.homes.cfg, false).unwrap();
-    }
-
     fn state(&self, id: &str) -> String {
         self.db
             .conn
@@ -92,10 +70,10 @@ fn mend_dir(dir: &Path, away: &Path) {
 }
 
 /// The listing of `dir` fails: the sessions stay present, and stay so when it is back.
-fn a_failed_listing_keeps_the_sessions(dir: impl Fn(&Homes) -> PathBuf, ids: &[&str]) {
+fn a_failed_listing_keeps_the_sessions(dir: impl Fn(&World) -> PathBuf, ids: &[&str]) {
     let mut w = world();
     w.assert_present(ids, "indexed");
-    let dir = dir(&w.homes);
+    let dir = dir(&w);
     let away = break_dir(&dir);
     w.scan();
     w.assert_present(ids, "the listing failed, nothing is known to be gone");
@@ -106,7 +84,7 @@ fn a_failed_listing_keeps_the_sessions(dir: impl Fn(&Homes) -> PathBuf, ids: &[&
 
 #[test]
 fn claude_keeps_its_sessions_when_the_projects_folder_cannot_be_listed() {
-    a_failed_listing_keeps_the_sessions(|h| h.claude.join("projects"), &[CLAUDE_A, CLAUDE_B]);
+    a_failed_listing_keeps_the_sessions(|w| w.dir.join("projects"), &[CLAUDE_A, CLAUDE_B]);
 }
 
 /// The Claude fixture's folder of the project that holds `id`.
@@ -125,7 +103,7 @@ fn claude_keeps_its_sessions_when_one_project_folder_cannot_be_listed() {
         return;
     }
     let mut w = world();
-    let project = project_of(&w.homes.claude, CLAUDE_A);
+    let project = project_of(&w.dir, CLAUDE_A);
     std::fs::set_permissions(&project, std::fs::Permissions::from_mode(0o000)).unwrap();
     w.scan();
     std::fs::set_permissions(&project, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -134,19 +112,19 @@ fn claude_keeps_its_sessions_when_one_project_folder_cannot_be_listed() {
 
 #[test]
 fn codex_keeps_its_sessions_when_the_sessions_folder_cannot_be_listed() {
-    a_failed_listing_keeps_the_sessions(|h| h.codex.join("sessions"), &[CODEX_A]);
+    a_failed_listing_keeps_the_sessions(|w| w.codex().join("sessions"), &[CODEX_A]);
 }
 
 #[test]
 fn agy_keeps_its_sessions_when_the_conversations_folder_cannot_be_listed() {
-    a_failed_listing_keeps_the_sessions(|h| h.agy.join("conversations"), &[AGY_A, AGY_B]);
+    a_failed_listing_keeps_the_sessions(|w| w.agy().join("conversations"), &[AGY_A, AGY_B]);
 }
 
 #[test]
 fn opencode_keeps_its_sessions_when_its_database_is_busy() {
     let mut w = world();
     w.assert_present(&[OC_A, OC_B], "indexed");
-    let holder = Connection::open(w.homes.opencode.join("opencode.db")).unwrap();
+    let holder = Connection::open(w.opencode().join("opencode.db")).unwrap();
     holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
     w.scan();
     w.assert_present(
@@ -161,7 +139,7 @@ fn opencode_keeps_its_sessions_when_its_database_is_busy() {
 #[test]
 fn a_folder_that_is_not_there_is_an_empty_listing_and_its_sessions_are_gone() {
     let mut w = world();
-    std::fs::remove_dir_all(w.homes.claude.join("projects")).unwrap();
+    std::fs::remove_dir_all(w.dir.join("projects")).unwrap();
     w.scan();
     assert_eq!(w.state(CLAUDE_A), "deleted");
 }
@@ -184,10 +162,10 @@ fn the_adapters_say_whether_a_listing_is_complete() {
 /// and the database still says it was gone.
 fn a_transcript_that_comes_back_is_present_again(archived: bool) {
     let mut w = world();
-    let file = project_of(&w.homes.claude, CLAUDE_A).join(format!("{CLAUDE_A}.jsonl"));
+    let file = project_of(&w.dir, CLAUDE_A).join(format!("{CLAUDE_A}.jsonl"));
     if archived {
-        let agents = agents::enabled(&w.homes.cfg);
-        archive::archive_all(&w.db, &w.paths, &agents, &w.homes.cfg).unwrap();
+        let agents = agents::enabled(&w.cfg);
+        archive::archive_all(&w.db, &w.paths, &agents, &w.cfg).unwrap();
     }
     let away = file.with_extension("away");
     std::fs::rename(&file, &away).unwrap();

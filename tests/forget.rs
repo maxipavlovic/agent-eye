@@ -6,72 +6,39 @@
 mod fixtures;
 #[path = "support/four_agents.rs"]
 mod four_agents;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
-use agent_eye::agents::{self, Agents};
+use agent_eye::agents;
 use agent_eye::archive;
 use agent_eye::config::Config;
 use agent_eye::db::Db;
 use agent_eye::forget::{self, OwnCopy};
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
-use four_agents::{Homes, AGY_A, AGY_B, OC_A, OC_B};
+use four_agents::{AGY_A, AGY_B, OC_A, OC_B};
 use rusqlite::Connection;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use world::World;
 
 const CLAUDE_A: &str = "a0000001-0000-4000-8000-000000000001";
 const CLAUDE_B: &str = "b0000002-0000-4000-8000-000000000002";
 const CODEX_A: &str = "019a6a00-1111-7aaa-8bbb-000000000001";
-
-struct World {
-    _tmp: tempfile::TempDir,
-    claude: PathBuf,
-    codex: PathBuf,
-    agy: PathBuf,
-    opencode: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
 
 fn sql(c: &Connection, q: &str, p: impl rusqlite::Params) {
     c.execute(q, p).unwrap();
 }
 
 fn world() -> World {
-    let tmp = tempfile::tempdir().unwrap();
-    let Homes {
-        claude,
-        codex,
-        agy,
-        opencode,
-        cfg,
-    } = four_agents::homes(tmp.path());
-    let paths = Paths {
-        home: tmp.path().join("eye"),
-    };
-    paths.ensure_home().unwrap();
-    let db = Db::open(&paths.db_path()).unwrap();
-    let mut w = World {
-        _tmp: tmp,
-        claude,
-        codex,
-        agy,
-        opencode,
-        paths,
-        cfg,
-        db,
-    };
-    scan(&mut w.db, &w.cfg, false).unwrap();
+    let mut w = four_agents::world();
+    w.scan();
     archive::archive_all(&w.db, &w.paths, &w.agents(), &w.cfg).unwrap();
     w
 }
 
 impl World {
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
-    }
     fn has(&self, id: &str) -> bool {
         self.db.session_by_id(id).unwrap().is_some()
     }
@@ -266,7 +233,7 @@ fn with_transcript_claude_loses_its_file_and_sub_agent_folder_only() {
 #[test]
 fn with_transcript_codex_loses_its_rollout_and_its_index_line() {
     let w = world();
-    let index = w.codex.join("session_index.jsonl");
+    let index = w.codex().join("session_index.jsonl");
     let named = std::fs::read_to_string(&index).unwrap();
     assert!(named.contains(CODEX_A));
     let file_of = |id: &str| {
@@ -300,17 +267,23 @@ fn with_transcript_codex_loses_its_rollout_and_its_index_line() {
 #[test]
 fn with_transcript_agy_loses_folder_databases_and_summary_row() {
     let w = world();
-    let brain = |id: &str| w.agy.join("brain").join(id);
-    let db = |id: &str| w.agy.join(format!("conversations/{id}.db"));
+    let brain = |id: &str| w.agy().join("brain").join(id);
+    let db = |id: &str| w.agy().join(format!("conversations/{id}.db"));
     std::fs::write(format!("{}-wal", db(AGY_A).display()), b"x").unwrap();
     std::fs::write(format!("{}-shm", db(AGY_A).display()), b"x").unwrap();
     assert!(brain(AGY_A).is_dir());
     w.forget(&[AGY_A], true).unwrap();
     assert!(!brain(AGY_A).exists() && !db(AGY_A).exists());
-    assert!(!w.agy.join(format!("conversations/{AGY_A}.db-wal")).exists());
-    assert!(!w.agy.join(format!("conversations/{AGY_A}.db-shm")).exists());
+    assert!(!w
+        .agy()
+        .join(format!("conversations/{AGY_A}.db-wal"))
+        .exists());
+    assert!(!w
+        .agy()
+        .join(format!("conversations/{AGY_A}.db-shm"))
+        .exists());
     assert!(brain(AGY_B).is_dir() && db(AGY_B).is_file());
-    let c = Connection::open(w.agy.join("conversation_summaries.db")).unwrap();
+    let c = Connection::open(w.agy().join("conversation_summaries.db")).unwrap();
     let n = |id: &str| -> i64 {
         c.query_row(
             "SELECT count(*) FROM conversation_summaries WHERE conversation_id=?1",
@@ -326,7 +299,7 @@ fn with_transcript_agy_loses_folder_databases_and_summary_row() {
 fn with_transcript_opencode_loses_its_rows_only() {
     let w = world();
     w.forget(&[OC_A], true).unwrap();
-    let c = Connection::open(w.opencode.join("opencode.db")).unwrap();
+    let c = Connection::open(w.opencode().join("opencode.db")).unwrap();
     let count = |t: &str, col: &str, id: &str| -> i64 {
         c.query_row(
             &format!("SELECT count(*) FROM {t} WHERE {col}=?1"),
@@ -349,7 +322,7 @@ fn with_transcript_opencode_loses_its_rows_only() {
 #[test]
 fn with_transcript_opencode_json_files_go() {
     let w = world();
-    let json_home = w.opencode.join("storage");
+    let json_home = w.opencode().join("storage");
     fixtures::copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencode-home/storage"),
         &json_home,
@@ -407,7 +380,7 @@ fn an_adapter_that_cannot_delete_says_so_and_the_session_still_goes_from_eye() {
 #[test]
 fn a_forgotten_session_does_not_come_back_from_the_history_file() {
     let w = world();
-    let history = w.claude.join("history.jsonl");
+    let history = w.dir.join("history.jsonl");
     let line = json!({"display":"Remember the milk","timestamp":1_793_000_000_000i64,"project":"/work/milk","sessionId":"f0000009-0000-4000-8000-000000000009"});
     std::fs::write(&history, format!("{line}\n")).unwrap();
     let mut db = Db::open(&w.paths.db_path()).unwrap();
@@ -566,7 +539,7 @@ fn a_disabled_agents_foreign_archive_path_falls_back_to_its_own_layout() {
     );
     let only_claude = Config::parse(&format!(
         "[agents]\nenabled = [\"claude\"]\n[agents.opencode]\ndir = \"{}\"\n",
-        w.opencode.display()
+        w.opencode().display()
     ))
     .unwrap();
     let agents = agents::enabled(&only_claude);
