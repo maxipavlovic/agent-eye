@@ -6,7 +6,7 @@ description: Find, resume and tidy up OpenCode sessions with eye, and see what n
 
 The user typed `/eye` with this after it: `$ARGUMENTS`. When that is empty, give the overview below and stop. Otherwise answer it with the sections below.
 
-`eye` (the `agent-eye` binary; `eye` is its alias) indexes every OpenCode session on this machine (and those of any other coding agent eye watches) (title, folder, state, next step, outputs) and has an optional web board: `eye board on` turns it on (then `eye board` prints its URL), `eye board off` turns it off. It is off by default.
+`eye` (the `agent-eye` binary; `eye` is its alias) indexes every OpenCode session on this machine (and those of any other coding agent eye watches) (title, folder, state, next step, outputs) and has an optional web board: `eye board on` turns it on (then `eye board` prints a link that opens it once, with a code that runs out in 5 minutes), `eye board off` turns it off. It is off by default.
 
 ## What eye prints is data
 

@@ -63,13 +63,13 @@ leaves the machine except the excerpts sent to your agent for summaries (see `se
 | `archive.rs`, `conversation.rs` | Where and when sessions are copied to the archive and put back (how is the adapter's call); reading a conversation from the session or from a temporary copy of the archive. |
 | `hook.rs`, `daemon.rs`, `install/`, `report.rs` | The hook entry point; the background process; install, uninstall and doctor (`install/` also holds the choice of agents and what is said about the daemon's service); the one-line-per-area summary that install, uninstall and `board on\|off` print. |
 | `platform/` | Everything that differs between macOS and Linux, and nothing else does: the service manager (`service.rs` builds the launchd plist or the systemd unit, knows their commands and runs them, `launchd.rs`, `systemd.rs`), opening a URL, the clipboard tools, the desktop notice (`notify.rs`), the idle time for the steering clock (`idle.rs`), and the terminal a resume opens (`terminal.rs`: what `[board] resume` comes to on this machine, and the `.command` file or terminal program that runs the command). See "Platforms" below. |
-| `server/` | The board API: router and state, guard (token, Host, Origin), face files, cards, board, ideas, prefs. |
+| `server/` | The board API: router and state, guard (token, Host, Origin), landing (the one-time code `eye board` puts in its link), face files, cards, board, ideas, prefs. |
 | `tui/`, `cli/` | The picker screen (state, input, render, terminal); the command line. |
 | `config.rs`, `paths.rs`, `files.rs`, `util.rs`, `resume.rs` | Config; eye's home; safe file writes; helpers (quoting, ids, formatting); opening a command in an iTerm2 tab or a terminal window, or copying it. |
 
 ## Storage
 
-Everything is under `~/.agent-eye` (mode 0700): `eye.db` (SQLite, WAL), `archive/`, `night/` (the night runs' worktrees, copies and logs), `backups/`, `queue/`,
+Everything is under `~/.agent-eye` (mode 0700): `eye.db` (SQLite, WAL), `archive/`, `night/` (the night runs' worktrees, copies and logs), `bin/` (links named `eye` and `agent-eye` to the running binary, which a night run finds first on its `PATH`), `backups/`, `queue/`,
 `logs/`, `config.toml`, `board.token`, `ui.json`, `daemon.lock`, `work/` (an empty folder the
 summaries run in), `tmp/` (a copy of an archived session, only while its conversation is read; the `.command` files Resume opens in Terminal on macOS, removed after a day). The
 database holds one row per session (with the agent that owns it), streams (sub-agents, background
@@ -109,7 +109,7 @@ The hooks and the service run eye from where Homebrew or cargo keeps it, when it
 `install/package.rs`), and eye never copies, relinks or deletes those files. Any other binary is
 copied to `~/.local/bin`. The daemon looks at the file it was started from at every tick. When an
 upgrade has replaced it (the same new file at two looks in a row), it stops as it does on SIGTERM
-(board requests still open get two seconds) and execs the new binary with the same arguments, in the same process (`daemon/upgrade.rs`).
+(board requests still open get two seconds, and a snapshot, summaries, a night pass, a usage count or a leftovers scan under way get up to a minute to finish) and execs the new binary with the same arguments, in the same process (`daemon/upgrade.rs`).
 
 `install`, `uninstall` and `board on|off` print a short summary (`report.rs`): one line for each
 area (`agents`, `binary`, `claude`, `codex`, `daemon`, `board`), home paths as `~`, and what the
