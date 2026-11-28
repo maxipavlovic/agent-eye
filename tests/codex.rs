@@ -7,15 +7,14 @@
 #[allow(dead_code)]
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
-use agent_eye::agents::{self, Agents};
 use agent_eye::archive::{self, Archived};
 use agent_eye::config::Config;
 use agent_eye::conversation;
 use agent_eye::db::Db;
-use agent_eye::model::Session;
-use agent_eye::paths::Paths;
-use agent_eye::scan::{scan, ScanStats};
 use agent_eye::search;
 use agent_eye::server::{new_state, router};
 use agent_eye::summarize;
@@ -27,6 +26,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tower::ServiceExt;
+use world::World;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 /// A paginated session: tool calls, tokens, a commit, a patch, a changed folder.
@@ -45,69 +45,41 @@ const F: &str = "019a5f00-5555-7eee-8fff-000000000005";
 const R1: &str = "01a1c43f-c156-7973-bc1f-98ddad8d4ad8";
 const R2: &str = "01a1c441-54b9-7610-b102-c889d7d3e6f8";
 
-struct World {
-    _tmp: tempfile::TempDir,
-    codex: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
+/// The recorded Codex folder, copied into a temp folder.
+fn world() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = tmp.path().join("codex");
+    fixtures::copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex-home"),
+        &codex,
+    );
+    around(tmp, codex)
 }
 
-impl World {
-    fn new() -> World {
-        let tmp = tempfile::tempdir().unwrap();
-        let codex = tmp.path().join("codex");
-        fixtures::copy_dir(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex-home"),
-            &codex,
-        );
-        World::around(tmp, codex)
-    }
+/// An empty Codex folder.
+fn empty() -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = tmp.path().join("codex");
+    std::fs::create_dir_all(&codex).unwrap();
+    around(tmp, codex)
+}
 
-    /// An empty Codex folder.
-    fn empty() -> World {
-        let tmp = tempfile::tempdir().unwrap();
-        let codex = tmp.path().join("codex");
-        std::fs::create_dir_all(&codex).unwrap();
-        World::around(tmp, codex)
-    }
-
-    fn around(tmp: tempfile::TempDir, codex: PathBuf) -> World {
-        let paths = Paths {
-            home: tmp.path().join("home"),
-        };
-        paths.ensure_home().unwrap();
+fn around(tmp: tempfile::TempDir, codex: PathBuf) -> World {
+    World::around(tmp, codex.clone(), |_| {
         let mut cfg = Config::parse(&format!(
             "[agents]\nenabled = [\"codex\"]\n[agents.codex]\ndir = \"{}\"\n[outputs]\njira_projects = [\"APP\"]\n",
             codex.display()
         ))
         .unwrap();
         cfg.summary.enabled = true;
-        let db = Db::open(&paths.db_path()).unwrap();
-        World {
-            _tmp: tmp,
-            codex,
-            paths,
-            cfg,
-            db,
-        }
-    }
+        cfg
+    })
+}
 
-    fn scan(&mut self) -> ScanStats {
-        scan(&mut self.db, &self.cfg, false).unwrap()
-    }
-
-    fn session(&self, id: &str) -> Session {
-        self.db.session_by_id(id).unwrap().unwrap()
-    }
-
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
-    }
-
+impl World {
     /// Where the rollout of a thread is in the tree.
     fn rollout(&self, id: &str) -> PathBuf {
-        let mut stack = vec![self.codex.clone()];
+        let mut stack = vec![self.dir.clone()];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
@@ -161,7 +133,7 @@ fn append(path: &Path, text: &str) {
 
 #[test]
 fn the_scan_finds_the_sessions_a_person_has_and_leaves_the_rest() {
-    let mut w = World::new();
+    let mut w = world();
     let st = w.scan();
     assert_eq!(
         (st.files_seen, st.files_parsed),
@@ -186,7 +158,7 @@ fn the_scan_finds_the_sessions_a_person_has_and_leaves_the_rest() {
 
 #[test]
 fn a_paginated_session_is_read_in_full() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let s = w.session(A);
     assert_eq!(
@@ -266,7 +238,7 @@ fn what_is_shown(w: &World, id: &str) -> String {
 /// JavaScript program, and what ran is in the `item_completed` items next to it.
 #[test]
 fn a_real_session_is_read_from_its_items_not_from_the_programs() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let s = w.session(R1);
     assert_eq!(
@@ -370,7 +342,7 @@ fn a_real_session_is_read_from_its_items_not_from_the_programs() {
 
 #[test]
 fn tokens_are_the_last_total_and_sub_agents_are_counted_apart() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let t = w.session(A).tokens.unwrap();
     // the last total of the thread (20000 in, 15000 of them cached, 1500 out), not a sum of the two
@@ -399,7 +371,7 @@ fn tokens_are_the_last_total_and_sub_agents_are_counted_apart() {
 
 #[test]
 fn a_legacy_session_has_its_ide_context_stripped_and_its_rename_as_the_title() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let s = w.session(B);
     assert_eq!(
@@ -419,11 +391,11 @@ fn a_legacy_session_has_its_ide_context_stripped_and_its_rename_as_the_title() {
 
 #[test]
 fn a_rename_changes_the_title_though_the_rollout_did_not_change() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     assert_eq!(w.session(A).title_source.as_deref(), Some("prompt"));
     append(
-        &w.codex.join("session_index.jsonl"),
+        &w.dir.join("session_index.jsonl"),
         &format!(
             "{}\n",
             json!({"id": A, "thread_name": "Retry work", "updated_at": "2026-11-10T08:00:00.000Z"})
@@ -436,7 +408,7 @@ fn a_rename_changes_the_title_though_the_rollout_did_not_change() {
     assert_eq!(w.session(A).prompt_count, 2, "nothing was counted twice");
     // taking the name away gives the prompt back
     append(
-        &w.codex.join("session_index.jsonl"),
+        &w.dir.join("session_index.jsonl"),
         &format!(
             "{}\n",
             json!({"id": A, "thread_name": "", "updated_at": "2026-11-10T09:00:00.000Z"})
@@ -451,7 +423,7 @@ fn a_rename_changes_the_title_though_the_rollout_did_not_change() {
 
 #[test]
 fn an_archived_session_is_a_session_too() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let s = w.session(F);
     assert!(s
@@ -467,8 +439,8 @@ fn an_archived_session_is_a_session_too() {
     // a session Codex archives later keeps its row: the file only moves
     let live = w.rollout(A);
     let name = live.file_name().unwrap().to_owned();
-    std::fs::create_dir_all(w.codex.join("archived_sessions")).unwrap();
-    std::fs::rename(&live, w.codex.join("archived_sessions").join(name)).unwrap();
+    std::fs::create_dir_all(w.dir.join("archived_sessions")).unwrap();
+    std::fs::rename(&live, w.dir.join("archived_sessions").join(name)).unwrap();
     w.scan();
     let a = w.session(A);
     assert!(a
@@ -485,7 +457,7 @@ fn an_archived_session_is_a_session_too() {
 
 #[test]
 fn search_finds_what_was_said_and_not_what_was_injected() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     assert_eq!(hits(&w.db, "retry"), [A]);
     assert_eq!(hits(&w.db, "jittered"), [E]);
@@ -510,7 +482,7 @@ fn search_finds_what_was_said_and_not_what_was_injected() {
 
 #[test]
 fn a_session_that_grows_is_read_on_from_where_it_stopped() {
-    let mut w = World::new();
+    let mut w = world();
     let path = w.rollout(A);
     let full = std::fs::read_to_string(&path).unwrap();
     let split = full
@@ -569,7 +541,7 @@ fn a_session_that_grows_is_read_on_from_where_it_stopped() {
 
 #[test]
 fn a_session_that_only_gained_lines_does_not_start_again() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let path = w.rollout(E);
     let marker_before =
@@ -601,7 +573,7 @@ fn a_session_that_only_gained_lines_does_not_start_again() {
 
 #[test]
 fn a_rollout_that_shrank_is_read_again_from_the_start() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     assert!(hits(&w.db, "yes").contains(&A.to_string()));
     let path = w.rollout(A);
@@ -625,8 +597,8 @@ fn a_rollout_that_shrank_is_read_again_from_the_start() {
 
 #[test]
 fn garbage_and_unknown_lines_do_not_stop_a_read() {
-    let mut w = World::empty();
-    let dir = w.codex.join("sessions/2026/11/09");
+    let mut w = empty();
+    let dir = w.dir.join("sessions/2026/11/09");
     std::fs::create_dir_all(&dir).unwrap();
     let id = "019a7000-0000-7000-8000-000000000001";
     let text = [
@@ -650,7 +622,7 @@ fn garbage_and_unknown_lines_do_not_stop_a_read() {
 
 #[test]
 fn the_conversation_and_the_summary_tail_are_the_real_exchange() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     let s = w.session(A);
@@ -697,7 +669,7 @@ fn the_conversation_and_the_summary_tail_are_the_real_exchange() {
 #[test]
 fn resume_and_fork_run_codex_in_the_last_folder() {
     let w = {
-        let mut w = World::new();
+        let mut w = world();
         w.scan();
         w
     };
@@ -739,7 +711,7 @@ fn resume_and_fork_run_codex_in_the_last_folder() {
 
 #[test]
 fn the_archive_keeps_a_rollout_and_puts_it_back_where_it_was() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let agents = w.agents();
     let path = w.rollout(A);
@@ -771,8 +743,8 @@ fn the_archive_keeps_a_rollout_and_puts_it_back_where_it_was() {
 
 #[test]
 fn a_session_is_open_while_codex_holds_its_writer_lock() {
-    let mut w = World::new();
-    let locks = w.codex.join("thread-writer-locks");
+    let mut w = world();
+    let locks = w.dir.join("thread-writer-locks");
     std::fs::create_dir_all(&locks).unwrap();
     let hold = |id: &str| {
         let f = std::fs::OpenOptions::new()
@@ -848,9 +820,9 @@ fn card_of(w: &World, id: &str) -> (String, bool, Option<String>) {
 /// its lock the session is open and somebody's work in progress.
 #[test]
 fn an_open_session_with_one_prompt_is_paused_not_archived() {
-    let mut w = World::empty();
+    let mut w = empty();
     let id = "019a7000-0000-7000-8000-0000000000aa";
-    let dir = w.codex.join("sessions/2026/11/09");
+    let dir = w.dir.join("sessions/2026/11/09");
     std::fs::create_dir_all(&dir).unwrap();
     let line = |t: &str, p: Value| {
         json!({"timestamp": "2026-11-09T10:00:00.000Z", "type": t, "payload": p}).to_string()
@@ -882,7 +854,7 @@ fn an_open_session_with_one_prompt_is_paused_not_archived() {
     w.scan();
     assert_eq!(card_of(&w, id).0, "archive", "closed and trivial");
 
-    let locks = w.codex.join("thread-writer-locks");
+    let locks = w.dir.join("thread-writer-locks");
     std::fs::create_dir_all(&locks).unwrap();
     let held = std::fs::OpenOptions::new()
         .read(true)
@@ -900,8 +872,8 @@ fn an_open_session_with_one_prompt_is_paused_not_archived() {
 
 #[test]
 fn a_session_stopped_on_a_permission_prompt_needs_you_until_a_tool_runs() {
-    let mut w = World::new();
-    let locks = w.codex.join("thread-writer-locks");
+    let mut w = world();
+    let locks = w.dir.join("thread-writer-locks");
     std::fs::create_dir_all(&locks).unwrap();
     let held = std::fs::OpenOptions::new()
         .read(true)
@@ -984,7 +956,7 @@ fn a_session_stopped_on_a_permission_prompt_needs_you_until_a_tool_runs() {
 
 #[test]
 fn an_idea_started_in_codex_is_linked_to_the_session_that_begins_in_its_folder() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let app = w.app();
@@ -1017,7 +989,7 @@ fn an_idea_started_in_codex_is_linked_to_the_session_that_begins_in_its_folder()
         "{refused}"
     );
     // in a folder that exists, the same idea plans its command
-    let here = w._tmp.path().to_string_lossy().into_owned();
+    let here = w.tmp.path().to_string_lossy().into_owned();
     rt.block_on(call(
         &app,
         "POST",
@@ -1393,7 +1365,7 @@ mod setup {
 
     #[test]
     fn the_hook_command_the_install_writes_reaches_the_codex_adapter() {
-        let mut w = World::new();
+        let mut w = world();
         w.scan();
         let home = w.paths.home.clone();
         let rollout = w.rollout(A);
@@ -1646,7 +1618,7 @@ mod summaries {
     #[test]
     fn summaries_by_codex_are_written_and_use_its_own_cheap_model() {
         let tmp = tempfile::tempdir().unwrap();
-        let w = World::new();
+        let w = world();
         let home = w.paths.home.clone();
         stub(tmp.path(), HELP, ANSWER);
         let eye = |args: &[&str]| {
@@ -1671,7 +1643,7 @@ mod summaries {
             home.join("config.toml"),
             format!(
                 "[agents]\nenabled = [\"codex\"]\n[agents.codex]\ndir = \"{}\"\n[summary]\nagent = \"codex\"\n",
-                w.codex.display()
+                w.dir.display()
             ),
         )
         .unwrap();
@@ -1950,7 +1922,7 @@ mod install_cli {
 
 #[test]
 fn a_session_says_where_codex_was_started() {
-    let mut w = World::new();
+    let mut w = world();
     w.scan();
     let of = |id: &str| {
         let s = w.session(id);
