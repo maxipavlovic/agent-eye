@@ -11,6 +11,9 @@
   --f-label: 'Silkscreen', monospace;
   --f-body: 'Inter Variable', 'Inter', system-ui, sans-serif;
   --f-count: 'Doto', 'Silkscreen', monospace;
+  /* the line a border draws: one art pixel of ink, two for a quote bar */
+  --line: 2px solid var(--ink);
+  --line-heavy: 4px solid var(--ink);
 }
 /* Dark: off-black paper, off-white ink (11:1), mute 7.4:1, a calmer orange; dither tints stay below the ink so shadows do not glow. */
 :root[data-theme='dark'] {

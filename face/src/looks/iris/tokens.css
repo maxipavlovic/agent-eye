@@ -22,6 +22,9 @@
   --hair: 1px;
   --sw: 1;
   --inset: 10px;
+  /* the line a border draws: always one hairline, in the rule colour */
+  --line: var(--hair) solid var(--rule);
+  --line-heavy: var(--line);
   /* a floating sheet (menus, popovers): a second hairline sheet behind it, offset down and right */
   --sheet: 6px 6px 0 var(--paper), 6px 6px 0 var(--hair) var(--rule);
 }
