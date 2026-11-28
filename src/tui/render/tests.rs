@@ -193,6 +193,19 @@ fn conversation_view_reports_missing_transcripts_and_ideas() {
 }
 
 #[test]
+fn a_message_says_how_long_ago_it_was_and_now_for_the_last_minute() {
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let (_tmp, mut a) = talk_app(1);
+    // the question was asked at 10:00:00 and answered at 10:00:05
+    a.now = 1_794_132_000_000 + 62_000;
+    a.key(ctrl('t'));
+    let t = render_text(&mut a, 120, 20).unwrap();
+    assert!(t.contains("You · 1m ago"), "{t}");
+    assert!(t.contains("Claude · now ·"), "{t}");
+    assert!(!t.contains("now ago"), "{t}");
+}
+
+#[test]
 fn preview_shows_the_token_line() {
     let mut a = app("");
     a.idx.rows[0].session.as_mut().unwrap().tokens = Some(crate::model::Tokens {

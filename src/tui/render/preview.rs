@@ -424,7 +424,7 @@ pub(super) fn talk_lines<'a>(app: &mut App, w: usize, h: usize, pal: &Pal) -> Ve
         let user = m.role == "user";
         let mut label = if user { "You" } else { who.as_str() }.to_string();
         if let Some(t) = m.ts {
-            label.push_str(&format!(" · {} ago", age(app.now, t, AgeStyle::Short)));
+            label.push_str(&format!(" · {}", age(app.now, t, AgeStyle::Ago)));
         }
         if m.tools > 0 {
             label.push_str(&format!(" · {} tool calls", m.tools));

@@ -295,6 +295,14 @@ fn ports_text(ports: &[u16]) -> String {
     }
 }
 
+/// How long ago a loose end began, as a line says it: "6m ago", or "just now" within the first minute.
+fn since(now: i64, began_ms: i64) -> String {
+    match age(now, began_ms, AgeStyle::Ago) {
+        a if a == "now" => "just now".into(),
+        a => a,
+    }
+}
+
 fn process_item(p: &Proc, sid: &str, now: i64) -> LooseEnd {
     let name = label(&p.command);
     let ports = ports_text(&p.ports);
@@ -303,10 +311,7 @@ fn process_item(p: &Proc, sid: &str, now: i64) -> LooseEnd {
     } else {
         format!("{name} (pid {}, {ports})", p.pid)
     };
-    let started = match age(now, p.start * 1000, AgeStyle::Ago) {
-        a if a == "now" => "just now".to_string(),
-        a => format!("{a} ago"),
-    };
+    let started = since(now, p.start * 1000);
     let line = if ports.is_empty() {
         format!("{name} (pid {}) is still running, started {started}", p.pid)
     } else {
@@ -339,10 +344,10 @@ fn container_item(c: &Docker, sid: &str, now: i64) -> LooseEnd {
         session_id: sid.into(),
         kind: Kind::Container,
         line: format!(
-            "container {} ({}) is still running, created {} ago",
+            "container {} ({}) is still running, created {}",
             c.name,
             c.image,
-            age(now, c.created * 1000, AgeStyle::Ago)
+            since(now, c.created * 1000)
         ),
         detail: format!("{what}\nimage {}", c.image),
         since_ms: c.created * 1000,

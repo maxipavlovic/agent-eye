@@ -168,3 +168,56 @@ fn docker_ps_json_is_read() {
     assert_eq!(c.mounts, vec!["/host/dir".to_string()]);
     assert_eq!(c.created, 1_795_251_600);
 }
+
+#[test]
+fn a_process_says_once_how_long_ago_it_started_and_just_now_when_it_did() {
+    let dir = "/Users/zed/code/a";
+    let (old, fresh) = (NOW / 1000 - 360, NOW / 1000 - 10);
+    let fake = Fake {
+        procs: vec![
+            proc(1, old, "node old.js", dir, &[3000]),
+            proc(2, fresh, "node fresh.js", dir, &[3001]),
+        ],
+        ..Fake::default()
+    };
+    let inp = input(
+        vec![sess("s1", dir, NOW)],
+        &[
+            ("s1", worked::hour_of(old * 1000), 3),
+            ("s1", worked::hour_of(fresh * 1000), 3),
+        ],
+    );
+    let lines: Vec<String> = find(&inp, &fake, NOW).into_iter().map(|f| f.line).collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines.iter().any(|l| l.ends_with("started 6m ago")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.ends_with("started just now")), "{lines:?}");
+}
+
+#[test]
+fn a_container_says_once_how_long_ago_it_was_created_and_just_now_when_it_was() {
+    let dir = "/Users/zed/code/a";
+    let (old, fresh) = (NOW / 1000 - 360, NOW / 1000 - 10);
+    let boxed = |id: &str, name: &str, created: i64| Docker {
+        id: id.repeat(64),
+        name: name.into(),
+        image: "nginx".into(),
+        created,
+        workdir: Some(dir.into()),
+        mounts: vec![],
+    };
+    let fake = Fake {
+        boxes: vec![boxed("a", "old", old), boxed("b", "fresh", fresh)],
+        ..Fake::default()
+    };
+    let inp = input(
+        vec![sess("s1", dir, NOW)],
+        &[
+            ("s1", worked::hour_of(old * 1000), 3),
+            ("s1", worked::hour_of(fresh * 1000), 3),
+        ],
+    );
+    let lines: Vec<String> = find(&inp, &fake, NOW).into_iter().map(|f| f.line).collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines.iter().any(|l| l.ends_with("created 6m ago")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.ends_with("created just now")), "{lines:?}");
+}
