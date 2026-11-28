@@ -91,11 +91,15 @@ pub fn remove(db: &Db, probe: &dyn Probe, key: &str) -> Result<String> {
         .find_map(|l| l.strip_prefix("repo "))
         .ok_or_else(|| anyhow!("the item does not name its repo (scan again)"))?;
     let repo = Path::new(repo);
-    // git must still list it, and it must not be the main worktree
-    let listed = probe
-        .git(repo, &["worktree", "list", "--porcelain"])
-        .map(|t| super::gitscan::parse_worktrees(&t))
-        .unwrap_or_default();
+    // git must still list it, and it must not be the main worktree; a git that did not answer
+    // (slow, or its config could not be read) says nothing about the worktree, so the item stays
+    let Some(text) = probe.git(repo, &["worktree", "list", "--porcelain"]) else {
+        bail!(
+            "git did not answer for {}; nothing was removed, try again",
+            repo.display()
+        );
+    };
+    let listed = super::gitscan::parse_worktrees(&text);
     if !listed.iter().skip(1).any(|w| w.path == Path::new(path)) {
         forget(db, key)?;
         bail!("git no longer lists that worktree; nothing was removed");
