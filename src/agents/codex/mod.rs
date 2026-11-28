@@ -150,20 +150,7 @@ impl Agent for Codex {
     }
 
     fn detect(&self) -> Detection {
-        let dir = self.dir.is_dir();
-        let exe = self.on_path();
-        Detection {
-            installed: dir || exe.is_some(),
-            detail: match (dir, exe) {
-                (true, _) => format!("found {}", self.dir.display()),
-                (false, Some(p)) => format!("found {} on PATH", p.display()),
-                (false, None) => format!(
-                    "no {} and no `{}` on PATH",
-                    self.dir.display(),
-                    commands::PROGRAM
-                ),
-            },
-        }
+        Detection::of(&self.dir, self.on_path(), commands::PROGRAM)
     }
 
     /// The sessions a person has: rollouts of `codex exec` runs, helper threads and sub-agents are

@@ -10,7 +10,7 @@ pub use crate::usage::{LimitWindow, PlanLimits, UsageMsg};
 pub use crate::worked::WorkEvent;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Kept text per session for search (the most recent part wins).
@@ -24,6 +24,22 @@ pub struct Detection {
     pub installed: bool,
     /// One line for people: what was found, or where eye looked.
     pub detail: String,
+}
+
+impl Detection {
+    /// What eye found of an agent: its data folder `dir`, and its `program` where `on_path` says.
+    /// Either one is enough to count it as installed.
+    pub fn of(dir: &Path, on_path: Option<PathBuf>, program: &str) -> Detection {
+        let has_dir = dir.is_dir();
+        Detection {
+            installed: has_dir || on_path.is_some(),
+            detail: match (has_dir, on_path) {
+                (true, _) => format!("found {}", dir.display()),
+                (false, Some(p)) => format!("found {} on PATH", p.display()),
+                (false, None) => format!("no {} and no `{program}` on PATH", dir.display()),
+            },
+        }
+    }
 }
 
 /// What holds one session of an agent on disk: a file, a folder or a database. Only the adapter
@@ -407,5 +423,32 @@ impl Check {
             ok: false,
             msg: msg.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_or_a_program_on_the_path_is_enough_to_find_an_agent() {
+        let t = tempfile::tempdir().unwrap();
+        let gone = t.path().join("gone");
+        let exe = PathBuf::from("/usr/bin/agent");
+
+        let d = Detection::of(t.path(), None, "agent");
+        assert!(d.installed);
+        assert_eq!(d.detail, format!("found {}", t.path().display()));
+
+        let d = Detection::of(&gone, Some(exe), "agent");
+        assert!(d.installed);
+        assert_eq!(d.detail, "found /usr/bin/agent on PATH");
+
+        let d = Detection::of(&gone, None, "agent");
+        assert!(!d.installed);
+        assert_eq!(
+            d.detail,
+            format!("no {} and no `agent` on PATH", gone.display())
+        );
     }
 }

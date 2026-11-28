@@ -227,16 +227,7 @@ impl Agent for OpenCode {
     }
 
     fn detect(&self) -> Detection {
-        let dir = self.dir.is_dir();
-        let exe = self.on_path();
-        Detection {
-            installed: dir || exe.is_some(),
-            detail: match (dir, exe) {
-                (true, _) => format!("found {}", self.dir.display()),
-                (false, Some(p)) => format!("found {} on PATH", p.display()),
-                (false, None) => format!("no {} and no `{PROGRAM}` on PATH", self.dir.display()),
-            },
-        }
+        Detection::of(&self.dir, self.on_path(), PROGRAM)
     }
 
     fn transcripts(&self) -> Listing {
