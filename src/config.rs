@@ -35,7 +35,7 @@ notify = false    # a desktop notice when a "check on" reminder is due (osascrip
 name = ""          # your name as older summaries wrote it, e.g. "Sam": lines starting "Sam:" show as "You:"
 
 [exclude]
-paths = []         # cwd prefixes eye ignores completely
+paths = []         # folders eye ignores completely, with their sub-folders
 temp = true        # sessions started in a temp folder (/tmp, the system temp folder, Claude's scratchpads) are not indexed; false indexes them, e.g. for testing
 
 [outputs]
@@ -135,6 +135,7 @@ const KNOWN: &[(&str, &[&str])] = &[
             "opencode_model",
             "allow_unsandboxed",
             "network",
+            "isolation",
         ],
     ),
 ];
@@ -1070,6 +1071,38 @@ mod tests {
         );
         // text that is not TOML is still refused
         assert!(Config::parse("[board\nport =").is_err());
+    }
+
+    #[test]
+    fn every_key_the_config_doc_names_is_known() {
+        // docs/config.md lists each section as "## `[name]`" and each key as a "| `key` |" row
+        let doc = include_str!("../docs/config.md");
+        let mut section = String::new();
+        let mut missing = vec![];
+        for line in doc.lines() {
+            if let Some(name) = line
+                .strip_prefix("## `[")
+                .and_then(|l| l.strip_suffix("]`"))
+            {
+                section = name.to_string();
+            } else if let Some(key) = line
+                .strip_prefix("| `")
+                .and_then(|l| l.split_once('`'))
+                .map(|(k, _)| k)
+            {
+                if section.is_empty() || OPEN_SECTIONS.contains(&section.as_str()) {
+                    continue;
+                }
+                let known = KNOWN
+                    .iter()
+                    .find(|(n, _)| *n == section)
+                    .is_some_and(|(_, keys)| keys.contains(&key));
+                if !known {
+                    missing.push(format!("{section}.{key}"));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "documented but unknown: {missing:?}");
     }
 
     #[test]
