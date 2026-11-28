@@ -21,6 +21,10 @@ const FIXTURE = process.env.EYE_FIXTURE_BIN ?? join(target, 'examples/fixture_ho
 /** The fixture's sessions, by the number in their ids. */
 export const sid = (n: number) => `e2e00000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** Answer the clock route from the face's synthetic data, so a flow can draw every state of HOURS. */
+export const answerClock = (board: Page, body: unknown, status = 200) =>
+  board.route('**/api/clock*', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }));
+
 const FAKE_AGENT = '#!/bin/sh\necho "fake agent: not run" >&2\nexit 1\n';
 
 export interface Eye {
