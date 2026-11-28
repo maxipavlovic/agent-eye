@@ -171,7 +171,7 @@ fn the_json_has_the_documented_fields() {
     let docs = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/api.md"));
     let types = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/face/src/api/types.ts"
+        "/face/src/api/clock.ts"
     ));
     let word = |text: &str, key: &str| {
         let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -182,6 +182,6 @@ fn the_json_has_the_documented_fields() {
     };
     for key in keys(&j).into_iter().chain(keys(&j["hours"][0])) {
         assert!(word(docs, &key), "{key} is not in docs/api.md");
-        assert!(word(types, &key), "{key} is not in types.ts");
+        assert!(word(types, &key), "{key} is not in api/clock.ts");
     }
 }

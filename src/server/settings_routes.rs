@@ -281,9 +281,9 @@ mod tests {
         let config = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/config.md"));
         let types = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/face/src/api/types.ts"
+            "/face/src/api/settings.ts"
         ));
-        // the route's own row of api.md, and the settings types of types.ts
+        // the route's own row of api.md, and the settings types of api/settings.ts
         let row = api
             .lines()
             .find(|l| l.starts_with("| `GET /api/settings`"))
@@ -304,7 +304,7 @@ mod tests {
             );
             assert!(
                 typed.contains(&format!("'{key}'")),
-                "{key} is not in types.ts"
+                "{key} is not in api/settings.ts"
             );
             // config.md names a key under its table: `[clock]` and then `break_minutes`
             let (table, name) = key.split_once('.').unwrap();
@@ -320,7 +320,10 @@ mod tests {
             }
             for field in fields {
                 assert!(has_word(row, field), "{key}: {field} is not in docs/api.md");
-                assert!(has_word(typed, field), "{key}: {field} is not in types.ts");
+                assert!(
+                    has_word(typed, field),
+                    "{key}: {field} is not in api/settings.ts"
+                );
             }
         }
     }
