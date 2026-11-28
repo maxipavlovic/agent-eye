@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A setting saved from the gear or the CLI now changes a key that `config.toml` writes in quotes (`"enabled" = false`). Before, eye added a second key and refused its own save.
+
 ## 0.5.0 - 2026-11-28
 
 What changed since 0.4.1, in short. The release candidates below list every change in full.
