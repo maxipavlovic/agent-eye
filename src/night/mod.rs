@@ -1,5 +1,6 @@
 //! The night shift: planned runs that start by themselves inside a time window while you are
-//! away, each in its own git worktree (or a copy of a plain folder), never pushing anything.
+//! away, each in its own git worktree (or a copy of a plain folder). eye itself never pushes, and a
+//! run's shell cannot (its MCP servers and web tools are not limited: see `docs/night.md`).
 //!
 //! * `clock`: the window, which night a moment belongs to, local dates.
 //! * this file: the `night_run` table, limits and planning.
