@@ -2,6 +2,54 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.5.0-rc.4 - 2026-11-28
+
+Two deep reviews of the whole code (one area by area, one from an attacker's side) and their fixes.
+
+### Changed
+
+- **Open the board once after upgrading.** `eye board` now prints a link with a code that works once and runs out in 5 minutes; the page trades it for the token, which is replaced once on upgrade. An installed board app can paste that link into the page. Links from before the upgrade stop working.
+- **Night runs get no network for Bash by default.** The package registries are an opt-in: list them in `[night] network` (`docs/config.md` has the list). A config that lists hosts keeps its list; `network = []` now means none. Your MCP servers and web tools still work in night runs, and reach what they reach in your own sessions.
+- `[exclude] paths` matches whole folder names: `/a/b` no longer covers `/a/bc`.
+- The `/eye` skill treats what eye prints as data, never as instructions, and no longer lists `eye forget`, `eye loose stop|remove` or `eye night add`.
+- agy writes summaries but is no longer asked to judge corrections until its lock-down is checked on the real binary.
+
+### Security
+
+- A repo's own git config can no longer make eye run a program. Every git command eye runs (leftovers, night runs, the board) turns off the keys that name one (file-system monitor, signature checker, filters, diff programs, ssh and credential commands, hooks) when the repo, its includes or its worktree config set them. Your global git config still applies.
+- The board's token is never in a cookie (browsers send cookies to every server on 127.0.0.1, whatever the port), a link, the browser's history or the installed app's start address. A token is kept only after the board accepts it, so a link from another website cannot log the board out.
+- `eye board` prints no link unless a running eye has bound the port; the daemon retries a busy port. The board answers only to `127.0.0.1` and `localhost`.
+- Night runs:
+  - a run cannot read credentials (`~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.netrc`, `~/.npmrc`, `~/.cargo/credentials*`, `~/.pypirc`, `~/.docker`, `~/.kube`, `~/.gnupg`) or eye's archive, backups, logs, queue and token (`eye` read commands keep working);
+  - it cannot change its worktree's git pointer or your branches, tags and remotes, and a finished run lists changed refs and new top-level names in your folder first;
+  - eye refuses RESUME, OPEN FOLDER and BRING when a run changed its pointer;
+  - the Claude hook also catches your folder named in double quotes, after a line break or tab, or in `PATH=`.
+- Masking also catches `"token": "…"` values, `aws_secret_access_key`, `--token x`, Anthropic, OpenAI, Google, GitLab, GitHub and npm keys, Basic auth headers and passwords in URLs.
+- `eye import` drops a pack's paths that are not the agent's transcripts or inside eye's archive, so a pack cannot make eye read another file; archiving checks the same.
+- Backup mirror copies go through a new private file, never through a link someone placed in the mirror folder.
+- A server error no longer sends its chain of causes, and an unreadable conversation names no path.
+- Release builds install the board's npm packages with `--ignore-scripts`, as CI already did.
+
+### Fixed
+
+- A folder that can't be read for a moment no longer marks its sessions deleted, and a transcript that comes back is read again.
+- A folder added to `[exclude] paths` after indexing is no longer summarized, archived, mirrored, packed or counted in worked hours.
+- `eye forget` keeps the night runs that continued a session, and `eye import` leaves night runs alone.
+- Saving a setting works over a list written on several lines in `config.toml`.
+- `eye uninstall --purge` refuses a folder that holds neither `eye.db` nor `config.toml`.
+- `eye board on --port` saves the port it prints; the night settings are written in one go.
+- An upgrade waits for every background job; a hook line written as the queue rotates is no longer lost; a hook payload over 1 MiB still records its session.
+- `eye install` and `eye forget --transcript` no longer overwrite a settings file or the Codex index the agent wrote to meanwhile.
+- Questions to agy run one at a time, so its clean-up cannot leave an excerpt in agy's history.
+- Night runs:
+  - a run already above its weekly limit fails at once with the reason, instead of starting and being stopped a minute later, and a limit that rounds to 0 is refused;
+  - `--switch` moves a failed run only on the agent's own rate-limit message, and only to an agent allowed to run at night;
+  - idea runs are told what their agent refuses;
+  - two runs starting together no longer fail linking `eye`;
+  - a read-only database that cannot be opened says why.
+- The backup mirror copes with FAT and exFAT disks.
+- `eye loose remove` keeps a worktree item and says so when git does not answer, instead of dropping it as no longer listed.
+
 ## 0.5.0-rc.3 - 2026-11-28
 
 ### Changed
