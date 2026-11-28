@@ -1,4 +1,4 @@
-//! The rounds the daemon runs: a tick, the quiet sessions, and the loose ends, usage and night shift.
+//! The rounds the daemon runs: a tick, the quiet sessions, loose ends, usage and the night shift.
 
 use super::events::{apply_unplaced, drain_queue};
 use super::files::log;
