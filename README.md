@@ -49,7 +49,7 @@ brew install maxipavlovic/tap/agent-eye   # or: cargo install agent-eye
 agent-eye install                         # --dry-run shows what it changes
 ```
 
-No Homebrew or Rust? Take the installer script from the [latest release](https://github.com/maxipavlovic/agent-eye/releases/latest). `agent-eye install` sets up the hooks, the background service and the `eye` command. Upgrade the way you installed; the background service moves to the new version by itself. After an upgrade, run `agent-eye install` once to update the `/eye` skills. Upgrading from before 0.5.0-rc.4? Run `eye board`; old links stop working.
+No Homebrew or Rust? Take the installer script from the [latest release](https://github.com/maxipavlovic/agent-eye/releases/latest). `agent-eye install` sets up the hooks, the background service and the `eye` command. Upgrade the way you installed; the background service moves to the new version by itself. After an upgrade, run `agent-eye install` once to update the `/eye` skills. Upgrading from 0.4? Run `eye board` once; old links stop working.
 
 Needs macOS 11+ or Linux (glibc 2.35+), and Claude Code, Codex CLI, Antigravity CLI (`agy`) or OpenCode; it sits alongside T3 Code and `claude agents`. Codex runs eye's hooks after you approve them once with `/hooks`. Linux notes: [docs/linux.md](docs/linux.md).
 
