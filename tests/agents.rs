@@ -4,10 +4,11 @@
 
 #[path = "support/fake_agent.rs"]
 mod fake_agent;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
 use agent_eye::config::Config;
-use agent_eye::db::Db;
-use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use agent_eye::server::{new_state, router};
 use axum::body::Body;
@@ -15,25 +16,23 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use tower::ServiceExt;
+use world::World;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 const CLAUDE_ID: &str = "aaaaaaaa-0000-4000-8000-0000000000c1";
 const FAKE_ID: &str = "fake-session-0001";
 
-struct World {
-    _tmp: tempfile::TempDir,
-    claude: std::path::PathBuf,
-    fake: std::path::PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
 impl World {
+    /// The folder of the fake agent.
+    fn fake(&self) -> PathBuf {
+        self.tmp.path().join("fake")
+    }
+
     /// Change which agents are enabled; the database stays.
     fn enable(&mut self, enabled: &str) {
-        self.cfg = config(enabled, &self.claude, &self.fake);
+        self.cfg = config(enabled, &self.dir, &self.fake());
     }
 }
 
@@ -75,20 +74,7 @@ fn world(enabled: &str) -> World {
         "cwd|/work/fake\nu|1793527200000|Find the zebra crossing\na|1793527205000|The zebra crossing is on Main Street.\nu|1793527260000|Thanks, close it\n",
     )
     .unwrap();
-    let paths = Paths {
-        home: tmp.path().join("home"),
-    };
-    paths.ensure_home().unwrap();
-    let cfg = config(enabled, &claude, &fake);
-    let db = Db::open(&paths.db_path()).unwrap();
-    World {
-        _tmp: tmp,
-        claude,
-        fake,
-        paths,
-        cfg,
-        db,
-    }
+    World::around(tmp, claude.clone(), |_| config(enabled, &claude, &fake))
 }
 
 fn app(w: &World) -> Router {
@@ -247,7 +233,7 @@ async fn two_agents_work_side_by_side() {
         &app,
         "POST",
         "/api/ideas",
-        Some(json!({"title": "Try the bot", "folder": w.fake, "prompt": "go", "agent": "fake"})),
+        Some(json!({"title": "Try the bot", "folder": w.fake(), "prompt": "go", "agent": "fake"})),
     )
     .await;
     assert_eq!(
@@ -263,7 +249,7 @@ async fn two_agents_work_side_by_side() {
     .await;
     assert_eq!(
         start["command"],
-        format!("cd '{}' && fakebot new 'Try the bot'", w.fake.display())
+        format!("cd '{}' && fakebot new 'Try the bot'", w.fake().display())
     );
     assert!(
         start["session_id"].is_null(),
@@ -297,7 +283,7 @@ async fn what_to_show_and_what_to_store_is_each_agents_call() {
     const ID2: &str = "fake-session-0002";
     let mut w = world(r#"["claude", "fake"]"#);
     std::fs::write(
-        w.fake.join(format!("logs/work-fake/{ID2}.log")),
+        w.fake().join(format!("logs/work-fake/{ID2}.log")),
         format!(
             "cwd|/work/fake\nu|1793530000000|!reset\nu|1793530005000|/model\nu|1793530010000|Check the giraffe\nr|1793530020000|Giraffe checked.{}\n",
             fake_agent::RECAP_FOOTER
@@ -380,7 +366,7 @@ async fn claude_busy_after_an_approval_is_running_though_the_wait_is_still_recor
     let mut w = world(r#"["claude"]"#);
     let enabled = agents::enabled(&w.cfg);
     let pid = std::process::id();
-    let sessions = w.claude.join("sessions");
+    let sessions = w.dir.join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
     let live = |status: &str, at: i64| {
         std::fs::write(
@@ -463,7 +449,7 @@ async fn claude_busy_after_an_approval_is_running_though_the_wait_is_still_recor
 async fn an_open_claude_session_with_one_prompt_is_paused_not_archived() {
     let mut w = world(r#"["claude"]"#);
     std::fs::write(
-        w.claude
+        w.dir
             .join(format!("projects/-work-claude/{CLAUDE_ID}.jsonl")),
         format!(
             "{}\n{}\n",
@@ -480,7 +466,7 @@ async fn an_open_claude_session_with_one_prompt_is_paused_not_archived() {
     assert_eq!(c["column"], "archive", "closed and trivial");
 
     let pid = std::process::id();
-    let sessions = w.claude.join("sessions");
+    let sessions = w.dir.join("sessions");
     std::fs::create_dir_all(&sessions).unwrap();
     std::fs::write(
         sessions.join(format!("{pid}.json")),
@@ -534,7 +520,7 @@ async fn claude_can_be_switched_off() {
         &app,
         "POST",
         "/api/ideas",
-        Some(json!({"title": "Whichever", "folder": w.fake, "prompt": "go"})),
+        Some(json!({"title": "Whichever", "folder": w.fake(), "prompt": "go"})),
     )
     .await;
     let (_, start) = call(

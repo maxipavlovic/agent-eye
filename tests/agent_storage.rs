@@ -8,14 +8,14 @@
 mod fake_agent;
 #[path = "support/folder_agent.rs"]
 mod folder_agent;
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
 
-use agent_eye::agents::{self, Agents};
 use agent_eye::archive::{self, Archived};
 use agent_eye::config::Config;
 use agent_eye::conversation;
 use agent_eye::db::Db;
-use agent_eye::paths::Paths;
-use agent_eye::scan::scan;
 use agent_eye::search;
 use agent_eye::server::{new_state, router};
 use agent_eye::summarize;
@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tower::ServiceExt;
+use world::World;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 const CLAUDE_ID: &str = "aaaaaaaa-0000-4000-8000-0000000000c1";
@@ -41,35 +42,24 @@ const DB_ROWS: [(&str, i64, &str); 3] = [
     ("u", 1793527260000, "Thanks, close it"),
 ];
 
-struct World {
-    _tmp: tempfile::TempDir,
-    claude: PathBuf,
-    fake: PathBuf,
-    dbagent: PathBuf,
-    paths: Paths,
-    cfg: Config,
-    db: Db,
-}
-
 impl World {
-    fn agents(&self) -> Agents {
-        agents::enabled(&self.cfg)
+    /// The folder of the first fake agent.
+    fn fake(&self) -> PathBuf {
+        self.tmp.path().join("fake")
     }
-    fn scan(&mut self) -> agent_eye::scan::ScanStats {
-        scan(&mut self.db, &self.cfg, false).unwrap()
+    /// The folder of the second fake agent, the one that keeps a database per session.
+    fn dbagent(&self) -> PathBuf {
+        self.tmp.path().join("dbagent")
     }
     fn db_folder(&self) -> PathBuf {
-        agent_writes::path(&self.dbagent, DB_PROJECT, DB_ID)
+        agent_writes::path(&self.dbagent(), DB_PROJECT, DB_ID)
     }
     fn claude_file(&self) -> PathBuf {
-        self.claude
+        self.dir
             .join(format!("projects/-work-claude/{CLAUDE_ID}.jsonl"))
     }
     fn fake_file(&self) -> PathBuf {
-        self.fake.join(format!("logs/work-fake/{FAKE_ID}.log"))
-    }
-    fn session(&self, id: &str) -> agent_eye::model::Session {
-        self.db.session_by_id(id).unwrap().unwrap()
+        self.fake().join(format!("logs/work-fake/{FAKE_ID}.log"))
     }
     fn app(&self) -> Router {
         router(new_state(
@@ -113,27 +103,16 @@ fn world(enabled: &str) -> World {
     )
     .unwrap();
     agent_writes::start(&dbagent, DB_PROJECT, DB_ID, "/work/db", &DB_ROWS);
-    let paths = Paths {
-        home: tmp.path().join("home"),
-    };
-    paths.ensure_home().unwrap();
-    let mut cfg = Config::parse(&format!(
-        "[agents]\nenabled = {enabled}\n[agents.fake]\ndir = \"{}\"\n[agents.fakedb]\ndir = \"{}\"\n",
-        fake.display(),
-        dbagent.display()
-    ))
-    .unwrap();
-    cfg.override_agent_dir("claude", claude.clone());
-    let db = Db::open(&paths.db_path()).unwrap();
-    World {
-        _tmp: tmp,
-        claude,
-        fake,
-        dbagent,
-        paths,
-        cfg,
-        db,
-    }
+    World::around(tmp, claude.clone(), |_| {
+        let mut cfg = Config::parse(&format!(
+            "[agents]\nenabled = {enabled}\n[agents.fake]\ndir = \"{}\"\n[agents.fakedb]\ndir = \"{}\"\n",
+            fake.display(),
+            dbagent.display()
+        ))
+        .unwrap();
+        cfg.override_agent_dir("claude", claude);
+        cfg
+    })
 }
 
 fn append(path: &Path, text: &str) {
@@ -207,7 +186,7 @@ fn a_folder_session_is_read_on_from_its_marker_and_again_when_rewritten() {
 
     // two rows added: only those two are read, and they come on top of what is stored
     agent_writes::add(
-        &w.dbagent,
+        &w.dbagent(),
         DB_PROJECT,
         DB_ID,
         &[
@@ -228,7 +207,7 @@ fn a_folder_session_is_read_on_from_its_marker_and_again_when_rewritten() {
 
     // the agent writes the whole session again: everything is read, and it replaces what was stored
     agent_writes::rewrite(
-        &w.dbagent,
+        &w.dbagent(),
         DB_PROJECT,
         DB_ID,
         &[
@@ -258,7 +237,7 @@ fn a_folder_session_is_read_on_from_its_marker_and_again_when_rewritten() {
     assert_eq!(n, 1);
     // and from here on it goes on again from the new marker
     agent_writes::add(
-        &w.dbagent,
+        &w.dbagent(),
         DB_PROJECT,
         DB_ID,
         &[("u", 1793528100000, "Thanks")],
@@ -339,7 +318,7 @@ fn a_folder_session_is_archived_read_from_the_copy_and_put_back() {
     );
     // a session that changed is copied again, over the old copy
     agent_writes::add(
-        &w.dbagent,
+        &w.dbagent(),
         DB_PROJECT,
         DB_ID,
         &[("a", 1793527400000, "Glad to help.")],
@@ -436,7 +415,7 @@ async fn claude_and_both_fake_agents_run_together() {
     append(&w.claude_file(), &claude_add);
     append(&w.fake_file(), fake_add);
     agent_writes::add(
-        &w.dbagent,
+        &w.dbagent(),
         DB_PROJECT,
         DB_ID,
         &[("u", 1793527500000, "One more burrow")],
