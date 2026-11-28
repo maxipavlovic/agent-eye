@@ -1,4 +1,5 @@
 import { h, render, type ComponentChild, type ComponentType } from 'preact';
+import { act } from 'preact/test-utils';
 import { expect, vi } from 'vitest';
 import type { Source } from '../api/types';
 import { LookProvider } from '../board/look';
@@ -7,13 +8,13 @@ import { createStore, type Store } from '../store';
 
 // What the component tests share: drawing a look's board (or one shared part) on a page and taking it down again.
 
-let mounted: HTMLElement | null = null;
+const mounted = new Set<HTMLElement>();
 
 /** A new element on the page; `unmount` takes it down. */
 function place(): HTMLElement {
   const root = document.createElement('div');
   document.body.appendChild(root);
-  mounted = root;
+  mounted.add(root);
   return root;
 }
 
@@ -46,10 +47,10 @@ export function mountPart(vnode: ComponentChild): HTMLElement {
   return root;
 }
 
-/** Take down what `mountBoard` or `mountPart` drew; call it from `afterEach`. */
+/** Take down everything `mountBoard` and `mountPart` drew, so no key handler outlives its test; call it from `afterEach`
+ *  and between two mounts in one test. Preact runs the clean-up of an effect after the next paint; `act` runs it now. */
 export function unmount(): void {
-  if (!mounted) return;
-  render(null, mounted);
-  mounted.remove();
-  mounted = null;
+  void act(() => { for (const root of mounted) render(null, root); });
+  for (const root of mounted) root.remove();
+  mounted.clear();
 }
