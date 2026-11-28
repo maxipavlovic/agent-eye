@@ -15,7 +15,8 @@ use std::process::Command;
 use std::time::Duration;
 
 /// How long reading a repo's config may take.
-const CONFIG_TIMEOUT: Duration = Duration::from_secs(2);
+/// Reading the config is part of the command it is for, so it has as long as that command.
+const CONFIG_TIMEOUT: Duration = super::probe::GIT_TIMEOUT;
 
 /// `-c key=value` for every command, whatever the repo says.
 const CONFIG: [(&str, &str); 7] = [

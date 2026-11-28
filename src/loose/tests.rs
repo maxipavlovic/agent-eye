@@ -580,6 +580,27 @@ fn a_worktree_is_removed_without_force_and_a_refusal_is_passed_on() {
 }
 
 #[test]
+fn a_git_that_does_not_answer_keeps_the_worktree_item_and_says_so() {
+    let (_t, db) = open_db();
+    let tmp = tempfile::tempdir().unwrap();
+    let wt = tmp.path().join("wt").display().to_string();
+    let it = item(
+        &format!("worktree:{wt}"),
+        "s1",
+        Kind::Worktree,
+        &format!("{wt}\nrepo /r\nscratchpad"),
+    );
+    replace(&db, std::slice::from_ref(&it), NOW).unwrap();
+    // no answer for `worktree list`: the fake's git returns nothing, as a timed-out one does
+    let fake = Fake::default();
+    let e = remove(&db, &fake, &it.key).unwrap_err().to_string();
+    assert!(e.contains("did not answer"), "{e}");
+    assert!(!e.contains("no longer lists"), "{e}");
+    assert!(get(&db, &it.key).unwrap().is_some(), "the item stays");
+    assert!(fake.acted.lock().unwrap().is_empty());
+}
+
+#[test]
 fn the_message_sent_back_is_one_plain_line() {
     let items = vec![
         item("proc:1:1", "s", Kind::Process, "node (pid 1)"),
