@@ -6,6 +6,10 @@ use agent_eye::paths::Paths;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+#[path = "support/hostile_repo.rs"]
+#[allow(dead_code)]
+mod hostile_repo;
+
 fn have_git() -> bool {
     Command::new("git")
         .arg("--version")
@@ -178,4 +182,36 @@ fn with_loose_turned_off_nothing_is_scanned() {
     let (h, _repo, _remote) = world();
     std::fs::write(h.paths().config_path(), "[loose]\nenabled = false\n").unwrap();
     assert!(h.ok(&["loose"]).contains("leftovers are off"));
+}
+
+/// The scan runs git in the folder of every recent session, and the folder is a repo somebody else
+/// may have made: its config, hooks and attributes name a program for every key that takes one.
+#[test]
+fn eye_loose_in_a_repo_that_names_programs_runs_none_of_them() {
+    if !have_git() {
+        return;
+    }
+    let evil = hostile_repo::Hostile::new();
+    evil.arm(&evil.repo);
+    let h = Home {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    h.paths().ensure_home().unwrap();
+    let db = Db::open(&h.paths().db_path()).unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO session(id,title,cwd,repo_root,kind,prompt_count,last_activity_at,transcript_state)
+             VALUES('abcdef12-0000-4000-8000-000000000001','Work',?1,?1,'interactive',4,?2,'present')",
+            rusqlite::params![evil.repo.display().to_string(), agent_eye::util::now_ms()],
+        )
+        .unwrap();
+    drop(db);
+    let _ = evil.ran();
+    // the scan found the repo's leftovers ...
+    let out = h.ok(&["loose"]);
+    assert!(out.contains("on no remote"), "{out}");
+    assert!(out.contains("not committed"), "{out}");
+    // ... and no program of the repo ran while it did
+    let ran = evil.ran();
+    assert!(ran.is_empty(), "{ran:?}");
 }

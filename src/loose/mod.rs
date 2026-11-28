@@ -6,6 +6,8 @@
 
 mod act;
 mod find;
+/// The one place a git command is made.
+pub mod git;
 mod gitscan;
 mod probe;
 mod store;
