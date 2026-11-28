@@ -1,5 +1,9 @@
+use super::event::{argv_command, line_type, prompt_text};
+use super::patch::patch_dirs;
+use super::reader::{Carry, Parsed, Reader};
 use super::*;
-use serde_json::json;
+use crate::agents::ParseOpts;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 
 fn opts<'a>(job_tokens: &'a HashSet<String>) -> ParseOpts<'a> {
