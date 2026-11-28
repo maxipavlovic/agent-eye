@@ -75,14 +75,23 @@ It acts only when you confirm one item: the page, the picker (Ctrl-L) or `eye lo
 Nothing, unless you turn the board on (`eye board on`, or `eye serve` once). Then one HTTP server
 listens on `127.0.0.1:<port>` (default 7420) and on no other address. Every request is checked:
 
-1. **Host**: only `127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>` are served. A web page on
+1. **Host**: only `127.0.0.1:<port>` and `localhost:<port>` are served. A web page on
    another name that was pointed at 127.0.0.1 (DNS rebinding) keeps its own name in `Host` and gets
-   a 403, even with the right token.
+   a 403, even with the right token. `[::1]` is not served, because the board does not listen on it:
+   a program that held `::1` on the same port would otherwise get `localhost` pages for free.
 2. **Token**: the secret in `~/.agent-eye/board.token` (32 random bytes, hex, mode 0600), sent in the
-   `X-Eye-Token` header of every API call, and compared in constant time. `eye board` prints the link
-   with the token. The page keeps the token in the browser's localStorage, which belongs to one
-   address (scheme, host **and port**), takes it out of the address bar and sends it itself. It is
-   never put in a cookie: a cookie goes to every server on `127.0.0.1` whatever its port, so a dev
+   `X-Eye-Token` header of every API call, and compared in constant time. The token is never in a
+   link. `eye board` prints a link with a one-time code (32 random hex characters, good for 5
+   minutes, kept in the database as a hash); the page trades it for the token with one `POST` and
+   the code is used up, so what stays in the browser's history, in the argument list of the browser
+   it starts or in an installed app's start address opens nothing. `eye board` prints a link only
+   for a port that an eye which still runs has bound: another account can hold a loopback port
+   before the daemon does, and a link to it would hand that program the code. The page keeps the
+   token in the browser's localStorage, which belongs to one address (scheme, host **and port**),
+   only after a call made with it has been answered without a 401 (so a link opened by any website
+   cannot replace it), takes the code out of the address bar and sends the token itself. A page
+   with no token (an installed app keeps its storage apart) has a field to paste the link into. The
+   token is never put in a cookie: a cookie goes to every server on `127.0.0.1` whatever its port, so a dev
    server, a container's web page or an `ssh -L` forward would have received it. What keeps other
    servers on loopback out: they never get the token (another port is another localStorage and
    no cookie is set); a page of theirs cannot call the API, because the call needs the header, a
@@ -90,11 +99,12 @@ listens on `127.0.0.1:<port>` (default 7420) and on no other address. Every requ
    let their page read an answer or send the header; and the Host check (1) refuses their names.
    The page and its files (`/`, `/assets/*`, the icons) need no token, because the page needs them
    before it can send one: they are the same files as in the repository and hold nothing about you.
-   The app manifest, whose start address carries the token, is the one other route that takes it in
-   the address (`?t=`), because the browser fetches it and cannot send a header. The first start
-   after upgrading from 0.5.0-rc.3 or earlier replaces the token (once), because the old one was
-   also a cookie; open the link from `eye board` again. A cookie an older eye set is no longer
-   read, and the page clears it.
+   The app manifest (its start address is `/`) holds nothing private and needs no token either. No
+   address carries the token to the API. A link from 0.5.0-rc.3 or rc.4, with the token in it, is
+   still taken by the page for one more release, after the same check. The first start after
+   upgrading from 0.5.0-rc.3 or earlier replaces the token (once), because the old one was also a
+   cookie; run `eye board` for a new link. A cookie an older eye set is no longer read, and the
+   page clears it.
 3. **Origin**: a request that changes something (POST) must carry an `Origin` that is one of the
    loopback names above, so another website in your browser cannot make it.
 4. The web page is served with a strict Content-Security-Policy (own files only, no framing), and
