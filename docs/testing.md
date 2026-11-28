@@ -60,7 +60,7 @@ light and dark: the card's frame must hold whatever a card carries.
 
 ### Screenshots
 
-`tests/visual.spec.ts` takes the board (Lanes and Grid), the panel, an idea's panel, the menu and the
+`e2e/tests/visual.spec.ts` takes the board (Lanes and Grid), the panel, an idea's panel, the menu and the
 idea form at 1440 and 1000 px, and the settings (folded, the model choice, the quiet switches, the
 rows left to the file), hours and usage panels, light and dark. Five of those panels are also shot at 360
 px, the hint beside HOURS at 1440 and 1280 px, and the worst-case card at 260, 310 and 360 px: 68

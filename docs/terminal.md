@@ -17,7 +17,7 @@ The package and binary are `agent-eye`; `eye` is its alias, and the examples use
 
 | Key | Does |
 |---|---|
-| Up / Down, Ctrl-P / Ctrl-N, PgUp / PgDn | move |
+| Up / Down, Ctrl-P / Ctrl-N, PgUp / PgDn, Home / End | move |
 | Enter | resume the session (restores the transcript from the archive first if it is gone); on an idea, starts it here |
 | Ctrl-F | fork the session: resume it as a new session that branches from it (for Claude Code `claude --resume <id> --fork-session`); the original stays as it is. No open-elsewhere question, forking a live session is fine. An agent that cannot fork says so |
 | Ctrl-T | switch the preview between the summary and the conversation of the selected session (your prompts and the agent's replies, newest at the bottom; it is read from the transcript or the archive copy when you open it) |
@@ -75,7 +75,7 @@ Ctrl-G then opens the picker with the current command line as the start query. T
 ## Config and environment
 
 - Hidden sessions follow `[hide]` in `config.toml`; which agents are followed is `[agents] enabled`. `docs/config.md` lists every key.
-- The web board is optional and off by default (`[board] enabled`). `eye board on` turns it on, `eye board off` turns it off; the picker never needs it.
+- The web board is optional and off by default (`[board] enabled`). `eye board on` turns it on, `eye board` prints the link that opens it (a code that works once; see `board.md`) and `eye board off` turns it off; the picker never needs it.
 - `NO_COLOR` turns colours off. `EYE_PICK_TIMING=1` shows the search time in the corner.
 - `EYE_CLAUDE_BIN` replaces the `claude` binary that Enter, Ctrl-F and the summaries run (used by tests). `EYE_CLAUDE_DIR` points eye at another Claude Code folder, `EYE_HOME` at another eye home.
 - `--no-scan` skips the rescan.
