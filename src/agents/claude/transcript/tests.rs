@@ -1,0 +1,295 @@
+use super::*;
+use std::collections::HashSet;
+
+#[test]
+fn task_notifications_are_not_prompts() {
+    assert_eq!(
+        clean_prompt("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>"),
+        None
+    );
+    assert_eq!(
+        clean_prompt("fix the login bug").as_deref(),
+        Some("fix the login bug")
+    );
+}
+use std::io::Cursor;
+
+fn parse(bytes: &[u8]) -> Delta {
+    let tokens: HashSet<String> = ["beef0001".to_string()].into();
+    parse_reader(
+        Cursor::new(bytes.to_vec()),
+        0,
+        &ParseOpts {
+            job_tokens: &tokens,
+            ignore_dirs: &[],
+            since: None,
+            carry: None,
+            last_msg_id: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn full_fixture() {
+    let bytes = include_bytes!("../../../../tests/fixtures/full.jsonl");
+    let d = parse(bytes);
+    assert_eq!(
+        d.session_id.as_deref(),
+        Some("aaaaaaaa-0000-4000-8000-000000000001")
+    );
+    assert_eq!(d.cwd.as_deref(), Some("/tmp/demo"));
+    assert_eq!(d.branch.as_deref(), Some("feature/x"));
+    // meta + tool_result + reminder-only lines are not prompts; the slash command is
+    assert_eq!(d.prompt_count, 2, "{:?}", d.prompts_text);
+    assert!(d.prompts_text.contains("migrate the catalog"));
+    assert!(!d.prompts_text.contains("system-reminder"));
+    assert!(!d.prompts_text.contains("PROJ-11111"));
+    assert!(d.prompts_text.contains("/rename foo"));
+    assert_eq!(
+        d.first_prompt.as_deref(),
+        Some("Please migrate the catalog widget, see PROJ-12345")
+    );
+    assert_eq!(d.custom_title.as_deref(), Some("My custom"));
+    assert_eq!(d.ai_title.as_deref(), Some("AI title"));
+    assert_eq!(d.agent_title.as_deref(), Some("agent-x"));
+    let r = d.recap.as_ref().unwrap();
+    assert!(r.1.starts_with("Goal: migrate"));
+    let kinds = |k: &str| -> Vec<String> {
+        d.outputs
+            .iter()
+            .filter(|o| o.kind == k)
+            .map(|o| o.value.clone())
+            .collect()
+    };
+    assert_eq!(
+        kinds("artifact"),
+        vec!["https://claude.ai/artifact/abc12345-def"]
+    );
+    assert_eq!(
+        d.outputs
+            .iter()
+            .find(|o| o.kind == "artifact")
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Catalog plan")
+    );
+    assert_eq!(kinds("commit"), vec!["1a2b3c4"]);
+    let prs = kinds("pr");
+    assert!(prs.contains(&"https://bitbucket.org/acme/repo/pull-requests/61".to_string()));
+    assert!(prs.contains(&"https://github.com/acme/repo/pull/9".to_string()));
+    assert!(
+        prs.contains(&"https://github.com/acme/repo/pull/10".to_string()),
+        "from tool result"
+    );
+    assert_eq!(
+        prs.len(),
+        3,
+        "attachment lines must not produce outputs: {prs:?}"
+    );
+    let jira: Vec<String> = d.jira.iter().map(|(k, _)| k.clone()).collect();
+    assert!(jira.contains(&"PROJ-12345".to_string()));
+    assert!(jira.contains(&"ZED-77".to_string()), "from Bash command");
+    assert!(!jira.contains(&"PROJ-11111".to_string()));
+    assert!(!jira.contains(&"PROJ-99999".to_string()), "attachment line");
+    assert!(d.jira_prompt_prefixes.contains("PROJ"));
+    assert!(!jira
+        .iter()
+        .any(|j| j.starts_with("UTF") || j.starts_with("SHA")));
+    assert_eq!(d.folders.get("/tmp/demo/src"), Some(&2));
+    assert!(d.child_hits.contains("beef0001"));
+    assert!(d.last_assistant_text.as_deref().unwrap().ends_with('?'));
+    assert!(d.bg);
+    assert!(d.reply_count >= 3);
+}
+
+#[test]
+fn the_entrypoint_of_the_first_line_that_has_one_is_the_origin() {
+    let d = parse(
+        br#"{"type":"user","sessionId":"s","timestamp":"2026-11-01T10:00:00.000Z","message":{"role":"user","content":"a"}}
+{"type":"user","sessionId":"s","entrypoint":"sdk-ts","timestamp":"2026-11-01T10:00:01.000Z","message":{"role":"user","content":"b"}}
+{"type":"user","sessionId":"s","entrypoint":"cli","timestamp":"2026-11-01T10:00:02.000Z","message":{"role":"user","content":"c"}}
+"#,
+    );
+    assert_eq!(d.origin_raw.as_deref(), Some("sdk-ts"));
+    assert_eq!(parse(b"").origin_raw, None);
+}
+
+#[test]
+fn the_head_origin_reads_only_the_first_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("s.jsonl");
+    std::fs::write(
+        &p,
+        "{\"type\":\"user\",\"entrypoint\":\"claude-desktop\"}\n{\"type\":\"user\"}\n",
+    )
+    .unwrap();
+    assert_eq!(head_origin(&p).as_deref(), Some("claude-desktop"));
+    std::fs::write(&p, "{\"type\":\"user\"}\n").unwrap();
+    assert_eq!(head_origin(&p), None);
+    assert_eq!(head_origin(&dir.path().join("none.jsonl")), None);
+}
+
+#[test]
+fn truncated_last_line_is_not_consumed() {
+    let a = b"{\"type\":\"user\",\"timestamp\":\"2026-11-01T10:00:00.000Z\",\"message\":{\"content\":\"one\"}}\n";
+    let mut bytes = a.to_vec();
+    bytes.extend_from_slice(b"{\"type\":\"user\",\"message\":{\"content\":\"tw");
+    let d = parse(&bytes);
+    assert_eq!(d.prompt_count, 1);
+    assert_eq!(d.marker, a.len().to_string());
+    assert_eq!(d.bytes_read, a.len() as u64);
+}
+
+#[test]
+fn garbage_and_unknown_types() {
+    let d =
+        parse(b"{not json\n\n\xff\xfe\n{\"type\":\"zzz\",\"x\":1}\n[1,2]\n{\"type\":\"user\"}\n");
+    assert_eq!(d.prompt_count, 0);
+    assert_eq!(d.lines, 6);
+}
+
+#[test]
+fn branch_head_is_none() {
+    let d = parse(b"{\"type\":\"user\",\"gitBranch\":\"HEAD\",\"message\":{\"content\":\"x\"}}\n");
+    assert_eq!(d.branch, None);
+}
+
+#[test]
+fn claude_docs_batch_is_an_artifact() {
+    let call = |name: &str, input: &str, reply: &str| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"t1","name":"{name}","input":{input}}}]}}}}
+{{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":[{{"type":"text","text":{reply}}}]}}]}}}}
+"#
+        )
+    };
+    // The doc links another artifact before the reply names the doc itself.
+    let reply = serde_json::to_string(
+        r#"{"verdict":"allow","xml":"<doc><link href='https://claude.ai/artifact/Other1234'/></doc>","frame":{"slug":"88745825","url":"https://claude.ai/artifact/HrJLEp1r9uivtk52","artifactUrl":"https://claude.ai/artifact/HrJLEp1r9uivtk52"}}"#,
+    )
+    .unwrap();
+    let create = r##"{"container":{"kind":"project","create":{"name":"Launch plan","doc":{"markdown":"# Launch plan"}}},"batch":[]}"##;
+    let d = parse(call("mcp__claude_ai_Claude_Docs__batch", create, &reply).as_bytes());
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(d.outputs[0].kind, "artifact");
+    assert_eq!(
+        d.outputs[0].value,
+        "https://claude.ai/artifact/HrJLEp1r9uivtk52"
+    );
+    assert_eq!(d.outputs[0].title.as_deref(), Some("Launch plan"));
+    // A batch on a doc made elsewhere is an output too, with no title.
+    let edit = r#"{"container":{"kind":"project","id":"88745825"},"batch":[]}"#;
+    let d = parse(call("mcp__claude_ai_Claude_Docs__batch", edit, &reply).as_bytes());
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(d.outputs[0].title, None);
+    // Reading a doc, or a batch tool of another server, makes nothing.
+    for name in ["mcp__claude_ai_Claude_Docs__read", "mcp__acme__batch"] {
+        assert!(
+            parse(call(name, edit, &reply).as_bytes())
+                .outputs
+                .is_empty(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn artifact_title_from_path() {
+    assert_eq!(
+        path_title("/a/b/proposal/index.html").as_deref(),
+        Some("proposal")
+    );
+    assert_eq!(
+        path_title("/a/b/Catalog plan.html").as_deref(),
+        Some("Catalog plan")
+    );
+    assert_eq!(path_title("/a/Report.html").as_deref(), Some("a"));
+    assert_eq!(path_title("index.html").as_deref(), Some("index"));
+}
+
+#[test]
+fn artifact_title_prefers_input_title() {
+    let line = |input: &str| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"t1","name":"Artifact","input":{input}}}]}}}}
+{{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":"https://claude.ai/artifact/abc12345-def"}}]}}}}
+"#
+        )
+    };
+    let t = |input: &str| parse(line(input).as_bytes()).outputs[0].title.clone();
+    assert_eq!(
+        t(r#"{"title":"Plan","file_path":"/x/y/index.html"}"#).as_deref(),
+        Some("Plan")
+    );
+    assert_eq!(
+        t(r#"{"file_path":"/x/y/index.html"}"#).as_deref(),
+        Some("y")
+    );
+    assert_eq!(
+        t(r#"{"url":"https://claude.ai/artifact/abc12345-def"}"#),
+        None
+    );
+    let n = |input: &str| parse(line(input).as_bytes()).outputs.len();
+    assert_eq!(n(r#"{"action":"publish","file_path":"/x/a.html"}"#), 1);
+    for other in ["quickstart", "read", "list", "open"] {
+        assert_eq!(
+            n(&format!(r#"{{"action":"{other}","intent":"other"}}"#)),
+            0,
+            "{other}"
+        );
+    }
+}
+
+fn assistant(id: &str, model: &str, ts: &str, side: bool) -> String {
+    format!(
+        r#"{{"type":"assistant","isSidechain":{side},"timestamp":"{ts}","message":{{"id":"{id}","model":"{model}","content":[],"usage":{{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":3,"cache_read_input_tokens":100}}}}}}
+"#
+    )
+}
+
+#[test]
+fn a_message_is_one_usage_entry_with_its_time_and_model() {
+    let text = assistant("m1", "claude-opus-5-5", "2026-11-01T10:00:00Z", false)
+        + &assistant("m1", "claude-opus-5-5", "2026-11-01T10:00:01Z", false)
+        + &assistant("m2", "claude-sonnet-5-5", "2026-11-02T10:00:00Z", false)
+        + &assistant("m3", "claude-haiku-5-5", "2026-11-02T11:00:00Z", true);
+    let d = parse(text.as_bytes());
+    // the main transcript leaves a side chain out, like its token columns
+    assert_eq!(d.usage_msgs.len(), 2);
+    assert_eq!(d.usage_msgs[0].model, "claude-opus-5-5");
+    assert_eq!(
+        d.usage_msgs[0].ts,
+        iso_to_ms("2026-11-01T10:00:00Z").unwrap()
+    );
+    assert_eq!(
+        (
+            d.usage_msgs[1].input,
+            d.usage_msgs[1].output,
+            d.usage_msgs[1].cache_write,
+            d.usage_msgs[1].cache_read
+        ),
+        (10, 2, 3, 100)
+    );
+    let sum: i64 = d
+        .usage_msgs
+        .iter()
+        .map(|m| m.input + m.output + m.cache_write + m.cache_read)
+        .sum();
+    assert_eq!(sum, d.usage.main_total());
+}
+
+#[test]
+fn a_sub_agent_file_counts_its_side_chain_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sid/subagents");
+    std::fs::create_dir_all(&sub).unwrap();
+    let text = assistant("s1", "claude-haiku-5-5", "2026-11-02T11:00:00Z", true)
+        + "not json\n"
+        + &assistant("s2", "claude-haiku-5-5", "2026-11-02T11:01:00Z", true);
+    std::fs::write(sub.join("agent.jsonl"), &text).unwrap();
+    std::fs::write(dir.path().join("main.jsonl"), &text).unwrap();
+    assert_eq!(usage_msgs(&sub.join("agent.jsonl")).unwrap().len(), 2);
+    assert_eq!(usage_msgs(&dir.path().join("main.jsonl")).unwrap().len(), 0);
+}
