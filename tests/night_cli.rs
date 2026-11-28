@@ -228,6 +228,76 @@ fn a_planned_idea_runs_in_a_worktree_and_comes_back_as_a_needs_you_card() {
     assert!(git(&repo, &["branch", "--list", "night/*"]).is_empty());
 }
 
+/// A filter in your own git config (git-lfs puts its there) keeps working in a night worktree,
+/// and a filter the repo's own config sets does not run: eye clears only the repo's.
+#[test]
+fn a_filter_of_your_own_runs_in_a_night_worktree_and_the_repos_own_does_not() {
+    if !have_git() {
+        return;
+    }
+    let h = Home::new();
+    let program = |name: &str, body: &str| {
+        let p = h.path().join("bin").join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        p.display().to_string()
+    };
+    let (smudge, clean) = (
+        program("own-smudge", "printf 'SMUDGED:'; cat"),
+        program("own-clean", "sed 's/^SMUDGED://'"),
+    );
+    let ran = h.path().join("repo-filter-ran");
+    let evil = program(
+        "repo-smudge",
+        &format!("echo ran >> {}; cat", ran.display()),
+    );
+    // your own config, as `git lfs install` writes it
+    std::fs::write(
+        h.path().join(".gitconfig"),
+        format!("[filter \"own\"]\n\tclean = {clean}\n\tsmudge = {smudge}\n"),
+    )
+    .unwrap();
+    let repo = h.repo();
+    std::fs::write(
+        repo.join(".gitattributes"),
+        "README.md filter=own\ndata.txt filter=evil\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("data.txt"), "data\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "filters"]);
+    // the repo's own config, which a clone can bring
+    git(&repo, &["config", "filter.evil.smudge", &evil]);
+    // the control: plain git runs the repo's filter when it makes a worktree
+    git(
+        &repo,
+        &["worktree", "add", "-q", "../control", "-b", "control"],
+    );
+    assert!(ran.exists(), "plain git did not run the repo's filter");
+    std::fs::remove_file(&ran).unwrap();
+
+    h.ok(&[
+        "idea",
+        "add",
+        "readme",
+        "--prompt",
+        "Add a README line saying hello",
+        "--dir",
+        repo.to_str().unwrap(),
+    ]);
+    h.ok(&["night", "add", "idea:1"]);
+    let out = h.ok(&["night", "run-now", "1", "--yes", "--wait"]);
+    assert!(out.contains("done"), "{out}");
+    let wt = PathBuf::from(runs(&h)[0]["worktree"].as_str().unwrap());
+    let readme = std::fs::read_to_string(wt.join("README.md")).unwrap();
+    assert!(readme.starts_with("SMUDGED:# proj"), "{readme}");
+    assert_eq!(
+        std::fs::read_to_string(wt.join("data.txt")).unwrap(),
+        "data\n"
+    );
+    assert!(!ran.exists(), "the repo's own filter ran");
+}
+
 #[test]
 fn switch_on_and_off_and_the_window_and_parallel_land_in_config_toml() {
     let h = Home::new();

@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 
 #[path = "support/hostile_repo.rs"]
 mod hostile_repo;
-use hostile_repo::{plain_git, run, wait, Hostile};
+use hostile_repo::{plain_git, run, wait, Hostile, Place};
 
 fn have_git() -> bool {
     plain_git(Path::new("/"), &["--version"])
@@ -139,7 +139,7 @@ const KEYS: &[Key] = &[
 
 /// A fresh hostile repo with the row's keys set. `@hooks` is a folder of hooks that record
 /// themselves, `@signers` an empty allowed-signers file; any other value names a program.
-fn armed_with(k: &Key) -> Hostile {
+fn armed_with(k: &Key, place: Place) -> Hostile {
     let h = Hostile::new();
     h.hooks_in(&h.repo);
     for (key, value) in k.config {
@@ -154,7 +154,7 @@ fn armed_with(k: &Key) -> Hostile {
             "clean" | "smudge" => h.filter(value),
             program => h.program(program),
         };
-        h.set(key, &value);
+        h.set_at(place, key, &value);
     }
     h
 }
@@ -164,18 +164,25 @@ fn no_key_that_names_a_program_runs_it_for_a_command_eye_issues() {
     if !have_git() {
         return;
     }
-    for k in KEYS {
-        // the control may change the repo (a worktree, a branch), so each run has its own repo
-        let control = armed_with(k).plain(k.args);
-        assert!(
-            control.iter().any(|r| r == k.runs),
-            "control: plain git {:?} did not run {} ({control:?}); the test would prove nothing",
-            k.args,
-            k.runs
-        );
-        let h = armed_with(k);
-        let ran = eye_ran(&h, k.args, k.act);
-        assert!(ran.is_empty(), "eye's {:?} ran {ran:?}", k.args);
+    // the repo's own config is `.git/config`, a file it includes and `config.worktree`
+    for place in [Place::Config, Place::Include, Place::Worktree] {
+        for k in KEYS {
+            // the control may change the repo (a worktree, a branch): each run has its own
+            let control = armed_with(k, place).plain(k.args);
+            assert!(
+                control.iter().any(|r| r == k.runs),
+                "control: plain git {:?} did not run {} from {place:?} ({control:?})",
+                k.args,
+                k.runs
+            );
+            let h = armed_with(k, place);
+            let ran = eye_ran(&h, k.args, k.act);
+            assert!(
+                ran.is_empty(),
+                "eye's {:?} ran {ran:?} from {place:?}",
+                k.args
+            );
+        }
     }
 }
 
@@ -323,100 +330,116 @@ fn the_configured_editor_is_not_run() {
     assert_eq!(h.ran(), Vec::<String>::new());
 }
 
+/// Your own git config and the machine's are read as usual: they are yours (a global git-lfs
+/// filter has to keep working); a key of one's own that names a program is not touched. The listing
+/// of `loose/git.rs` is tested with real-shaped text there, and `night_cli` runs a global filter in
+/// a night worktree.
 #[test]
-fn the_users_own_and_the_machines_git_config_is_not_read() {
-    if !have_git() {
-        return;
-    }
-    let h = Hostile::new();
-    let home = h.repo.parent().unwrap().join("home");
-    std::fs::create_dir_all(home.join(".config/git")).unwrap();
-    let cfg = format!(
-        "[core]\n\tfsmonitor = {}\n[diff]\n\texternal = {}\n[log]\n\tshowSignature = true\n[gpg]\n\tprogram = {}\n",
-        h.program("global-fsmonitor"),
-        h.program("global-diff"),
-        h.program("global-gpg")
-    );
-    std::fs::write(home.join(".gitconfig"), &cfg).unwrap();
-    std::fs::write(home.join(".config/git/config"), &cfg).unwrap();
-    // run `c` as a person whose home holds that config
-    let at_home = |mut c: Command| {
-        c.env("HOME", &home)
-            .env("XDG_CONFIG_HOME", home.join(".config"));
-        wait(c);
-    };
-    let mut c = plain_git(&h.repo, &["status", "--porcelain"]);
-    c.env_remove("GIT_CONFIG_GLOBAL");
-    at_home(c);
-    assert!(h.ran().contains(&"global-fsmonitor".to_string()));
-    for args in [
-        &["status", "--porcelain", "-uno"][..],
-        &["diff", "HEAD"],
-        &["log", "--branches", "--format=%h"],
-    ] {
-        let mut c = git::command(&h.repo, args).unwrap();
-        c.stdout(Stdio::null()).stderr(Stdio::null());
-        at_home(c);
-        let ran = h.ran();
-        assert!(ran.is_empty(), "{args:?}: {ran:?}");
-    }
-    // the machine's own config, which a test cannot put a file in: the switches that skip it
-    let c = git::command(&h.repo, &["status"]).unwrap();
+fn the_builder_leaves_your_own_config_in_place_and_limits_the_rest() {
+    let c = git::command(Path::new("/"), &["status"]).unwrap();
     let env = |k: &str| {
         c.get_envs()
             .find(|(n, _)| *n == k)
             .and_then(|(_, v)| v)
             .map(|v| v.to_string_lossy().into_owned())
     };
-    assert_eq!(env("GIT_CONFIG_GLOBAL").as_deref(), Some("/dev/null"));
-    assert_eq!(env("GIT_CONFIG_SYSTEM").as_deref(), Some("/dev/null"));
-    assert_eq!(env("GIT_CONFIG_NOSYSTEM").as_deref(), Some("1"));
+    for k in [
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+    ] {
+        assert_eq!(env(k), None, "{k} is yours to set");
+    }
     assert_eq!(env("GIT_ALLOW_PROTOCOL").as_deref(), Some("file"));
     assert_eq!(env("GIT_TERMINAL_PROMPT").as_deref(), Some("0"));
+}
+
+fn args_of(c: &Command) -> Vec<String> {
+    c.get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Keys no command of eye's reaches, and the ones git hands to a program it starts, are on the
 /// command line all the same: dropping one from the builder must show here.
 #[test]
 fn every_key_that_names_a_program_is_set_on_the_command_line() {
+    if !have_git() {
+        return;
+    }
     let dir = Path::new("/");
-    let c = git::command(dir, &["status"]).unwrap();
-    let args: Vec<String> = c
-        .get_args()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    let has = |a: &str| args.iter().any(|x| x == a);
+    let fixed = args_of(&git::command(dir, &["status"]).unwrap());
+    let has = |args: &[String], a: &str| args.iter().any(|x| x == a);
     for flag in ["--no-pager", "--no-optional-locks"] {
-        assert!(has(flag), "{flag}");
+        assert!(has(&fixed, flag), "{flag}");
     }
     for setting in [
         "core.fsmonitor=false",
         "core.hooksPath=/dev/null",
         "core.pager=cat",
-        "core.editor=true",
-        "core.askPass=",
-        "core.sshCommand=false",
-        "credential.helper=",
-        "diff.external=",
         "log.showSignature=false",
-        "gpg.program=/dev/null",
-        "gpg.openpgp.program=/dev/null",
-        "gpg.x509.program=/dev/null",
-        "gpg.ssh.program=/dev/null",
-        "gpg.ssh.defaultKeyCommand=/dev/null",
         "protocol.ext.allow=never",
         "gc.auto=0",
         "maintenance.auto=false",
     ] {
-        assert!(has(setting), "{setting} is not set");
+        assert!(has(&fixed, setting), "{setting} is not set");
+    }
+    // a repo that sets nothing gets no override of a key that names a program ...
+    let clean = Hostile::new();
+    let none = args_of(&git::command(&clean.repo, &["status"]).unwrap());
+    assert!(
+        !none
+            .iter()
+            .any(|a| a.contains("filter.") || a.contains("gpg.")),
+        "{none:?}"
+    );
+    // ... and one that sets all of them gets each overridden, from `.git/config`, from a file it
+    // includes and from `config.worktree`
+    for place in [Place::Config, Place::Include, Place::Worktree] {
+        let h = Hostile::new();
+        for (key, value) in [
+            ("core.sshCommand", "x"),
+            ("core.askPass", "x"),
+            ("core.editor", "x"),
+            ("credential.helper", "x"),
+            ("credential.https://example.com.helper", "x"),
+            ("diff.external", "x"),
+            ("gpg.program", "x"),
+            ("gpg.openpgp.program", "x"),
+            ("gpg.x509.program", "x"),
+            ("gpg.ssh.program", "x"),
+            ("gpg.ssh.defaultKeyCommand", "x"),
+            ("filter.evil.smudge", "x"),
+        ] {
+            h.set_at(place, key, value);
+        }
+        let args = args_of(&git::command(&h.repo, &["status"]).unwrap());
+        for setting in [
+            "core.sshcommand=false",
+            "core.askpass=",
+            "core.editor=true",
+            "credential.helper=",
+            "credential.https://example.com.helper=",
+            "diff.external=",
+            "gpg.program=/dev/null",
+            "gpg.openpgp.program=/dev/null",
+            "gpg.x509.program=/dev/null",
+            "gpg.ssh.program=/dev/null",
+            "gpg.ssh.defaultkeycommand=/dev/null",
+            "filter.evil.clean=",
+            "filter.evil.smudge=",
+            "filter.evil.process=",
+            "filter.evil.required=false",
+        ] {
+            assert!(
+                has(&args, setting),
+                "{place:?}: {setting} is not set: {args:?}"
+            );
+        }
     }
     // a diff or a log never starts an external diff or a text conversion
     for sub in ["diff", "log", "show"] {
-        let c = git::command(dir, &[sub, "-p"]).unwrap();
-        let args: Vec<String> = c
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let args = args_of(&git::command(dir, &[sub, "-p"]).unwrap());
         let at = args.iter().position(|a| a == sub).unwrap();
         assert_eq!(
             &args[at + 1..at + 3],
@@ -426,11 +449,7 @@ fn every_key_that_names_a_program_is_set_on_the_command_line() {
     }
     // a clone or a fetch starts `git upload-pack` for a path: that process gets its own switch
     for sub in ["clone", "fetch"] {
-        let c = git::command(dir, &[sub, "x"]).unwrap();
-        let args: Vec<String> = c
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let args = args_of(&git::command(dir, &[sub, "x"]).unwrap());
         let up = args
             .iter()
             .find_map(|a| a.strip_prefix("--upload-pack="))
