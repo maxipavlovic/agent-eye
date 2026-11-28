@@ -1,6 +1,12 @@
+use super::events::{rotate_queue, QUEUE_ROTATE};
+use super::rounds::notify_reminders;
 use super::*;
 use crate::agents::claude::Claude;
 use crate::agents::codex::Codex;
+use crate::agents::Agents;
+use crate::hook;
+use rusqlite::params;
+use std::io::Write;
 use std::sync::Arc;
 
 /// Claude Code is the only agent the daemon tests need.
