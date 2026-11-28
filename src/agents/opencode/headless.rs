@@ -9,12 +9,13 @@
 //! has nothing to drive. Checked on a real OpenCode 2.3.2 (`docs/security.md`).
 
 use super::{lockdown, OpenCode};
+use crate::agents::headless::{drain, unfenced};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{BufReader, Read, Write};
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -140,14 +141,6 @@ struct Question {
     mcp: Vec<String>,
 }
 
-pub(super) fn drain<R: Read + Send + 'static>(r: R) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut v = Vec::new();
-        let _ = BufReader::new(r).read_to_end(&mut v);
-        v
-    })
-}
-
 /// What one `opencode run` printed: the session it made, the text of its last reply and the tokens
 /// and cost it reports.
 #[derive(Debug, Default, PartialEq)]
@@ -212,11 +205,7 @@ pub fn read_events(out: &str) -> Run {
 
 /// The JSON in a reply, which may be wrapped in a code fence or have a sentence around it.
 pub fn json_in(text: &str) -> Result<Value> {
-    let t = text.trim();
-    let t = t
-        .strip_prefix("```json")
-        .or_else(|| t.strip_prefix("```"))
-        .map_or(t, |r| r.trim_end_matches("```").trim());
+    let t = unfenced(text);
     if let Ok(v) = serde_json::from_str(t) {
         return Ok(v);
     }

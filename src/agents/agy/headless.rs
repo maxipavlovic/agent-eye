@@ -7,15 +7,16 @@
 
 use super::files::{self, ASK_PREFIX, BRAIN};
 use super::Agy;
+use crate::agents::headless::{drain, json_in};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid, valid_session_id};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::fs::File;
-use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The file in the work folder that one question at a time holds (`flock`).
@@ -90,12 +91,7 @@ fn forget_ask(agy: &Path, folder_name: &str, answered: Option<&str>) -> Vec<Stri
 
 /// The JSON in a reply that may be wrapped in a code fence.
 fn fenced_json(text: &str) -> Result<Value> {
-    let t = text.trim();
-    let t = t
-        .strip_prefix("```json")
-        .or_else(|| t.strip_prefix("```"))
-        .map_or(t, |r| r.trim_end_matches("```").trim());
-    serde_json::from_str(t).with_context(|| {
+    json_in(text).with_context(|| {
         format!(
             "agy did not answer with JSON: {}",
             head_chars(text.trim(), 200)
@@ -183,17 +179,8 @@ pub fn ask(a: &Agy, req: &HeadlessRequest) -> Result<HeadlessReply> {
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
-    let drain = |r: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut v = Vec::new();
-            if let Some(mut r) = r {
-                let _ = r.read_to_end(&mut v);
-            }
-            v
-        })
-    };
-    let out = drain(child.stdout.take().map(|s| Box::new(s) as _));
-    let err = drain(child.stderr.take().map(|s| Box::new(s) as _));
+    let out = child.stdout.take().map(drain);
+    let err = child.stderr.take().map(drain);
     let status = loop {
         if let Some(st) = child.try_wait()? {
             break st;
@@ -205,8 +192,11 @@ pub fn ask(a: &Agy, req: &HeadlessRequest) -> Result<HeadlessReply> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let out = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
-    let err = String::from_utf8_lossy(&err.join().unwrap_or_default()).into_owned();
+    let text = |h: Option<JoinHandle<Vec<u8>>>| {
+        String::from_utf8_lossy(&h.map(|h| h.join().unwrap_or_default()).unwrap_or_default())
+            .into_owned()
+    };
+    let (out, err) = (text(out), text(err));
     scratch.conversation = conversation_of(&out);
     anyhow::ensure!(
         status.success(),

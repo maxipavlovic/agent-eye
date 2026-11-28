@@ -14,6 +14,8 @@ pub mod claude;
 pub mod codex;
 /// A shell command as the name of what it runs, for the card's background line.
 pub mod command_label;
+/// What the adapters' headless runs share: draining a child's pipes, the JSON in a reply.
+mod headless;
 /// Adding eye's hooks to an agent's JSON hooks file and taking them out again.
 pub mod hooks_file;
 /// OpenCode.
