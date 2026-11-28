@@ -922,23 +922,33 @@ impl Drop for Served {
 
 impl Served {
     fn start(w: &World) -> Served {
-        let port = free_port();
-        let mut child = w
-            .cmd()
-            .args(["serve", "--port", &port.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+        // another process can take the port between asking for a free one and serving on it
+        for _ in 0..5 {
+            let port = free_port();
+            let mut child = w
+                .cmd()
+                .args(["serve", "--port", &port.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut first = String::new();
+            std::io::BufRead::read_line(
+                &mut std::io::BufReader::new(child.stdout.as_mut().unwrap()),
+                &mut first,
+            )
             .unwrap();
-        let mut first = String::new();
-        std::io::BufRead::read_line(
-            &mut std::io::BufReader::new(child.stdout.as_mut().unwrap()),
-            &mut first,
-        )
-        .unwrap();
-        let link = first.trim().strip_prefix("board: ").unwrap().to_string();
-        Served { child, port, link }
+            if let Some(link) = first.trim().strip_prefix("board: ") {
+                return Served {
+                    link: link.to_string(),
+                    child,
+                    port,
+                };
+            }
+            let _ = child.wait();
+        }
+        panic!("eye serve did not print its link on any of 5 ports");
     }
 
     fn stop(&mut self) {
