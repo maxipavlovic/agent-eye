@@ -18,6 +18,15 @@ const HOOKS: [&str; 6] = [
     "reference-transaction",
 ];
 
+/// Where in the repo's own config a key is set: `.git/config`, a file it includes, or
+/// `.git/config.worktree`.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    Config,
+    Include,
+    Worktree,
+}
+
 pub struct Hostile {
     _tmp: tempfile::TempDir,
     root: PathBuf,
@@ -159,6 +168,31 @@ impl Hostile {
 
     pub fn set(&self, key: &str, value: &str) {
         self.set_in(&self.repo, key, value);
+    }
+
+    /// Set a key of the repo in `place`.
+    pub fn set_at(&self, place: Place, key: &str, value: &str) {
+        let gitdir = self.repo.join(".git");
+        match place {
+            Place::Config => self.set(key, value),
+            Place::Include => {
+                let file = self.root.join("included.cfg");
+                self.set("include.path", &file.to_string_lossy());
+                run(
+                    &gitdir,
+                    &["config", "--file", &file.to_string_lossy(), key, value],
+                );
+            }
+            Place::Worktree => {
+                self.set("core.repositoryformatversion", "1");
+                self.set("extensions.worktreeConfig", "true");
+                let file = gitdir.join("config.worktree");
+                run(
+                    &gitdir,
+                    &["config", "--file", &file.to_string_lossy(), key, value],
+                );
+            }
+        }
     }
 
     /// Make every hook of `at` a program that records itself.
