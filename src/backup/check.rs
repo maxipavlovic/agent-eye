@@ -5,7 +5,7 @@ use super::restore::quick_check;
 use crate::agents::Check;
 use crate::config::Config;
 use crate::paths::Paths;
-use crate::util::ago;
+use crate::util::{age, AgeStyle};
 use rusqlite::{Connection, OpenFlags};
 
 /// Automatic snapshots that are older than this are worth a warning.
@@ -20,7 +20,10 @@ pub fn checks(paths: &Paths, cfg: &Config, now_ms: i64) -> Vec<Check> {
     let on = cfg.backup.enabled;
     out.push(match all.first() {
         Some(newest) => {
-            let age = (now_ms - newest.stamp_ms(), ago(now_ms, newest.stamp_ms()));
+            let age = (
+                now_ms - newest.stamp_ms(),
+                age(now_ms, newest.stamp_ms(), AgeStyle::Ago),
+            );
             let line = format!(
                 "backups: {} snapshots, {:.1} MB, newest {} ({}){}",
                 all.len(),
@@ -64,7 +67,7 @@ fn mirror_check(paths: &Paths, cfg: &Config, now_ms: i64) -> Check {
     let shown = dir.display();
     let last = mirror::state(paths);
     let last_ok = match &last {
-        Some(State::Ok(t)) => format!("last copy {}", ago(now_ms, *t)),
+        Some(State::Ok(t)) => format!("last copy {}", age(now_ms, *t, AgeStyle::Ago)),
         _ => "no copy made yet".to_string(),
     };
     if !dir.is_dir() {
@@ -75,7 +78,7 @@ fn mirror_check(paths: &Paths, cfg: &Config, now_ms: i64) -> Check {
     match last {
         Some(State::Failed(t, why)) => Check::warn(format!(
             "backup mirror: the last copy to {shown} failed {}: {why}",
-            ago(now_ms, t)
+            age(now_ms, t, AgeStyle::Ago)
         )),
         _ => Check::ok(format!("backup mirror: {shown} ({last_ok})")),
     }

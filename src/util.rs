@@ -184,14 +184,40 @@ pub fn fmt_clock(ms: i64) -> String {
     }
 }
 
-/// "now", "5m ago", "3h ago", "2d ago".
-pub fn ago(now: i64, ms: i64) -> String {
+/// How [`age`] words the time that has passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgeStyle {
+    /// "now", "5m ago", "3h ago", "2d ago".
+    Ago,
+    /// "now", "5m", "3h", "2d", "4mo": for a column.
+    Short,
+    /// "just now", "12 min ago", "3 h ago", "2 d ago": for a sentence.
+    Words,
+}
+
+/// How long before `now` the time `ms` was, both in ms; a time in the future reads as now.
+pub fn age(now: i64, ms: i64, style: AgeStyle) -> String {
     let s = (now - ms).max(0) / 1000;
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m ago", s / 60),
-        3600..=86399 => format!("{}h ago", s / 3600),
-        _ => format!("{}d ago", s / 86400),
+    if s < 60 {
+        return match style {
+            AgeStyle::Words => "just now",
+            _ => "now",
+        }
+        .into();
+    }
+    let (n, unit) = match s {
+        60..=3599 => (s / 60, "m"),
+        3600..=86399 => (s / 3600, "h"),
+        86400..=5_183_999 => (s / 86400, "d"),
+        // only the short style counts months; the others go on in days
+        _ if style == AgeStyle::Short => (s / 2_592_000, "mo"),
+        _ => (s / 86400, "d"),
+    };
+    match style {
+        AgeStyle::Ago => format!("{n}{unit} ago"),
+        AgeStyle::Short => format!("{n}{unit}"),
+        AgeStyle::Words if unit == "m" => format!("{n} min ago"),
+        AgeStyle::Words => format!("{n} {unit} ago"),
     }
 }
 
@@ -271,7 +297,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ago_names_each_unit_at_its_boundary() {
+    fn the_ago_style_names_each_unit_at_its_boundary() {
         let now = 1_000_000_000_000;
         for (age_ms, said) in [
             (0, "now"),
@@ -287,7 +313,48 @@ mod tests {
             (-5_000, "now"),
             (-86_400_000, "now"),
         ] {
-            assert_eq!(ago(now, now - age_ms), said, "{age_ms} ms");
+            assert_eq!(age(now, now - age_ms, AgeStyle::Ago), said, "{age_ms} ms");
+        }
+    }
+
+    #[test]
+    fn the_short_style_names_each_unit_at_its_boundary() {
+        let now = 1_000_000_000_000;
+        for (age_ms, said) in [
+            (0, "now"),
+            (59_999, "now"),
+            (60_000, "1m"),
+            (3_599_999, "59m"),
+            (3_600_000, "1h"),
+            (86_399_999, "23h"),
+            (86_400_000, "1d"),
+            (5_183_999_000, "59d"),
+            (5_184_000_000, "2mo"),
+            (34_560_000_000, "13mo"),
+            (-5_000, "now"),
+            (-86_400_000, "now"),
+        ] {
+            assert_eq!(age(now, now - age_ms, AgeStyle::Short), said, "{age_ms} ms");
+        }
+    }
+
+    #[test]
+    fn the_words_style_names_each_unit_at_its_boundary() {
+        let now = 1_000_000_000_000;
+        for (age_ms, said) in [
+            (0, "just now"),
+            (59_999, "just now"),
+            (60_000, "1 min ago"),
+            (3_599_999, "59 min ago"),
+            (3_600_000, "1 h ago"),
+            (86_399_999, "23 h ago"),
+            (86_400_000, "1 d ago"),
+            (5_184_000_000, "60 d ago"),
+            (34_560_000_000, "400 d ago"),
+            (-5_000, "just now"),
+            (-86_400_000, "just now"),
+        ] {
+            assert_eq!(age(now, now - age_ms, AgeStyle::Words), said, "{age_ms} ms");
         }
     }
 

@@ -13,7 +13,7 @@ use crate::paths::Paths;
 use crate::quiet::Quiet;
 use crate::remind::{self, Remind};
 use crate::search::{self, Rank, Scored};
-use crate::util::{head_chars, printable, shell_quote, short_id};
+use crate::util::{age, head_chars, printable, shell_quote, short_id, AgeStyle};
 use anyhow::{Context, Result};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config as MatcherConfig, Matcher, Utf32Str};
@@ -423,18 +423,6 @@ pub fn exec(db: &Db, l: &Launch) -> anyhow::Error {
     anyhow::Error::new(err).context(format!("starting {}", l.program))
 }
 
-/// "5m", "3h", "2d", "4mo".
-pub fn short_age(now: i64, ms: i64) -> String {
-    let s = (now - ms).max(0) / 1000;
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86399 => format!("{}h", s / 3600),
-        86400..=5_183_999 => format!("{}d", s / 86400),
-        _ => format!("{}mo", s / 2_592_000),
-    }
-}
-
 /// The status mark of a column.
 pub fn mark(c: Column) -> &'static str {
     match c {
@@ -468,7 +456,7 @@ pub fn plain_line(r: &Row, now: i64) -> String {
         short_id(&r.id),
         mark(r.column),
         r.column.as_str(),
-        short_age(now, r.last),
+        age(now, r.last, AgeStyle::Short),
         printable(&r.title),
         printable(
             &r.folder

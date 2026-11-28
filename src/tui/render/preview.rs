@@ -53,7 +53,7 @@ fn head_lines(app: &App, r: &Row, pal: &Pal, v: &mut Vec<Line>) {
         Span::styled(
             format!(
                 "{who} · {} ago",
-                pick::short_age(app.now, r.last).replace("now", "0m")
+                age(app.now, r.last, AgeStyle::Short).replace("now", "0m")
             ),
             pal.dim(),
         ),
@@ -424,7 +424,7 @@ pub(super) fn talk_lines<'a>(app: &mut App, w: usize, h: usize, pal: &Pal) -> Ve
         let user = m.role == "user";
         let mut label = if user { "You" } else { who.as_str() }.to_string();
         if let Some(t) = m.ts {
-            label.push_str(&format!(" · {} ago", pick::short_age(app.now, t)));
+            label.push_str(&format!(" · {} ago", age(app.now, t, AgeStyle::Short)));
         }
         if m.tools > 0 {
             label.push_str(&format!(" · {} tool calls", m.tools));

@@ -251,28 +251,10 @@ fn home_folder_is_tilde() {
 
 #[test]
 fn ages() {
-    assert_eq!(short_age(1_000_000, 1_000_000), "now");
-    assert_eq!(short_age(10_000_000, 10_000_000 - 3 * 3_600_000), "3h");
-    assert_eq!(short_age(10_000_000_000, 0), "3mo");
-}
-
-#[test]
-fn short_age_names_each_unit_at_its_boundary() {
-    let now = 1_000_000_000_000;
-    for (age_ms, said) in [
-        (0, "now"),
-        (59_999, "now"),
-        (60_000, "1m"),
-        (3_599_999, "59m"),
-        (3_600_000, "1h"),
-        (86_399_999, "23h"),
-        (86_400_000, "1d"),
-        (5_183_999_000, "59d"),
-        (5_184_000_000, "2mo"),
-        (34_560_000_000, "13mo"),
-        (-5_000, "now"),
-        (-86_400_000, "now"),
-    ] {
-        assert_eq!(short_age(now, now - age_ms), said, "{age_ms} ms");
-    }
+    assert_eq!(age(1_000_000, 1_000_000, AgeStyle::Short), "now");
+    assert_eq!(
+        age(10_000_000, 10_000_000 - 3 * 3_600_000, AgeStyle::Short),
+        "3h"
+    );
+    assert_eq!(age(10_000_000_000, 0, AgeStyle::Short), "3mo");
 }

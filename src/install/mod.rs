@@ -20,7 +20,7 @@ use crate::paths::Paths;
 use crate::platform::service::{Manager, OldUnit, Runner, Timing, Unit};
 use crate::platform::{account_home, search_path};
 use crate::report::{Report, Row};
-use crate::util::{ago, find_in, now_ms, show_path};
+use crate::util::{find_in, now_ms, show_path, AgeStyle};
 use anyhow::{Context, Result};
 use package::Package;
 use service::FileState;
@@ -663,7 +663,10 @@ pub fn doctor(o: &Opts, paths: &Paths, cfg: &Config, agents: &Agents) -> Vec<Che
             let age = (now_ms() - t) / 1000;
             out.push(Check {
                 ok: age < 24 * 3600,
-                msg: format!("last hook event {}", ago(now_ms(), t)),
+                msg: format!(
+                    "last hook event {}",
+                    crate::util::age(now_ms(), t, AgeStyle::Ago)
+                ),
             });
         }
         None => out.push(Check::warn("no hook event received yet")),

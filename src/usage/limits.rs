@@ -3,6 +3,7 @@
 //! `token_count` events; Claude Code hands them to the status line command (`eye statusline`).
 
 use super::{LimitWindow, PlanLimits};
+use crate::util::{age, AgeStyle};
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -65,20 +66,9 @@ fn percent(p: f64) -> String {
     }
 }
 
-/// "just now", "12 min ago", "3 h ago", "2 d ago".
-fn age(now: i64, ms: i64) -> String {
-    let s = (now - ms).max(0) / 1000;
-    match s {
-        0..=59 => "just now".into(),
-        60..=3599 => format!("{} min ago", s / 60),
-        3600..=86399 => format!("{} h ago", s / 3600),
-        _ => format!("{} d ago", s / 86400),
-    }
-}
-
 /// One line per window: `Codex: 23% of the weekly limit, resets Mon 09:00 (seen 12 min ago)`.
 pub fn lines(agent_name: &str, l: &PlanLimits, now: i64) -> Vec<String> {
-    let seen = age(now, l.seen_at);
+    let seen = age(now, l.seen_at, AgeStyle::Words);
     l.windows
         .iter()
         .map(|w| {
@@ -100,26 +90,6 @@ pub fn lines(agent_name: &str, l: &PlanLimits, now: i64) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::db::Db;
-
-    #[test]
-    fn age_names_each_unit_at_its_boundary() {
-        let now = 1_000_000_000_000;
-        for (age_ms, said) in [
-            (0, "just now"),
-            (59_999, "just now"),
-            (60_000, "1 min ago"),
-            (3_599_999, "59 min ago"),
-            (3_600_000, "1 h ago"),
-            (86_399_999, "23 h ago"),
-            (86_400_000, "1 d ago"),
-            (5_184_000_000, "60 d ago"),
-            (34_560_000_000, "400 d ago"),
-            (-5_000, "just now"),
-            (-86_400_000, "just now"),
-        ] {
-            assert_eq!(age(now, now - age_ms), said, "{age_ms} ms");
-        }
-    }
 
     fn limits(seen_at: i64, pct: f64) -> PlanLimits {
         PlanLimits {

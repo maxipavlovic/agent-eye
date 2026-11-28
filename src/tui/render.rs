@@ -5,7 +5,7 @@ use crate::activity;
 use crate::folder::FolderState;
 use crate::model::Column;
 use crate::pick::{self, Row};
-use crate::util::{home_rel, tokens_line};
+use crate::util::{age, home_rel, tokens_line, AgeStyle};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -111,7 +111,7 @@ pub(super) fn row_line<'a>(
     agent: AgentLabel,
     new_folder: bool,
 ) -> Line<'a> {
-    let age = pick::short_age(now, r.last);
+    let age = age(now, r.last, AgeStyle::Short);
     let age_w = 4;
     let proj_w = if width >= 60 {
         14

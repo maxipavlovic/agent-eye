@@ -6,7 +6,7 @@ use crate::agents::Agents;
 use crate::config::Config;
 use crate::db::Db;
 use crate::platform::procs::Proc;
-use crate::util::{ago, home_rel};
+use crate::util::{age, home_rel, AgeStyle};
 use crate::worked;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -303,7 +303,7 @@ fn process_item(p: &Proc, sid: &str, now: i64) -> LooseEnd {
     } else {
         format!("{name} (pid {}, {ports})", p.pid)
     };
-    let started = match ago(now, p.start * 1000) {
+    let started = match age(now, p.start * 1000, AgeStyle::Ago) {
         a if a == "now" => "just now".to_string(),
         a => format!("{a} ago"),
     };
@@ -342,7 +342,7 @@ fn container_item(c: &Docker, sid: &str, now: i64) -> LooseEnd {
             "container {} ({}) is still running, created {} ago",
             c.name,
             c.image,
-            ago(now, c.created * 1000)
+            age(now, c.created * 1000, AgeStyle::Ago)
         ),
         detail: format!("{what}\nimage {}", c.image),
         since_ms: c.created * 1000,

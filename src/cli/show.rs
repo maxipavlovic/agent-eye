@@ -9,7 +9,7 @@ use crate::resume;
 use crate::scan;
 use crate::search;
 use crate::turns;
-use crate::util::{ago, fmt_ts, head_chars, now_ms, printable, short_id, tokens_line};
+use crate::util::{age, fmt_ts, head_chars, now_ms, printable, short_id, tokens_line, AgeStyle};
 use crate::worked;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -192,7 +192,9 @@ pub fn ls(
                 "{}  {:<9}  {:>8}  {}  [{}]{}{}",
                 short_id(&s.id),
                 c.as_str(),
-                s.last_activity_at.map(|t| ago(now, t)).unwrap_or_default(),
+                s.last_activity_at
+                    .map(|t| age(now, t, AgeStyle::Ago))
+                    .unwrap_or_default(),
                 printable(s.title.as_deref().unwrap_or("(untitled)")),
                 folder(s),
                 if marks.is_empty() { "" } else { "  " },

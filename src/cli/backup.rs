@@ -4,7 +4,7 @@ use super::args::BackupCmd;
 use super::Global;
 use crate::backup::{self, Reason};
 use crate::install::Opts;
-use crate::util::{ago, now_ms, show_path};
+use crate::util::{age, now_ms, show_path, AgeStyle};
 use anyhow::Result;
 
 pub fn run(g: &Global, sub: Option<BackupCmd>) -> Result<()> {
@@ -43,7 +43,7 @@ fn ls(g: &Global) -> Result<()> {
         "name", "reason", "age", "size"
     );
     for e in &all {
-        let age = ago(now, e.stamp_ms());
+        let age = age(now, e.stamp_ms(), AgeStyle::Ago);
         let schema = e.schema.map_or("?".to_string(), |v| v.to_string());
         println!(
             "{:<38} {:<12} {:<9} {:>6.1} MB  {schema}",
