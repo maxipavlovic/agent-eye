@@ -205,6 +205,122 @@ fn the_archive_follows_the_mirror_without_the_sessions_exclude_leaves_out() {
     assert!(!m.join("archive/-proj/secret.jsonl.zst").exists());
 }
 
+/// A file of the victim's that a link in the mirror points at: the mirror can be a share other
+/// people write to, and a copy that follows such a link overwrites the file behind it.
+fn victim(h: &Home, name: &str) -> PathBuf {
+    let v = h.paths.home.join(name);
+    std::fs::write(&v, b"mine").unwrap();
+    std::fs::set_permissions(&v, std::fs::Permissions::from_mode(0o644)).unwrap();
+    v
+}
+
+#[test]
+fn a_link_planted_where_the_snapshot_copy_used_to_go_is_not_written_through() {
+    let h = home();
+    let db = db_with(&h.paths, 1);
+    let m = h.paths.home.join("disk");
+    std::fs::create_dir_all(&m).unwrap();
+    let v = victim(&h, "victim.txt");
+    // the name the daemon's snapshot copy was made under, for its process id
+    let planted = m.join(format!(".eye-{}.copy.tmp", std::process::id()));
+    std::os::unix::fs::symlink(&v, &planted).unwrap();
+    take(&db.conn, &h.paths, &mirror_cfg(&m), &Reason::Manual).unwrap();
+    assert_eq!(std::fs::read_to_string(&v).unwrap(), "mine");
+    assert_eq!(
+        std::fs::metadata(&v).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+    let newest = list(&dir(&h.paths))[0].name.clone();
+    let copy = m.join(&newest);
+    assert!(!std::fs::symlink_metadata(&copy).unwrap().is_symlink());
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(
+        std::fs::read(&copy).unwrap() == std::fs::read(dir(&h.paths).join(&newest)).unwrap(),
+        "the copy is the snapshot"
+    );
+}
+
+#[test]
+fn a_link_planted_where_an_archive_copy_used_to_go_is_not_written_through() {
+    let h = home();
+    let db = db_with(&h.paths, 1);
+    let arch = h.paths.home.join("archive/-proj");
+    std::fs::create_dir_all(&arch).unwrap();
+    std::fs::write(arch.join("a.jsonl.zst"), b"first").unwrap();
+    let m = h.paths.home.join("disk");
+    std::fs::create_dir_all(m.join("archive/-proj")).unwrap();
+    let v = victim(&h, "victim.txt");
+    std::os::unix::fs::symlink(&v, m.join("archive/-proj/a.jsonl.zst.eye-tmp")).unwrap();
+    let mut cfg = mirror_cfg(&m);
+    cfg.backup.mirror_archive = true;
+    take(&db.conn, &h.paths, &cfg, &Reason::Manual).unwrap();
+    assert_eq!(std::fs::read_to_string(&v).unwrap(), "mine");
+    let copy = m.join("archive/-proj/a.jsonl.zst");
+    assert_eq!(std::fs::read(&copy).unwrap(), b"first");
+    assert!(!std::fs::symlink_metadata(&copy).unwrap().is_symlink());
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn a_copy_leaves_no_temp_file_and_keeps_the_originals_time() {
+    let h = home();
+    let db = db_with(&h.paths, 1);
+    let arch = h.paths.home.join("archive/-proj");
+    std::fs::create_dir_all(&arch).unwrap();
+    std::fs::write(arch.join("a.jsonl.zst"), b"first").unwrap();
+    let m = h.paths.home.join("disk");
+    std::fs::create_dir_all(&m).unwrap();
+    let mut cfg = mirror_cfg(&m);
+    cfg.backup.mirror_archive = true;
+    take(&db.conn, &h.paths, &cfg, &Reason::Manual).unwrap();
+    for d in [m.clone(), m.join("archive/-proj")] {
+        let temps: Vec<_> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("tmp"))
+            .collect();
+        assert!(temps.is_empty(), "{temps:?}");
+    }
+    let time = |p: PathBuf| std::fs::metadata(p).unwrap().modified().unwrap();
+    assert_eq!(
+        time(m.join("archive/-proj/a.jsonl.zst")),
+        time(arch.join("a.jsonl.zst"))
+    );
+}
+
+#[test]
+fn a_temp_file_a_crashed_archive_copy_left_is_removed_once_it_is_old() {
+    let h = home();
+    let db = db_with(&h.paths, 1);
+    let arch = h.paths.home.join("archive/-proj");
+    std::fs::create_dir_all(&arch).unwrap();
+    std::fs::write(arch.join("a.jsonl.zst"), b"first").unwrap();
+    let m = h.paths.home.join("disk");
+    std::fs::create_dir_all(m.join("archive/-proj")).unwrap();
+    let (old, young) = (
+        m.join("archive/-proj/.eye-old.tmp"),
+        m.join("archive/-proj/.eye-young.tmp"),
+    );
+    touch(&m.join("archive/-proj"), ".eye-old.tmp");
+    touch(&m.join("archive/-proj"), ".eye-young.tmp");
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+        .unwrap();
+    let mut cfg = mirror_cfg(&m);
+    cfg.backup.mirror_archive = true;
+    take(&db.conn, &h.paths, &cfg, &Reason::Manual).unwrap();
+    assert!(!old.exists() && young.exists());
+}
+
 fn lines(h: &Home, cfg: &Config) -> Vec<(bool, String)> {
     checks(&h.paths, cfg, crate::util::now_ms())
         .into_iter()
