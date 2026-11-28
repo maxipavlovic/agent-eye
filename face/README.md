@@ -25,9 +25,9 @@ Open the URL `eye serve` prints (`/?t=<token>`: the page keeps the token in loca
 ## Layout
 
 - `index.html`, `src/main.tsx`: the real app. `createStore(liveSource())`, then the look.
-- `src/api/types.ts`: the API shapes, and `Source`, the one interface the store reads from.
+- `src/api/`: the API shapes, one file per area: `board.ts` (cards, ideas, `Source`, the one interface the store reads from), `night.ts`, `usage.ts`, `clock.ts` and `settings.ts`. `types.ts` only re-exports them, so imports name `api/types`.
 - `src/data/live.ts`: `Source` over the API and `/api/events`. `src/data/fixture.ts`: `Source` over `fixtures/sample/` (synthetic, committed), or over `fixtures/real/` (a git-ignored snapshot of your own board) when that exists.
-- `src/store.ts`: signals and actions. Looks never fetch. `src/format.ts`: pure helpers (ages, "next" owners, paths, tokens).
+- `src/store.ts`: signals and actions. Looks never fetch. The parts with their own actions live in `src/store/`: `night.ts`, `loose.ts`, `ideas.ts` and `settings.ts`, each `(src, state, toast) => actions` that `createStore` composes (`state.ts` holds what they share, `plan.ts` the one-sentence note of a resume or a start). The `Store` type is in `store.ts`. `src/format.ts`: pure helpers (ages, "next" owners, paths, tokens).
 - `src/pixel/`: `sprite.ts` turns text rows into SVG; `Pix.tsx` is the component.
 - `src/board/`: the board every look shares, one module per part:
   - `look.tsx`: what a look gives (`Look`: its header, project bar, lane head, welcome, loading, footer and `Art`, the drawings the shared parts ask for); `LookProvider` and `useLook()`.
@@ -37,6 +37,7 @@ Open the URL `eye serve` prints (`/?t=<token>`: the page keeps the token in loca
   - `Hours.tsx`: the HOURS panel. `ClockChart.tsx` draws its diagrams and `clockModel.ts` works out their words and ranges from what the engine sent.
   - `CostChart.tsx` and `dailyCost.ts`: the daily cost columns of the USAGE panel.
   - `chartParts.tsx` (the column path, the tooltip and the colours every chart shares), `chartPalette.ts` (the categorical colours) and `charts.css`: no chart library, inline SVG.
+  - `board.css`, `modal.css` and `charts.css`: the styles of these parts. **A class that `board/` uses is styled here; the looks set tokens and ornament only.** See "Styles" below.
   - `HeaderParts.tsx`: the header's controls, the same in every look. `gaze.ts`: where the eyes look.
   - Small helpers: `pieces.tsx` (the sigil, token counts and marks), `WorkedRows.tsx`, `usageText.ts`, `hint.ts`, `highlight.tsx`, `copy.ts`, `save.ts`, `panelEsc.ts`.
   - `IdeaForm.tsx`, `Remind.tsx`, `DatePick.tsx`, `Night.tsx`, `Usage.tsx`, `Loose.tsx`, `Forget.tsx`, `KeyHelp.tsx`, `Toasts.tsx`: forms and panels.
@@ -57,13 +58,22 @@ Both have the Lanes and the Grid layout, the same cards, panel, forms, keys and 
 **Adding a look.**
 
 1. Make `src/looks/<name>/` with a `Look` (`board/look.tsx` lists what it gives) and a `Root.tsx` that wraps `Board` in it. Build its header from `board/HeaderParts.tsx` and drive its eye with `board/gaze.ts`; the look only draws.
-2. Write a style sheet for the shared parts' classes (iris.css covers all of them) that imports `board/modal.css` first, and a `tokens.css` with the eight accents, with a test like `iris/tokens.test.ts` (the checks are in `src/colourCheck.ts`).
+2. Write a style sheet that imports `board/modal.css`, `board/charts.css` and `board/board.css` first and then says only what is the look's own (see "Styles" below), and a `tokens.css` with the eight accents and the look's line (`--line`, `--line-heavy`), with a test like `iris/tokens.test.ts` (the checks are in `src/colourCheck.ts`).
 3. Add the look to `LOOK_LIST` in `src/looks/names.ts` (the picker's label) and its loader to `looks` in `src/looks/index.ts`.
 4. For the offline sample: `looks/<name>/index.html`, `src/looks/<name>/main.tsx` and a `look:<name>` script.
 5. Add two Playwright projects in `e2e/playwright.config.ts`, make their baselines with `scripts/e2e.sh --update --project=…` and look at every one.
 6. List any new font's license in `../licenses/`.
 
 A look's chunk loads only when it is picked.
+
+## Styles
+
+A class that `board/` uses is styled in `board/`: `board.css` for the parts, `modal.css` for dialogs and menus, `charts.css` for the charts. A look's sheet imports them first and then sets two things only:
+
+- **Tokens**, in its `tokens.css`: colours, fonts, `--line` (the border a look draws: ink two art pixels of ink, iris one hairline), `--hair`, `--inset`.
+- **Ornament**: what makes the look itself, such as borders and shadows, type and spacing, the drawings. A look's rule has the weight of the shared rule and comes after it, so it wins.
+
+Before a class is added to `board.css` or a look, grep the face (`.tsx` and every `.css`) for its name: one name with two meanings restyles a part nobody touched (the `.facts` list of the clock did that to the panel's meta line). A rule that moves from a look into `board.css` must not change which of two same-weight rules wins on an element both match; `scripts/e2e.sh` shows it as a changed screenshot.
 
 ## Agents and the user
 
@@ -90,10 +100,12 @@ node tools/media.mjs ../assets   # board-light.png, board-dark.png, board-demo.g
 ## Tests
 
 ```
-npm test               # vitest (happy-dom): the live and fixture sources, the store, the look
+npm test               # vitest (happy-dom): the live and fixture sources, the store, the looks
 npm run typecheck      # strict TypeScript
 npm run coverage       # coverage/lcov.info
 ```
+
+A test of a shared part sits next to it, `board/<Part>.test.ts`, and runs under both looks: `describe.each(LOOKS)('$name', ({ Root }) => …)` with `LOOKS` from `src/testing/looks.ts`, and `mountBoard` from `src/testing/mount.ts`. A test that only makes sense in one look stays in that look's folder (`looks/ink/Root.test.ts`, `looks/iris/Root.test.ts`).
 
 ## Site
 
