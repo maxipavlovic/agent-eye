@@ -751,7 +751,12 @@ mod tests {
         let e = env();
         add_session(&e.db, "aaaaaaaa-1", "Fix the thing", None, 1, now_ms());
         let secret = "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-        let t = e._tmp.path().join("aaaaaaaa-1.jsonl");
+        // where the agent keeps it: archiving copies only the agent's own transcripts
+        let t = e
+            ._tmp
+            .path()
+            .join("claude/projects/-tmp-demo/aaaaaaaa-1.jsonl");
+        std::fs::create_dir_all(t.parent().unwrap()).unwrap();
         std::fs::write(
             &t,
             format!("{{\"type\":\"user\",\"timestamp\":\"2026-11-08T10:00:00.000Z\",\"message\":{{\"content\":\"token {secret} please\"}}}}\n{{\"type\":\"assistant\",\"timestamp\":\"2026-11-08T10:00:05.000Z\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"all done\"}}]}}}}\n"),
