@@ -43,7 +43,7 @@ leaves the machine except the excerpts sent to your agent for summaries (see `se
 |---|---|
 | `agents/` | The `Agent` trait, the common model (`Delta`, `LiveSession`, `Job`, `Invocation` ...), the registry, and `append_only`, the helpers for a session that is one growing file. `agents/claude/` is the Claude Code adapter, `agents/codex/` the Codex CLI one, `agents/agy/` the Antigravity CLI one and `agents/opencode/` the OpenCode one. See `agents.md`. |
 | `scan/` | Walks transcripts with cursors (stamp and marker); stores sessions, sub-agents and tokens, history-only sessions, jobs and live status, Jira keys. |
-| `db.rs`, `model.rs` | SQLite schema with migrations; the session, idea, stream and output types. |
+| `db.rs`, `db/migrate.rs`, `model.rs` | SQLite: opening and reading; the schema and its migrations (`db/migrate.rs`); the session, idea, stream and output types. |
 | `columns.rs`, `hide.rs` | Which column a session is in; which sessions are throw-away or belong to a switched-off agent. |
 | `quiet.rs` | `[board] quiet`: which program origins (`app`, `headless`) are quiet, and what the settings panel counts for each. A quiet session never moves itself to Needs you (`columns.rs`), the daemon writes it no summary, and the clock leaves it out (`clock/signals.rs`, `left_out`). |
 | `search/`, `pick.rs` | One search engine for the picker, `eye find` and the board: `query.rs` reads what was typed, `typo.rs` fixes a mistyped word, `score.rs` weighs each word by how rare it is and where it is found (SQLite FTS5 with word stemming). `pick.rs` holds the picker's index, ideas, launching. |
