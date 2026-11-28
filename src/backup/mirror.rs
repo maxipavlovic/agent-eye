@@ -6,7 +6,8 @@
 use crate::config::BackupCfg;
 use crate::paths::Paths;
 use anyhow::{bail, Context, Result};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::fs::File;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -92,18 +93,7 @@ fn copy_snapshot(mirror: &Path, newest: &Path, cfg: &BackupCfg) -> Result<()> {
     }
     let name = newest.file_name().context("a snapshot without a name")?;
     let dest = mirror.join(name);
-    let tmp = mirror.join(format!(".eye-{}.copy.tmp", std::process::id()));
-    let copied = std::fs::copy(newest, &tmp)
-        .with_context(|| format!("copying to {}", mirror.display()))
-        .and_then(|_| {
-            // a disk that keeps no modes (FAT, exFAT) refuses this: the copy is still good
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-            std::fs::rename(&tmp, &dest).with_context(|| format!("writing {}", dest.display()))
-        });
-    if copied.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    copied?;
+    copy_file(newest, &dest, None).with_context(|| format!("copying to {}", mirror.display()))?;
     super::rotate(mirror, cfg);
     Ok(())
 }
@@ -115,6 +105,8 @@ pub fn copy_archive(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
     if !from.is_dir() {
         return Ok(());
     }
+    // a crash leaves a temp file behind; the folders are visited every day, so they are tidied here
+    super::names::remove_stale_temps(to);
     for entry in std::fs::read_dir(from)?.flatten() {
         let (src, dest) = (entry.path(), to.join(entry.file_name()));
         if skip.iter().any(|p| src.starts_with(p)) {
@@ -129,7 +121,7 @@ pub fn copy_archive(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
                 .mode(0o700)
                 .create(to)
                 .with_context(|| format!("creating {}", to.display()))?;
-            copy_file(&src, &dest, &md)?;
+            copy_file(&src, &dest, md.modified().ok())?;
         }
     }
     Ok(())
@@ -147,26 +139,31 @@ fn changed(src: &std::fs::Metadata, dest: &Path) -> bool {
 }
 
 /// Copy through a temp file so a half copy is never taken for a finished one, and give the copy
-/// the original's modified time, which is how a later run knows it is unchanged. A disk that
-/// keeps no modes or times (FAT, exFAT) refuses those two settings; the copy is still good.
-fn copy_file(src: &Path, dest: &Path, md: &std::fs::Metadata) -> Result<()> {
-    let mut name = dest.file_name().unwrap_or_default().to_os_string();
-    name.push(".eye-tmp");
-    let tmp = dest.with_file_name(name);
-    let done = std::fs::copy(src, &tmp)
-        .and_then(|_| {
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-            if let (Ok(file), Ok(time)) = (
-                std::fs::File::options().write(true).open(&tmp),
-                md.modified(),
-            ) {
-                let _ = file.set_modified(time);
-            }
-            std::fs::rename(&tmp, dest)
-        })
+/// `time` when there is one, which is how a later run knows it is unchanged. The temp file is new
+/// (`create_new`, mode 0600 from the start) under a name nobody can know beforehand, so a link
+/// somebody planted in a mirror they can write to is never written through. A disk that keeps no
+/// modes or times (FAT, exFAT) ignores those two settings; the copy is still good.
+fn copy_file(src: &Path, dest: &Path, time: Option<std::time::SystemTime>) -> Result<()> {
+    let tmp = dest.with_file_name(format!(".eye-{}.tmp", crate::util::new_uuid()?));
+    let done = copy_new(src, &tmp, time)
+        .and_then(|()| std::fs::rename(&tmp, dest))
         .with_context(|| format!("copying {}", src.display()));
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     done
+}
+
+/// `src` into the file `tmp`, which must not exist yet.
+fn copy_new(src: &Path, tmp: &Path, time: Option<std::time::SystemTime>) -> std::io::Result<()> {
+    let mut out = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(tmp)?;
+    std::io::copy(&mut File::open(src)?, &mut out)?;
+    if let Some(t) = time {
+        let _ = out.set_modified(t);
+    }
+    Ok(())
 }
