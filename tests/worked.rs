@@ -250,7 +250,7 @@ fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
     let counted = e.totals();
     let agents = e.agents();
     archive::archive_session(&e.db, &e.paths, &agents, SID).unwrap();
-    std::fs::remove_file(&e.transcript()).unwrap();
+    std::fs::remove_file(e.transcript()).unwrap();
     e.scan();
     let state: String =
         e.db.conn
@@ -272,7 +272,7 @@ fn a_session_with_no_transcript_and_no_copy_is_given_up_once() {
     let mut e = env();
     e.scan();
     e.forget_hours();
-    std::fs::remove_file(&e.transcript()).unwrap();
+    std::fs::remove_file(e.transcript()).unwrap();
     e.db.conn
         .execute("UPDATE session SET transcript_state='archived'", [])
         .unwrap();

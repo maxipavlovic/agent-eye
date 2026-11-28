@@ -258,7 +258,7 @@ fn a_rewritten_transcript_replaces_what_was_stored() {
     e.scan();
     // shorter than before: the adapter reads it again from the start
     let first = FIXTURE.lines().next().unwrap().to_string() + "\n";
-    std::fs::write(&e.transcript(), first).unwrap();
+    std::fs::write(e.transcript(), first).unwrap();
     e.scan();
     assert_eq!(
         e.counts(),
@@ -325,7 +325,7 @@ fn a_session_whose_transcript_is_gone_waits_for_nothing() {
     let mut e = env(FIXTURE);
     e.scan();
     e.forget_turns();
-    std::fs::remove_file(&e.transcript()).unwrap();
+    std::fs::remove_file(e.transcript()).unwrap();
     e.scan();
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
     assert_eq!(e.backfill().counted, 0);
@@ -435,7 +435,7 @@ fn a_claude_session_whose_transcript_is_gone_gets_its_turns_from_eyes_archive_co
             .unwrap();
     agent_eye::archive::archive_session(&e.db, &e.paths, &e.agents(), &id).unwrap();
     e.forget_turns();
-    std::fs::remove_file(&e.transcript()).unwrap();
+    std::fs::remove_file(e.transcript()).unwrap();
     e.scan();
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 1);
     e.backfill();

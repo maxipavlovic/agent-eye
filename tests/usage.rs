@@ -327,7 +327,7 @@ fn a_rewritten_transcript_is_counted_again_from_the_files() {
     e.scan();
     e.backfill();
     std::fs::write(
-        &e.transcript(),
+        e.transcript(),
         user("2026-11-01T12:00:00.000Z")
             + &assistant("2026-11-01T12:01:00.000Z", "n1", "claude-opus-5-5", 1, 1, 0),
     )
@@ -347,8 +347,8 @@ fn a_session_whose_transcript_is_gone_is_counted_from_the_archive_copy() {
     e.scan();
     let agents = e.agents();
     archive::archive_session(&e.db, &e.paths, &agents, SID).unwrap();
-    std::fs::remove_file(&e.transcript()).unwrap();
-    std::fs::remove_file(&e.sub()).unwrap();
+    std::fs::remove_file(e.transcript()).unwrap();
+    std::fs::remove_file(e.sub()).unwrap();
     e.scan();
     let pass = e.backfill();
     assert_eq!(pass.counted, 1);
