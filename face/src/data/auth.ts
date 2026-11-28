@@ -12,6 +12,8 @@
  */
 
 const KEY = 'eye.token';
+/** The engine's token: 32 random bytes as lowercase hex. Nothing else is ever kept. */
+const TOKEN_SHAPE = /^[0-9a-f]{64}$/;
 /** Where the token is held when the browser will not store it: it lasts until the page is closed. */
 let held: string | null = null;
 /** Why the link this page was opened with did not work, until a token is kept. */
@@ -64,7 +66,7 @@ async function trade(code: string): Promise<string | null> {
     }
     const body: unknown = await res.json();
     const t = body && typeof body === 'object' ? (body as { token?: unknown }).token : undefined;
-    return typeof t === 'string' && t ? t : null;
+    return typeof t === 'string' && TOKEN_SHAPE.test(t) ? t : null;
   } catch {
     refusal = 'Cannot reach eye. Is `eye serve` running?';
     return null;
@@ -80,6 +82,7 @@ async function exchange(code: string): Promise<boolean> {
 }
 
 function keep(t: string): void {
+  if (!TOKEN_SHAPE.test(t)) return;
   refusal = null;
   try {
     localStorage.setItem(KEY, t);
