@@ -271,6 +271,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ago_names_each_unit_at_its_boundary() {
+        let now = 1_000_000_000_000;
+        for (age_ms, said) in [
+            (0, "now"),
+            (59_999, "now"),
+            (60_000, "1m ago"),
+            (3_599_999, "59m ago"),
+            (3_600_000, "1h ago"),
+            (86_399_999, "23h ago"),
+            (86_400_000, "1d ago"),
+            (5_183_999_000, "59d ago"),
+            (5_184_000_000, "60d ago"),
+            (34_560_000_000, "400d ago"),
+            (-5_000, "now"),
+            (-86_400_000, "now"),
+        ] {
+            assert_eq!(ago(now, now - age_ms), said, "{age_ms} ms");
+        }
+    }
+
+    #[test]
     fn printable_text_has_no_terminal_controls() {
         assert_eq!(printable("a\x1b[31mb\u{9b}c\x07"), "a [31mb c ");
         assert_eq!(printable("two\nlines\tand é 🙂"), "two\nlines\tand é 🙂");

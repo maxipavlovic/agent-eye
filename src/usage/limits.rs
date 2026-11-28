@@ -101,6 +101,26 @@ mod tests {
     use super::*;
     use crate::db::Db;
 
+    #[test]
+    fn age_names_each_unit_at_its_boundary() {
+        let now = 1_000_000_000_000;
+        for (age_ms, said) in [
+            (0, "just now"),
+            (59_999, "just now"),
+            (60_000, "1 min ago"),
+            (3_599_999, "59 min ago"),
+            (3_600_000, "1 h ago"),
+            (86_399_999, "23 h ago"),
+            (86_400_000, "1 d ago"),
+            (5_184_000_000, "60 d ago"),
+            (34_560_000_000, "400 d ago"),
+            (-5_000, "just now"),
+            (-86_400_000, "just now"),
+        ] {
+            assert_eq!(age(now, now - age_ms), said, "{age_ms} ms");
+        }
+    }
+
     fn limits(seen_at: i64, pct: f64) -> PlanLimits {
         PlanLimits {
             seen_at,
