@@ -7,7 +7,8 @@ use crate::paths::Paths;
 use crate::util::now_ms;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::Path;
 
 /// A hook payload is read up to this many bytes.
 pub const MAX_STDIN: u64 = 1 << 20;
@@ -18,9 +19,18 @@ pub fn queue_path(paths: &Paths) -> std::path::PathBuf {
     paths.home.join("queue").join("events.jsonl")
 }
 
+/// Make `dir` and the folders above it that are missing, readable by the owner only: the hook can
+/// be the first thing that ever makes the eye home.
+fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
 fn log_error(paths: &Paths, msg: &str) {
     let dir = paths.home.join("logs");
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = make_private_dir(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -34,7 +44,7 @@ fn log_error(paths: &Paths, msg: &str) {
 fn append(paths: &Paths, line: &Value) -> std::io::Result<()> {
     let p = queue_path(paths);
     if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d)?;
+        make_private_dir(d)?;
     }
     let mut text = line.to_string();
     text.push('\n');
@@ -146,6 +156,22 @@ mod tests {
         assert_eq!(lines[0]["background_tasks"], 2);
         assert!(!text.contains("SECRET PROMPT"), "prompts are not stored");
         assert_eq!(lines[1]["reason"], "other");
+    }
+
+    /// A hook that fires before eye ever ran (or after `uninstall --purge` left the hooks in place)
+    /// makes the home folder itself, and the umask would make it readable by everyone.
+    #[test]
+    fn a_hook_that_makes_the_home_folder_makes_it_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |d: &std::path::Path| std::fs::metadata(d).unwrap().permissions().mode() & 0o777;
+        let (_t, p) = paths();
+        run(&p, &claude(), "Stop", br#"{"session_id":"s1"}"#.as_slice());
+        assert_eq!(mode(&p.home), 0o700);
+        assert_eq!(mode(&p.home.join("queue")), 0o700);
+        let (_t, p) = paths();
+        run(&p, &claude(), "Stop", "not json".as_bytes());
+        assert_eq!(mode(&p.home), 0o700);
+        assert_eq!(mode(&p.home.join("logs")), 0o700);
     }
 
     #[test]
