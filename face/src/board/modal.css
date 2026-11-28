@@ -15,6 +15,12 @@
 .acts .why, .menu .why { flex: 1 0 100%; margin: 0; font: 400 15px/1.45 var(--f-body); color: var(--ink); }
 .menu .why { padding: 0 14px 8px; max-width: 30ch; }
 
+/* The way in for a page that has no token: one row under the error line, the field and its button, and what went wrong under them */
+.paste { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 24px; }
+.paste input { flex: 1 1 18em; min-width: 0; max-width: 40em; }
+.paste .pastemsg { flex: 1 0 100%; margin: 0; }
+.paste button:disabled { opacity: .5; }
+
 /* SETTINGS: one row per setting, the name and the control on a line and one plain line under it */
 .srow { margin: 0 0 20px; }
 .srow .umeta { margin-top: 8px; }

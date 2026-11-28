@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, forgetToken, LINK_USED, NO_ACCESS, noAccess, signIn, token } from './auth';
+import { apiFetch, codeOf, forgetToken, LINK_USED, NO_ACCESS, NOT_A_LINK, noAccess, signIn, signInWith, token } from './auth';
 
 const TOKEN = 'b'.repeat(64);
 const OTHER = 'c'.repeat(64);
@@ -167,6 +167,55 @@ describe('a link an older eye printed, with the token in it', () => {
     expect(localStorage.getItem('eye.token')).toBe(TOKEN);
     expect(location.search).toBe('?look=iris');
     expect(calls).toEqual(['GET /api/prefs']);
+  });
+});
+
+describe('a link pasted into the page', () => {
+  it('is read as the whole link or as the bare code, and as nothing else', () => {
+    expect(codeOf(`http://127.0.0.1:7420/?code=${CODE}`)).toBe(CODE);
+    expect(codeOf(`  http://localhost:7420/?look=iris&code=${CODE}\n`)).toBe(CODE);
+    expect(codeOf(`  ${CODE}  `)).toBe(CODE);
+    expect(codeOf(CODE.toUpperCase())).toBe(CODE.toUpperCase());
+    for (const junk of ['', 'hello', 'http://127.0.0.1:7420/', `http://127.0.0.1:7420/?t=${TOKEN}`, TOKEN, CODE.slice(1), `${CODE}0`, 'eye board']) {
+      expect(codeOf(junk), junk).toBeNull();
+    }
+  });
+
+  it('is traded as the link is: the token is kept after the engine answers a call with it without a 401', async () => {
+    const { calls } = engine();
+    expect(await signInWith(`http://127.0.0.1:7420/?code=${CODE}`)).toBeNull();
+    expect(token()).toBe(TOKEN);
+    expect(localStorage.getItem('eye.token')).toBe(TOKEN);
+    expect(calls).toEqual(['POST /api/landing', 'GET /api/prefs']);
+  });
+
+  it('works with the bare code, too', async () => {
+    engine();
+    expect(await signInWith(CODE)).toBeNull();
+    expect(token()).toBe(TOKEN);
+  });
+
+  it('says what is wrong with something that is not a link, and asks the engine nothing', async () => {
+    const { f } = engine();
+    expect(await signInWith('hello')).toBe(NOT_A_LINK);
+    expect(f).not.toHaveBeenCalled();
+    expect(token()).toBeNull();
+  });
+
+  it('a code that was used already gives no token, and a token the page has stays', async () => {
+    engine({ codes: [] });
+    expect(await signInWith(CODE)).toBe(LINK_USED);
+    expect(token()).toBeNull();
+    localStorage.setItem('eye.token', TOKEN);
+    expect(await signInWith(CODE)).toBe(LINK_USED);
+    expect(token()).toBe(TOKEN);
+  });
+
+  it('is not kept when the engine refuses the token it gave, and the page says how to get in', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => (path === '/api/landing' ? json({ token: TOKEN }) : new Response('', { status: 401 }))));
+    expect(await signInWith(CODE)).toBe(NO_ACCESS);
+    expect(token()).toBeNull();
+    expect(localStorage.getItem('eye.token')).toBeNull();
   });
 });
 

@@ -2,6 +2,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
+import { NO_ACCESS } from '../../data/auth';
+import { ApiError } from '../../data/live';
 import { keepPrefsLocal } from '../../prefs';
 import { resetFolds } from '../../board/Sections';
 import { CODE } from './Header';
@@ -125,5 +127,24 @@ describe('the iris board', () => {
     expect($('.welcome .weye svg')).not.toBeNull();
     expect($('.welcome h2')!.textContent).toBe('NO SESSIONS YET');
     expect($('.tblock')).toBeNull();
+  });
+});
+
+describe('a board with no access', () => {
+  it('says how to get in and gives a field to paste the link from `eye board` into, for an app that cannot open the link', async () => {
+    const src: Source = { ...fixtureSource(), board: async () => { throw new ApiError(NO_ACCESS, 401); } };
+    const { $, root } = await mount(src, (r) => expect(r.querySelector('.err')).not.toBeNull());
+    expect($('.err')!.textContent).toContain('run `eye board`');
+    const field = $<HTMLInputElement>('form.paste input')!;
+    expect(field.placeholder).toBe('Paste the link from `eye board`');
+    expect($('form.paste button')!.textContent).toBe('OPEN');
+    // under the error line, above what the board shows while it waits
+    expect($('.err')!.nextElementSibling).toBe($('form.paste'));
+    expect(root.querySelectorAll('form.paste')).toHaveLength(1);
+  });
+
+  it('a board that loaded has no such field', async () => {
+    const { $ } = await mount();
+    expect($('form.paste')).toBeNull();
   });
 });
