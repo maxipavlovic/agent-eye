@@ -86,14 +86,15 @@ impl Hostile {
             run(&repo, &["rev-parse", "HEAD^{tree}"]),
             run(&repo, &["rev-parse", "HEAD"]),
         );
-        for (branch, begin, end) in [
-            ("sig-openpgp", "PGP SIGNATURE", "PGP SIGNATURE"),
-            ("sig-x509", "SIGNED MESSAGE", "SIGNED MESSAGE"),
-            ("sig-ssh", "SSH SIGNATURE", "SSH SIGNATURE"),
+        for (branch, kind) in [
+            ("sig-openpgp", "PGP SIGNATURE"),
+            ("sig-x509", "SIGNED MESSAGE"),
+            ("sig-ssh", "SSH SIGNATURE"),
         ] {
-            // a commit object with a signature header: what `git commit -S` writes
+            // a commit object with a signature header, the shape `git cat-file -p` shows for a
+            // commit made with `git commit -S` (the signature itself is not a real one)
             let body = format!(
-                "tree {tree}\nparent {parent}\nauthor t <t@example.com> 1795861692 +0100\ncommitter t <t@example.com> 1795861692 +0100\ngpgsig -----BEGIN {begin}-----\n fake\n -----END {end}-----\n\n{branch}\n"
+                "tree {tree}\nparent {parent}\nauthor t <t@example.com> 1795861692 +0100\ncommitter t <t@example.com> 1795861692 +0100\ngpgsig -----BEGIN {kind}-----\n fake\n -----END {kind}-----\n\n{branch}\n"
             );
             let mut child = plain_git(&repo, &["hash-object", "-t", "commit", "-w", "--stdin"])
                 .stdin(Stdio::piped())
