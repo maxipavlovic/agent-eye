@@ -120,12 +120,13 @@ All under `~/.agent-eye`, readable by your user only (folder 0700, files 0600; a
 folder is tightened on the next run):
 
 - `eye.db`: titles, first prompts, the recent text of prompts and replies (for search), outputs
-  (pull request links, commits, folders), summaries, ideas, hook events (short fields: the last 300 characters of each finished reply, not masked, and what a permission prompt asks, secrets masked; no prompts and no tool output), kept for 30 days.
+  (pull request links, commits, folders), summaries, ideas, hook events (short fields: the last 300 characters of each finished reply, not masked, and what a permission prompt asks, secrets masked; no prompts and no tool output), kept for 30 days. It also holds the hashes of the board link's one-time codes (each good for 5 minutes, once) and the port the daemon serves the board on.
 - The steering clock (`clock.md`) adds, to `eye.db`, when you and the agent took turns (`turn`: a time, a kind and a size such as a prompt's length or a reply's word count; never text), which prompts a model judged to be corrections (`correction`: the verdict, a few words naming the complaint, the model, a hash of what was judged) and, with `[clock] idle = true`, the stretches of 5 minutes or more when the machine had no keyboard or mouse input (`idle_span`: a start and an end).
 - `archive/`: a **full compressed copy of each transcript**. It holds whatever was in the session,
   including anything sensitive you pasted. It is not masked. Delete `~/.agent-eye/archive` (or run
   `eye uninstall --purge`) to remove it.
 - `night/`: the night runs' worktrees or copies, logs and exit codes, until you DISCARD a run.
+- `bin/`: two links, `eye` and `agent-eye`, to the binary that is running, made again at each night run's start so a run finds the same eye as the daemon. No data.
 - `backups/`: compressed snapshots of `eye.db` (see [backups.md](backups.md)), the same data as the database, kept as long as the rotation says. Delete the folder to remove them; `[backup] enabled = false` stops new ones.
 - `queue/` (the same hook lines, rotated at 1 MB; one older file is kept), `logs/`, `config.toml`, `board.token`, `ui.json` (board theme, accent colour and layout), `daemon.lock`, `work/`, an empty folder the summary runs in, and `tmp/`, where a copy of an archived session is made while its conversation is read and removed right after.
 

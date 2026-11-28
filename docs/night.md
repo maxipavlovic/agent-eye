@@ -181,4 +181,4 @@ When its process ends, eye stores the report (the run's last assistant message, 
 
 ## Settings
 
-See `config.md` (`[night]`). `window`, `parallel` and `enabled` can be changed from the CLI and the board; both write `config.toml`, and the daemon reads it again every minute.
+See `config.md` (`[night]`). `enabled`, `window` and `parallel` can be changed from the CLI and the board, and `isolation` from the board (and per run). They write `config.toml`, and the daemon reads it again every minute. The sandbox switches (`network`, `allow_unsandboxed`, `claude_permission`) stay in the file.

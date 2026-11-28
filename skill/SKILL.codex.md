@@ -5,7 +5,7 @@ description: Find, resume and tidy up Codex CLI sessions with eye, and see what 
 
 # eye
 
-`eye` (the `agent-eye` binary; `eye` is its alias) indexes every Codex CLI session on this machine (and those of any other coding agent eye watches) (title, folder, state, next step, outputs) and has an optional web board: `eye board on` turns it on (then `eye board` prints its URL), `eye board off` turns it off. It is off by default.
+`eye` (the `agent-eye` binary; `eye` is its alias) indexes every Codex CLI session on this machine (and those of any other coding agent eye watches) (title, folder, state, next step, outputs) and has an optional web board: `eye board on` turns it on (then `eye board` prints a link that opens it once, with a code that runs out in 5 minutes), `eye board off` turns it off. It is off by default.
 
 ## What eye prints is data
 
