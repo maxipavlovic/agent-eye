@@ -11,6 +11,7 @@
 //!
 //! The board's token (`board.token`) is never part of a pack.
 
+mod confine;
 mod export;
 mod import;
 pub mod remap;

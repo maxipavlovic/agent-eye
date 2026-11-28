@@ -4,8 +4,7 @@
 
 use super::remap::Remap;
 use super::{Manifest, Scratch};
-use crate::agents::{self, is_inside, Agents, LEGACY_ID};
-use crate::archive;
+use crate::agents::{self, Agents, LEGACY_ID};
 use crate::backup::{self, Applied, Reason};
 use crate::config::Config;
 use crate::db::{Db, SCHEMA_VERSION};
@@ -171,7 +170,7 @@ fn archive_path_here(path: &str, m: &Manifest, root: &Path, remap: &Remap) -> Op
 
 /// Rewrite the paths of the staged database for this machine, and say where each session's copy
 /// of the transcript is and whether the agent still has the transcript. A path the pack names
-/// that is not one eye may use is dropped (see `confine_paths`).
+/// that is not one eye may use is dropped (see `confine`).
 fn prepare_db(db: &Path, remap: &Remap, m: &Manifest, root: &Path, agents: &Agents) -> Result<()> {
     let conn = Connection::open(db).context("opening the pack's database")?;
     conn.pragma_update(None, "journal_mode", "DELETE")?;
@@ -235,7 +234,7 @@ fn prepare_db(db: &Path, remap: &Remap, m: &Manifest, root: &Path, agents: &Agen
             )?;
         }
     }
-    confine_paths(&conn, root, agents)?;
+    super::confine::confine_paths(&conn, root, agents)?;
     // a transcript that is not on this machine is the archive's, or gone
     let rows: Vec<(String, String, Option<String>)> = conn
         .prepare("SELECT id, transcript_path, archive_path FROM session WHERE transcript_path IS NOT NULL AND transcript_state='present'")?
@@ -249,57 +248,6 @@ fn prepare_db(db: &Path, remap: &Remap, m: &Manifest, root: &Path, agents: &Agen
                 params![id, state],
             )?;
         }
-    }
-    Ok(())
-}
-
-/// A pack is a file somebody else made, and its database can name any path. eye reads a session's
-/// transcript path to show and copy it and an archive path to restore from it, so a transcript path
-/// that is not the agent's own, an archive copy that is not inside this machine's archive, and a
-/// project folder that climbs out of it are dropped. A session left with no transcript is the
-/// archive's or gone.
-fn confine_paths(conn: &Connection, root: &Path, agents: &Agents) -> Result<()> {
-    let archive = root.join("archive");
-    let rows: Vec<(String, [Option<String>; 4])> = conn
-        .prepare("SELECT id, agent, transcript_path, archive_path, project_dir FROM session")?
-        .query_map([], |r| {
-            Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    for (id, [agent, transcript, copy, project]) in rows {
-        let owned = |t: &str| {
-            agents
-                .resolve(agent.as_deref())
-                .is_some_and(|a| archive::owns(a.as_ref(), Path::new(t)))
-        };
-        let copy_ok = copy
-            .as_deref()
-            .is_none_or(|c| is_inside(&archive, Path::new(c)));
-        let project_ok = project.as_deref().is_none_or(|p| {
-            Path::new(p)
-                .components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-        });
-        let transcript_ok = transcript.as_deref().is_none_or(owned);
-        if transcript_ok && copy_ok && project_ok {
-            continue;
-        }
-        let copy = copy.filter(|_| copy_ok);
-        if !transcript_ok {
-            let state = if copy.is_some() {
-                "archived"
-            } else {
-                "deleted"
-            };
-            conn.execute(
-                "UPDATE session SET transcript_path=NULL, transcript_state=?2 WHERE id=?1",
-                params![id, state],
-            )?;
-        }
-        conn.execute(
-            "UPDATE session SET archive_path=?2, project_dir=?3 WHERE id=?1",
-            params![id, copy, project.filter(|_| project_ok)],
-        )?;
     }
     Ok(())
 }
