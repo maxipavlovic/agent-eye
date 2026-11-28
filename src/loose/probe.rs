@@ -1,5 +1,6 @@
 //! The seam in front of the machine: processes, containers and git. Tests feed their own data.
 
+use super::git;
 use crate::platform::procs::{self, Info, Proc};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -128,40 +129,6 @@ fn act_timeout(args: &[&str]) -> Duration {
     }
 }
 
-fn git_command(dir: &Path, args: &[&str]) -> Command {
-    let git = crate::util::find_in("git", &crate::platform::search_path())
-        .unwrap_or_else(|| PathBuf::from("git"));
-    let mut c = Command::new(git);
-    c.arg("--no-optional-locks")
-        // a configured file-system monitor would start a daemon and write to the repo
-        .args(["-c", "core.fsmonitor=false", "-c", "core.pager=cat"])
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_PAGER", "cat")
-        .env("GIT_EDITOR", "true")
-        .env("LC_ALL", "C");
-    c
-}
-
-/// A git command that changes something. It runs none of the repo's hooks (a reference-transaction
-/// or post-checkout hook that waits for something would stall it, and eye should not run a
-/// repo's code unattended) and no automatic gc or maintenance.
-pub fn git_act_command(dir: &Path, args: &[&str]) -> Command {
-    let mut c = git_command(dir, &[]);
-    c.args([
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "gc.auto=0",
-        "-c",
-        "maintenance.auto=false",
-    ])
-    .args(args);
-    c
-}
-
 fn docker_path() -> Option<PathBuf> {
     crate::util::find_in("docker", &crate::platform::search_path())
 }
@@ -245,14 +212,14 @@ impl Probe for System {
     }
 
     fn git(&self, dir: &Path, args: &[&str]) -> Option<String> {
-        match run_timeout(git_command(dir, args), GIT_TIMEOUT) {
+        match run_timeout(git::command(dir, args).ok()?, GIT_TIMEOUT) {
             Some((true, out, _)) => Some(out),
             _ => None,
         }
     }
 
     fn git_act(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
-        match run_timeout(git_act_command(dir, args), act_timeout(args)) {
+        match run_timeout(git::command(dir, args)?, act_timeout(args)) {
             Some((true, out, err)) => Ok(format!("{out}{err}").trim().to_string()),
             Some((false, out, err)) => Err(format!("{out}{err}").trim().to_string()),
             None => Err("git did not answer in time".into()),
