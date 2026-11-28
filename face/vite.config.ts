@@ -14,7 +14,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.ts', 'src/**/main.tsx', 'src/api/types.ts', 'src/board/testLook.tsx'],
+      exclude: ['src/**/*.test.ts', 'src/**/main.tsx', 'src/api/types.ts', 'src/board/testLook.tsx', 'src/testing/**'],
       reporter: ['text-summary', 'lcov'],
       reportsDirectory: 'coverage',
     },

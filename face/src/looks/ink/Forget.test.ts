@@ -1,23 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { forgetFor, forgetText } from '../../board/Forget';
 import { Root } from './Root';
-
-let mounted: HTMLElement | null = null;
+import { mountBoard, unmount } from '../../testing/mount';
 
 async function mount() {
   const src = fixtureSource();
   const forget = vi.fn(src.forget);
-  const store = createStore({ ...src, forget });
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
+  const { store, root } = await mountBoard(Root, { ...src, forget });
   return { store, root, forget };
 }
 
@@ -31,7 +23,7 @@ beforeAll(() => {
 });
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => {
-  if (mounted) { render(null, mounted); mounted.remove(); mounted = null; }
+  unmount();
   forgetFor.value = null;
 });
 

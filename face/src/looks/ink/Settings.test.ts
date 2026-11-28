@@ -1,16 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
+import { render } from 'preact';
 import type { SettingsInput, SettingsState, Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { keyHelp } from '../../board/KeyHelp';
 import { settingsPanel } from '../../board/Settings';
 import { resetFolds } from '../../board/Sections';
 import { Root } from './Root';
-
-let mounted: HTMLElement | null = null;
+import { mountBoard, unmount } from '../../testing/mount';
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -22,9 +20,7 @@ beforeEach(() => { localStorage.clear(); resetFolds(); });
 afterEach(() => {
   settingsPanel.value = false;
   keyHelp.value = false;
-  if (mounted) render(null, mounted);
-  mounted?.remove();
-  mounted = null;
+  unmount();
   delete document.documentElement.dataset.accent;
   delete document.documentElement.dataset.theme;
 });
@@ -42,14 +38,7 @@ function engine() {
 const sampleState = await fixtureSource().settings();
 
 async function mount(src: Source = fixtureSource()) {
-  const store = createStore(src);
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
-  const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
-  const $$ = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
+  const { store, root, $, $$ } = await mountBoard(Root, src);
   const open = async () => {
     $('.hd .gear')!.click();
     await vi.waitFor(() => expect($('.settings .acts, .settings .srow')).not.toBeNull());

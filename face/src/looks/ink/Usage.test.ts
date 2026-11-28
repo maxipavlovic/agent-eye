@@ -1,15 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
 import type { Source } from '../../api/types';
 import { demoUsage, emptyUsage } from '../../data/usageSample';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { Root } from './Root';
+import { mountBoard, unmount } from '../../testing/mount';
 import { usagePanel } from '../../board/Usage';
-
-let mounted: HTMLElement | null = null;
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -20,19 +17,11 @@ beforeAll(() => {
 
 afterEach(() => {
   usagePanel.value = false;
-  if (mounted) render(null, mounted);
-  mounted?.remove();
-  mounted = null;
+  unmount();
 });
 
 async function mount(over: Partial<Source>) {
-  const store = createStore({ ...fixtureSource(), ...over });
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
-  return root;
+  return (await mountBoard(Root, { ...fixtureSource(), ...over })).root;
 }
 
 const usageButton = (root: HTMLElement) => [...root.querySelectorAll('header.hd button')].find((b) => b.textContent === 'USAGE') as HTMLButtonElement;

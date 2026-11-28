@@ -1,19 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { h, render, type ComponentChild } from 'preact';
+import { h } from 'preact';
 import { addDays, addMonths, dateValue, DatePicker, monthWeeks, parseTime, stepTime, TimeField } from './DatePick';
-import { LookProvider } from './look';
-import { TEST_LOOK } from './testLook';
+import { mountPart as mount, unmount } from '../testing/mount';
 
-let root: HTMLElement | null = null;
-afterEach(() => { if (root) { render(null, root); root.remove(); root = null; } });
-
-function mount(vnode: ComponentChild) {
-  root = document.createElement('div');
-  document.body.appendChild(root);
-  render(h(LookProvider, { look: TEST_LOOK }, vnode), root);
-  return root;
-}
+afterEach(unmount);
 
 const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const flush = () => new Promise((r) => setTimeout(r, 0));

@@ -1,17 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
+import { h } from 'preact';
 import type { Source } from '../../api/types';
 import { demoClock, emptyClock } from '../../data/clockSample';
 import { hintClock, tooFewClock } from '../../data/clockStates';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { Root } from './Root';
+import { mountBoard, unmount } from '../../testing/mount';
 import { hoursPanel } from '../../board/Hours';
 import { ApiError } from '../../data/live';
-
-let mounted: HTMLElement | null = null;
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -22,18 +20,11 @@ beforeAll(() => {
 
 afterEach(() => {
   hoursPanel.value = false;
-  if (mounted) render(null, mounted);
-  mounted?.remove();
-  mounted = null;
+  unmount();
 });
 
 async function mount(over: Partial<Source>) {
-  const store = createStore({ ...fixtureSource(), ...over });
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
+  const { store, root } = await mountBoard(Root, { ...fixtureSource(), ...over });
   const header = (name: string) => [...root.querySelectorAll('header.hd button')].find((b) => b.textContent === name) as HTMLButtonElement;
   return { root, header, store };
 }

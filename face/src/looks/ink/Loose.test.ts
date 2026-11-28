@@ -1,15 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { h, render } from 'preact';
 import type { Source } from '../../api/types';
 import { fixtureSource } from '../../data/fixture';
 import { keepPrefsLocal } from '../../prefs';
-import { createStore } from '../../store';
 import { Root } from './Root';
+import { mountBoard, unmount } from '../../testing/mount';
 import { ignoreAllText, ignoreText, leftoversOpen, removeAllText, sendText } from '../../board/Loose';
 import { resetFolds } from '../../board/Sections';
-
-let mounted: HTMLElement | null = null;
 
 beforeAll(() => {
   keepPrefsLocal();
@@ -18,7 +15,7 @@ beforeAll(() => {
 });
 beforeEach(() => { localStorage.clear(); resetFolds(); leftoversOpen.value = null; });
 afterEach(() => {
-  if (mounted) { render(null, mounted); mounted.remove(); mounted = null; }
+  unmount();
   document.body.innerHTML = '';
 });
 
@@ -32,15 +29,7 @@ async function mount() {
     looseAct: (a, k) => { acts.push([a, k]); return base.looseAct(a, k); },
     looseSend: (s, d) => { sends.push([s, d]); return base.looseSend(s, d); },
   };
-  const store = createStore(src);
-  const root = document.createElement('div');
-  document.body.appendChild(root);
-  mounted = root;
-  render(h(Root, { store }), root);
-  await vi.waitFor(() => expect(root.querySelectorAll('.card').length).toBeGreaterThan(5));
-  const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
-  const $$ = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
-  return { store, root, acts, sends, $, $$ };
+  return { ...(await mountBoard(Root, src)), acts, sends };
 }
 
 const text = (e: Element | null) => e?.textContent ?? '';
