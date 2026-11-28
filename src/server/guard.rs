@@ -372,6 +372,8 @@ mod tests {
     fn two_askers_at_once_agree_on_the_replaced_token() {
         let (_tmp, paths) = home();
         std::fs::write(paths.home.join("board.token"), "c".repeat(64)).unwrap();
+        // the database is there before either asks, as it is for the daemon and `eye board`
+        Db::open(&paths.db_path()).unwrap();
         let handles: Vec<_> = (0..6)
             .map(|_| {
                 let p = Paths {
