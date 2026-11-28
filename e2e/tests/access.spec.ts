@@ -84,6 +84,44 @@ test.describe('access', () => {
     }
   });
 
+  test('a page with no token has a field to paste the link from `eye board` into: the whole link or just its code opens the board', async ({ browser, eye }) => {
+    for (const paste of [eye.link(), new URL(eye.link()).searchParams.get('code')!]) {
+      const other = await browser.newContext();
+      try {
+        const page = await other.newPage();
+        await page.goto(`${eye.base}/`);
+        await expect(page.getByText(/run `eye board` in a terminal and open the link it prints/)).toBeVisible();
+        await page.getByRole('textbox', { name: 'Paste the link from eye board' }).fill(paste);
+        await page.getByRole('button', { name: 'OPEN' }).click();
+        await expect(page.getByRole('region', { name: /^needs you/i })).toBeVisible();
+        expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBe(eye.token);
+        await expect(page.getByRole('textbox', { name: 'Paste the link from eye board' })).toHaveCount(0);
+      } finally {
+        await other.close();
+      }
+    }
+  });
+
+  test('a pasted link that was used already, or is not from eye board, says so and opens nothing', async ({ board, browser, eye }) => {
+    const other = await browser.newContext();
+    try {
+      const page = await other.newPage();
+      await page.goto(`${eye.base}/`);
+      const field = page.getByRole('textbox', { name: 'Paste the link from eye board' });
+      // `board` opened eye.url before: its code is used up
+      expect(new URL(board.url()).searchParams.has('code')).toBe(false);
+      await field.fill(eye.url);
+      await page.getByRole('button', { name: 'OPEN' }).click();
+      await expect(page.getByRole('alert')).toHaveText(/already used or has run out/);
+      await field.fill('hello');
+      await page.getByRole('button', { name: 'OPEN' }).click();
+      await expect(page.getByRole('alert')).toHaveText(/not a link from `eye board`/);
+      expect(await page.evaluate(() => localStorage.getItem('eye.token'))).toBeNull();
+    } finally {
+      await other.close();
+    }
+  });
+
   test('a page opened again without the link still has its token, as the installed app does after a restart', async ({ board, eye }) => {
     await board.goto(eye.base + '/');
     await expect(board.getByRole('region', { name: /^needs you/i })).toBeVisible();

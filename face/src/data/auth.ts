@@ -31,6 +31,9 @@ export const NO_ACCESS = 'No access yet: run `eye board` in a terminal and open 
 /** What to say when the link's code was used already or has run out. */
 export const LINK_USED = 'That link was already used or has run out. Run `eye board` in a terminal for a new one.';
 
+/** What to say when what was pasted is not a link from `eye board`, and not its code. */
+export const NOT_A_LINK = 'That is not a link from `eye board`. Paste the whole link, or just the code after `code=`.';
+
 /** What the board says when it has no token: the way in, or why the link just opened did not work. */
 export function noAccess(): string {
   return refusal ?? NO_ACCESS;
@@ -68,6 +71,14 @@ async function trade(code: string): Promise<string | null> {
   }
 }
 
+/** Trade the code for the token and keep it once the engine accepts it. */
+async function exchange(code: string): Promise<boolean> {
+  const t = await trade(code);
+  if (t === null || !(await accepted(t))) return false;
+  keep(t);
+  return true;
+}
+
 function keep(t: string): void {
   refusal = null;
   try {
@@ -92,8 +103,29 @@ export async function signIn(): Promise<void> {
   url.searchParams.delete('code');
   url.searchParams.delete('t');
   history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
-  const candidate = code !== null ? await trade(code) : older;
-  if (candidate && await accepted(candidate)) keep(candidate);
+  if (code !== null) await exchange(code);
+  else if (older && await accepted(older)) keep(older);
+}
+
+/** The code in what a person pasted: the whole link `eye board` printed, or just the code. */
+export function codeOf(pasted: string): string | null {
+  const text = pasted.trim();
+  try {
+    const code = new URL(text).searchParams.get('code');
+    if (code) return code;
+  } catch { /* not a link */ }
+  return /^[0-9a-f]{32}$/i.test(text) ? text : null;
+}
+
+/**
+ * The same way in as the link, for a page that was not opened with one (an installed app has storage of its
+ * own): trade what was pasted. Null when the token is kept, else what to tell the person.
+ */
+export async function signInWith(pasted: string): Promise<string | null> {
+  const code = codeOf(pasted);
+  if (code === null) return NOT_A_LINK;
+  refusal = null;
+  return (await exchange(code)) ? null : noAccess();
 }
 
 /** The engine did not accept the token: drop it, so the page says how to get a good one. */

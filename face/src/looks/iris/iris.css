@@ -42,6 +42,11 @@ a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
 }
 .strip { display: none; }
 .err { flex: none; padding: 10px 16px; background: var(--accent); color: var(--on-accent); font: 600 15px/1.3 var(--f-body); border-bottom: var(--hair) solid var(--rule); }
+.paste { padding-inline: 16px; border-bottom: var(--hair) solid var(--rule); }
+.paste input { background: var(--paper); color: var(--ink); border: var(--hair) solid var(--rule); padding: 9px 11px; font: 400 17px/1.3 var(--f-body); }
+.paste input:focus { outline: 0; border-color: var(--ink); box-shadow: inset 0 0 0 var(--hair) var(--ink); }
+.paste input::placeholder { color: var(--mute); opacity: 1; }
+.paste .pastemsg { font: 600 15px/1.35 var(--f-body); }
 
 /* ───────── header: one row of cells ───────── */
 /* z-index: its own layer for the scale under it, above the board (its popover hangs over the lanes), below panels and menus */

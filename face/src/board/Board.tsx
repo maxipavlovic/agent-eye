@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import type { Store } from '../store';
+import { token } from '../data/auth';
 import type { Column } from '../api/types';
 import { projects, tagOf } from './model';
 import { KeyHelpHost } from './KeyHelp';
@@ -17,6 +18,7 @@ import { useLayout } from './layout';
 import { Results } from './Results';
 import { Toasts } from './Toasts';
 import { NightHost } from './Night';
+import { PasteLink } from './Paste';
 import { HoursHost } from './Hours';
 import { SettingsHost } from './Settings';
 import { UsageHost } from './Usage';
@@ -71,6 +73,7 @@ export function Board({ store }: { store: Store }) {
       <div class="strip" />
       {b && !searching && !fresh && <ProjectBar store={store} total={all.length} ps={ps} filter={f} setFilter={(k) => { filter.value = k; }} />}
       {store.error.value && <div class="err">ERROR · {store.error.value}</div>}
+      {store.error.value && !token() && <PasteLink />}
       {searching ? (
         <Results store={store} />
       ) : fresh ? (
