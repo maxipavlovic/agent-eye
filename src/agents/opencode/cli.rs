@@ -3,11 +3,12 @@
 //! (`lockdown.rs`).
 
 use super::{lockdown, store, OpenCode};
+use crate::agents::headless::{self, Exit};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -48,7 +49,7 @@ impl OpenCode {
         if let Some(c) = cwd {
             cmd.current_dir(c);
         }
-        to_end(cmd, &self.executable_path(), args)
+        to_end(cmd, args)
     }
 
     /// The names of the MCP servers OpenCode's config declares for a run in `dir`, read by OpenCode
@@ -123,43 +124,21 @@ pub(super) fn titled<'a>(list: &'a str, title: &str) -> Vec<&'a str> {
 
 /// Run an `opencode <args>` command to its end; its stdout. One that takes more than a minute is
 /// stopped.
-fn to_end(mut cmd: Command, exe: &str, args: &[&str]) -> Result<String> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
-    let out = child.stdout.take().map(crate::agents::headless::drain);
-    let err = child.stderr.take().map(crate::agents::headless::drain);
-    let start = Instant::now();
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if start.elapsed() > TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!(
-                "`opencode {}` timed out",
-                args.first().copied().unwrap_or("")
-            );
-        }
-        std::thread::sleep(Duration::from_millis(30));
-    };
-    let out = out
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-    let err = err
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
+fn to_end(cmd: Command, args: &[&str]) -> Result<String> {
+    let run = headless::run(cmd, None, TIMEOUT)?.with_context(|| {
+        format!(
+            "`opencode {}` timed out",
+            args.first().copied().unwrap_or("")
+        )
+    })?;
     anyhow::ensure!(
-        status.success(),
-        "`opencode {}` failed ({status}): {}",
+        Exit::Success.accepts(&run),
+        "`opencode {}` failed ({}): {}",
         args.join(" "),
-        crate::util::head_chars(String::from_utf8_lossy(&err).trim(), 300)
+        run.status,
+        crate::util::head_chars(run.stderr_text().trim(), 300)
     );
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    Ok(run.stdout_text())
 }
 
 /// The names of the MCP servers a run of `exe` in `dir` would start when it keeps the project's
@@ -172,5 +151,5 @@ pub fn mcp_servers_for_run(exe: &str, dir: &Path) -> Result<Vec<String>> {
         .current_dir(dir)
         .env(lockdown::CONFIG_VAR, lockdown::config(&[]))
         .envs([lockdown::NO_UPDATE]);
-    lockdown::mcp_names(&to_end(cmd, exe, &args)?)
+    lockdown::mcp_names(&to_end(cmd, &args)?)
 }

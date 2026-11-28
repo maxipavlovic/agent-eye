@@ -9,13 +9,12 @@
 //! has nothing to drive. Checked on a real OpenCode 2.3.2 (`docs/security.md`).
 
 use super::{lockdown, OpenCode};
-use crate::agents::headless::{drain, unfenced};
+use crate::agents::headless::{self, unfenced, Exit};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -316,44 +315,17 @@ fn run_once(
     dir: &Path,
     timeout: Duration,
 ) -> Result<String> {
-    let mut child = ask_command(c, model, q)
-        .current_dir(dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("starting `{}` (is it on PATH?)", c.executable_path()))?;
-    let mut input = child.stdin.take().context("no stdin")?;
-    let writer = std::thread::spawn(move || {
-        let _ = input.write_all(prompt.as_bytes());
-    });
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
-    let start = Instant::now();
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if start.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("opencode timed out after {}s", timeout.as_secs());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let _ = writer.join();
-    let out = out
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-    let err = err
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
+    let mut cmd = ask_command(c, model, q);
+    cmd.current_dir(dir);
+    let run = headless::run(cmd, Some(prompt), timeout)?
+        .with_context(|| format!("opencode timed out after {}s", timeout.as_secs()))?;
     anyhow::ensure!(
-        status.success(),
-        "opencode exited with {status}: {}",
-        head_chars(String::from_utf8_lossy(&err).trim(), 300)
+        Exit::Success.accepts(&run),
+        "opencode exited with {}: {}",
+        run.status,
+        head_chars(run.stderr_text().trim(), 300)
     );
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    Ok(run.stdout_text())
 }
 
 /// Ask OpenCode one structured question. See the module comment.

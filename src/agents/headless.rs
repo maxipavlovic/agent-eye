@@ -1,17 +1,110 @@
-//! What the adapters' headless runs have in common: reading a child's pipes and the JSON in a
-//! reply.
+//! What the adapters' headless runs have in common: running a child with a time limit, and the
+//! JSON in a reply.
 
+use anyhow::{Context, Result};
 use serde_json::Value;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Write};
+use std::process::{Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// How often a running child is asked whether it has ended.
+const POLL: Duration = Duration::from_millis(30);
 
 /// Read a pipe to its end on a thread of its own, so a child that fills it never stalls.
-pub(super) fn drain<R: Read + Send + 'static>(r: R) -> JoinHandle<Vec<u8>> {
+fn drain<R: Read + Send + 'static>(r: R) -> JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut v = Vec::new();
         let _ = BufReader::new(r).read_to_end(&mut v);
         v
     })
+}
+
+/// What a child that ended on its own left behind.
+pub(super) struct Run {
+    pub status: ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+impl Run {
+    pub fn stdout_text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+}
+
+/// What an adapter counts as a run that went well. Each call site names its own rule.
+#[derive(Clone, Copy)]
+pub(super) enum Exit {
+    /// Only a zero exit status.
+    Success,
+    /// A zero exit status, or any output on stdout: the answer is read from it either way.
+    SuccessOrOutput,
+}
+
+impl Exit {
+    pub fn accepts(self, run: &Run) -> bool {
+        match self {
+            Exit::Success => run.status.success(),
+            Exit::SuccessOrOutput => run.status.success() || !run.stdout.is_empty(),
+        }
+    }
+}
+
+/// Run `cmd` with `stdin` as its input (none when `None`) and wait for it, at most `timeout`.
+/// `None` means it took longer: it was killed and reaped. The caller judges the exit with an
+/// [`Exit`].
+///
+/// The input goes in on a thread of its own, so a prompt larger than the pipe never blocks the
+/// wait; both output pipes are read as the child writes, so a chatty child never stalls on them.
+pub(super) fn run(
+    mut cmd: Command,
+    stdin: Option<String>,
+    timeout: Duration,
+) -> Result<Option<Run>> {
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = cmd.spawn().with_context(|| {
+        format!(
+            "starting `{}` (is it on PATH?)",
+            cmd.get_program().to_string_lossy()
+        )
+    })?;
+    let writer = child.stdin.take().zip(stdin).map(|(mut pipe, text)| {
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(text.as_bytes());
+        })
+    });
+    let out = child.stdout.take().map(drain);
+    let err = child.stderr.take().map(drain);
+    let start = Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if start.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(POLL);
+    };
+    let _ = writer.map(JoinHandle::join);
+    let bytes = |h: Option<JoinHandle<Vec<u8>>>| h.map(|h| h.join().unwrap_or_default());
+    Ok(Some(Run {
+        status,
+        stdout: bytes(out).unwrap_or_default(),
+        stderr: bytes(err).unwrap_or_default(),
+    }))
 }
 
 /// A reply without the code fence it may be wrapped in.
@@ -44,6 +137,104 @@ mod tests {
         assert!(json_in("Sure! {\"a\":1}").is_err());
         assert!(json_in("").is_err());
         assert_eq!(unfenced("Sure! {\"a\":1}"), "Sure! {\"a\":1}");
+    }
+
+    fn sh(script: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        cmd
+    }
+
+    fn finished(cmd: Command, stdin: Option<&str>) -> Run {
+        run(cmd, stdin.map(String::from), Duration::from_secs(30))
+            .unwrap()
+            .expect("the child ended in time")
+    }
+
+    #[test]
+    fn a_child_that_outlives_its_time_is_killed_and_reaped() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let mut cmd = sh(r#"echo $$ > "$0"; exec sleep 60"#);
+        cmd.arg(&pid_file);
+        let started = Instant::now();
+        let ended = run(cmd, None, Duration::from_secs(1)).unwrap();
+        assert!(ended.is_none(), "an answer that never came is no answer");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the wait ended with the kill, not with the sleep"
+        );
+        // a zombie would still answer signal 0: only a child that was waited for is gone
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let gone = !sh(r#"kill -0 "$0" 2>/dev/null"#)
+            .arg(pid.trim())
+            .status()
+            .unwrap()
+            .success();
+        assert!(gone, "process {} is still there", pid.trim());
+    }
+
+    #[test]
+    fn a_prompt_larger_than_the_pipe_goes_in_while_the_answer_comes_out() {
+        // `cat` stops reading while its own output is not read: a runner that wrote the prompt
+        // first and read afterwards would stall on both ends
+        let prompt: String = "0123456789abcdef".repeat(1 << 16);
+        let run = finished(Command::new("cat"), Some(&prompt));
+        assert!(run.status.success());
+        assert_eq!(run.stdout.len(), 1 << 20);
+        assert_eq!(run.stdout_text(), prompt);
+    }
+
+    #[test]
+    fn a_child_with_no_input_gets_a_closed_stdin() {
+        let run = finished(Command::new("cat"), None);
+        assert!(run.status.success());
+        assert!(run.stdout.is_empty());
+    }
+
+    #[test]
+    fn a_child_that_closes_stdout_early_is_waited_for_to_the_end() {
+        let run = finished(sh("exec 1>&-; sleep 0.3; echo late >&2; exit 3"), None);
+        assert_eq!(run.status.code(), Some(3));
+        assert!(run.stdout.is_empty());
+        assert_eq!(run.stderr_text(), "late\n", "what came after stdout closed");
+    }
+
+    #[test]
+    fn a_child_that_writes_a_lot_to_stderr_does_not_stall() {
+        let run = finished(sh("head -c 4194304 /dev/zero >&2; echo done"), None);
+        assert!(run.status.success());
+        assert_eq!(run.stderr.len(), 4 << 20);
+        assert_eq!(run.stdout_text(), "done\n");
+    }
+
+    #[test]
+    fn a_failed_exit_with_output_is_taken_only_by_the_rule_that_says_so() {
+        let answered_then_failed = finished(sh("echo answer; exit 1"), None);
+        assert!(!Exit::Success.accepts(&answered_then_failed));
+        assert!(Exit::SuccessOrOutput.accepts(&answered_then_failed));
+        let failed = finished(sh("echo oops >&2; exit 1"), None);
+        assert!(!Exit::Success.accepts(&failed));
+        assert!(!Exit::SuccessOrOutput.accepts(&failed));
+        let silent = finished(sh("exit 0"), None);
+        assert!(Exit::Success.accepts(&silent));
+        assert!(Exit::SuccessOrOutput.accepts(&silent));
+    }
+
+    #[test]
+    fn a_program_that_is_not_there_is_named_in_the_error() {
+        let e = run(
+            Command::new("/nonexistent/eye-test-program"),
+            None,
+            Duration::from_secs(1),
+        )
+        .err()
+        .expect("nothing to run")
+        .to_string();
+        assert_eq!(
+            e,
+            "starting `/nonexistent/eye-test-program` (is it on PATH?)"
+        );
     }
 
     #[test]

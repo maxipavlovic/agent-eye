@@ -1,13 +1,12 @@
 //! Summaries through `codex exec`: one question, answered once, leaving nothing behind in Codex.
 
 use super::Codex;
-use crate::agents::headless::{drain, json_in};
+use crate::agents::headless::{self, json_in, Exit};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid};
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
-use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -113,42 +112,15 @@ impl Drop for Scratch {
 
 /// Run `exe args` in `dir` with `stdin` as its input; what it printed on stderr when it failed.
 fn run(exe: &str, args: &[String], dir: &Path, stdin: String, timeout: Duration) -> Result<()> {
-    let mut child = Command::new(exe)
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
-    let mut input = child.stdin.take().context("no stdin")?;
-    // written on its own thread: a prompt larger than the pipe must not block the wait below
-    let writer = std::thread::spawn(move || {
-        let _ = input.write_all(stdin.as_bytes());
-    });
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
-    let start = Instant::now();
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if start.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("codex timed out after {}s", timeout.as_secs());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let _ = writer.join();
-    let _ = out.map(|h| h.join());
-    let err = err
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
+    let mut cmd = Command::new(exe);
+    cmd.args(args).current_dir(dir);
+    let run = headless::run(cmd, Some(stdin), timeout)?
+        .with_context(|| format!("codex timed out after {}s", timeout.as_secs()))?;
     anyhow::ensure!(
-        status.success(),
-        "codex exited with {status}: {}",
-        head_chars(String::from_utf8_lossy(&err).trim(), 300)
+        Exit::Success.accepts(&run),
+        "codex exited with {}: {}",
+        run.status,
+        head_chars(run.stderr_text().trim(), 300)
     );
     Ok(())
 }

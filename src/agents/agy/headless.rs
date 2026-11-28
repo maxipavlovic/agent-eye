@@ -7,7 +7,7 @@
 
 use super::files::{self, ASK_PREFIX, BRAIN};
 use super::Agy;
-use crate::agents::headless::{drain, json_in};
+use crate::agents::headless::{self, json_in, Exit};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::{head_chars, new_uuid, valid_session_id};
 use anyhow::{Context, Result};
@@ -15,9 +15,8 @@ use serde_json::{json, Value};
 use std::fs::File;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Instant;
 
 /// The file in the work folder that one question at a time holds (`flock`).
 const GATE: &str = "agy-ask.lock";
@@ -169,38 +168,17 @@ pub fn ask(a: &Agy, req: &HeadlessRequest) -> Result<HeadlessReply> {
         prompt.insert_str(0, "Task: ");
     }
     let args = command_args(prompt, req.schema, req.model);
-    let exe = a.executable_path();
     let started = Instant::now();
-    let mut child = Command::new(&exe)
-        .args(&args)
-        .current_dir(&scratch.path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if started.elapsed() > req.timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("agy timed out after {}s", req.timeout.as_secs());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let text = |h: Option<JoinHandle<Vec<u8>>>| {
-        String::from_utf8_lossy(&h.map(|h| h.join().unwrap_or_default()).unwrap_or_default())
-            .into_owned()
-    };
-    let (out, err) = (text(out), text(err));
+    let mut cmd = Command::new(a.executable_path());
+    cmd.args(&args).current_dir(&scratch.path);
+    let run = headless::run(cmd, None, req.timeout)?
+        .with_context(|| format!("agy timed out after {}s", req.timeout.as_secs()))?;
+    let (out, err) = (run.stdout_text(), run.stderr_text());
     scratch.conversation = conversation_of(&out);
     anyhow::ensure!(
-        status.success(),
-        "agy exited with {status}: {}",
+        Exit::Success.accepts(&run),
+        "agy exited with {}: {}",
+        run.status,
         head_chars(err.trim(), 300)
     );
     reply_of(&out, started.elapsed().as_millis() as i64)
@@ -218,6 +196,7 @@ fn conversation_of(stdout: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn the_flags_that_stop_tools_are_in_the_command() {

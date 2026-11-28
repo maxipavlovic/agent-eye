@@ -2,13 +2,12 @@
 //! from an empty folder, keeps no transcript, loads no tools, MCP servers or hooks.
 
 use super::Claude;
-use crate::agents::headless::drain;
+use crate::agents::headless::{self, Exit};
 use crate::agents::{HeadlessReply, HeadlessRequest};
 use crate::util::head_chars;
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 /// Read what the `claude -p --output-format json` run printed: the structured answer and the
 /// numbers around it.
@@ -59,41 +58,18 @@ fn args(req: &HeadlessRequest) -> Vec<String> {
 
 /// Run `claude -p` on a request and return what it printed.
 fn run(c: &Claude, req: &HeadlessRequest) -> Result<String> {
-    let mut child = Command::new(c.executable_path())
-        .args(args(req))
-        .current_dir(req.work_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("starting `claude` (is it on PATH?)")?;
-    let out = child.stdout.take().map(drain);
-    let err = child.stderr.take().map(drain);
-    let start = Instant::now();
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if start.elapsed() > req.timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("claude timed out after {}s", req.timeout.as_secs());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let out = out
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-    let err = err
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-    if !status.success() && out.is_empty() {
-        anyhow::bail!(
-            "claude exited with {status}: {}",
-            head_chars(&String::from_utf8_lossy(&err), 300)
-        );
-    }
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    let mut cmd = Command::new(c.executable_path());
+    cmd.args(args(req)).current_dir(req.work_dir);
+    let run = headless::run(cmd, None, req.timeout)?
+        .with_context(|| format!("claude timed out after {}s", req.timeout.as_secs()))?;
+    // an answer on stdout counts even when claude exits with an error afterwards
+    anyhow::ensure!(
+        Exit::SuccessOrOutput.accepts(&run),
+        "claude exited with {}: {}",
+        run.status,
+        head_chars(&run.stderr_text(), 300)
+    );
+    Ok(run.stdout_text())
 }
 
 /// Ask Claude Code one structured question and read the answer.
@@ -146,5 +122,45 @@ mod tests {
         let settings: serde_json::Value = serde_json::from_str(value("--settings")).unwrap();
         assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(settings["autoMemoryEnabled"], false);
+    }
+
+    /// What `run` makes of a `claude` that does `body`, with `timeout` to do it.
+    fn run_stub(body: &str, timeout: std::time::Duration) -> Result<String> {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("claude-stub");
+        std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let c = Claude::new(t.path().join("home")).with_executable(&exe.to_string_lossy());
+        let schema = serde_json::json!({});
+        let req = HeadlessRequest {
+            model: "m",
+            system: "sys",
+            input: "in",
+            schema: &schema,
+            work_dir: t.path(),
+            timeout,
+        };
+        run(&c, &req)
+    }
+
+    /// Claude's own rule: an error exit after the answer was printed still has an answer.
+    #[test]
+    fn a_failed_exit_counts_only_when_claude_printed_something() {
+        let one_second = std::time::Duration::from_secs(1);
+        assert_eq!(run_stub("printf '{}'", one_second).unwrap(), "{}");
+        assert_eq!(run_stub("printf '{}'; exit 1", one_second).unwrap(), "{}");
+        let e = run_stub("echo no good >&2; exit 2", one_second).unwrap_err();
+        let e = e.to_string();
+        assert!(
+            e.starts_with("claude exited with ") && e.ends_with("no good\n"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_claude_that_takes_too_long_is_stopped_and_says_so() {
+        let e = run_stub("exec sleep 60", std::time::Duration::from_secs(1)).unwrap_err();
+        assert_eq!(e.to_string(), "claude timed out after 1s");
     }
 }
