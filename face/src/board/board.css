@@ -283,3 +283,68 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .lefto .dloose { margin: 16px 0 0; }
 .lefto .dloose li { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 .lefto .dloose .ll { flex: 1 1 260px; min-width: 0; font-size: 16px; }
+
+/* Rules the looks used to carry word for word, kept in the order they had there. They come after every rule above, as they did in the
+   looks, so each still wins over a shared rule of its weight. */
+@keyframes blink { 50% { opacity: .15; } }
+.accs { display: flex; flex-wrap: wrap; gap: 8px; }
+.col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.top { display: flex; gap: 10px; align-items: flex-start; }
+.rclock { flex: none; display: inline-flex; }
+.welcome { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px 24px 96px; text-align: center; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0 0; font: 400 16px var(--f-body); color: var(--mute); }
+.recap { margin: 0; max-width: 66ch; border-left: var(--line-heavy); padding: 2px 0 2px 14px; font: 500 17px/1.55 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dtopics, .kids, .og ul { list-style: none; margin: 0; padding: 0; }
+.dtopics span { display: block; font: 400 16px/1.5 var(--f-body); margin-top: 3px; }
+.prompt { margin: 0 0 12px; max-width: 66ch; padding: 3px 0 3px 14px; border-left: var(--line-heavy); font: 400 16px/1.5 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.wstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.when { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 16px 28px; margin-bottom: 18px; }
+.dpick { width: max-content; border: var(--line); padding: 8px 8px 6px; }
+.dphead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.modal .tfield input[aria-invalid] { border-color: var(--accent); }
+@media (max-width: 560px) {
+  .when { grid-template-columns: minmax(0, 1fr); }
+  .dpick { width: auto; }
+  .dpgrid { width: 100%; }
+}
+@media (pointer: coarse) {
+  .card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .ctx button { min-height: 44px; }
+}
+.dloose { list-style: none; margin: 0 0 14px; padding: 0; }
+.druns { list-style: none; margin: 0; padding: 0; }
+@media (hover: none) {
+  .foldmark { visibility: visible; }
+}
+@media (max-width: 1200px), (pointer: coarse) {
+  .btn.sm { min-height: 40px; }
+  .menu button { min-height: 44px; }
+  .card.row { min-height: 44px; }
+}
+@media (max-width: 1100px) {
+  .gridview { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); }
+}
+@media (max-width: 900px) {
+  .gridview { grid-template-columns: minmax(0, 1fr); }
+  .ngrid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .pagewrap::before { display: none; }
+  .rgrid { grid-template-columns: minmax(0, 1fr); }
+  .toast { max-width: none; }
+}
+.toks dd b { font-weight: 600; }
+.conv { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; max-width: 66ch; }
+.msg.you { border-left: var(--line-heavy); padding: 3px 0 3px 14px; }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 6px; }
+@media (max-width: 1200px), (pointer: coarse) {
+  .fchips button { min-height: 40px; }
+}
+.ubars, .ulimits { list-style: none; margin: 0; padding: 0; font: 400 17px/1.5 var(--f-body); }
+@media (max-width: 640px) {
+  .ubars .utrack { grid-column: 1 / -1; order: 3; }
+}
+.nset { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 0 0 12px; }
+.nrun { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; font: 400 17px/1.4 var(--f-body); }
+.nrun dt { font-weight: 600; }
+.nlim { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lacts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.nline { margin: 18px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font: 400 17px/1.45 var(--f-body); }
