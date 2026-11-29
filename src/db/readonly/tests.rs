@@ -1,3 +1,4 @@
+use super::super::SCHEMA_VERSION;
 use super::*;
 use crate::locked::{as_root, Locked};
 use std::os::unix::fs::PermissionsExt;
@@ -235,7 +236,7 @@ fn a_writable_database_is_opened_for_writing_and_upgraded_as_before() {
     assert!(!db.is_read_only());
     assert_eq!(
         db.meta_get("schema_version").unwrap().as_deref(),
-        Some("18")
+        Some(SCHEMA_VERSION.to_string().as_str())
     );
     db.set_hidden("s1", Some(true)).unwrap();
 }

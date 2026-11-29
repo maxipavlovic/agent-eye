@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 /// The schema version this build writes; older databases are migrated on open.
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS session(id TEXT PRIMARY KEY, agent TEXT NOT NULL DEFAULT 'claude', project_dir TEXT, cwd TEXT, repo_root TEXT, title TEXT, title_source TEXT,
@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS turn_state(session_id TEXT PRIMARY KEY, unreadable IN
 CREATE TABLE IF NOT EXISTS correction(session_id TEXT NOT NULL, prompt_ts INTEGER NOT NULL, verdict TEXT, phrase TEXT, model TEXT,
   judged_at INTEGER, input_hash TEXT, PRIMARY KEY(session_id, prompt_ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS idle_span(start_ms INTEGER PRIMARY KEY, end_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tool_day(session_id TEXT NOT NULL, day TEXT NOT NULL, agent TEXT NOT NULL, tool TEXT NOT NULL, sub INTEGER NOT NULL DEFAULT 0,
+  calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0, declined INTEGER NOT NULL DEFAULT 0,
+  interrupted INTEGER NOT NULL DEFAULT 0, unknown INTEGER NOT NULL DEFAULT 0, out_bytes INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(session_id, day, tool, sub)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_tool_day_day ON tool_day(day);
+CREATE TABLE IF NOT EXISTS program_day(session_id TEXT NOT NULL, day TEXT NOT NULL, program TEXT NOT NULL, lines INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(session_id, day, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS context_seen(session_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 1,
+  chars INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, kind, name)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS tool_state(session_id TEXT PRIMARY KEY, unreadable INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS decision_state(session_id TEXT PRIMARY KEY, messages INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS memory_day(day TEXT NOT NULL, agent TEXT NOT NULL, store TEXT NOT NULL, lines INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, agent, store)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_stream_session ON stream(session_id);
 CREATE INDEX IF NOT EXISTS idx_output_session ON output(session_id);
 CREATE INDEX IF NOT EXISTS idx_event_session ON event(session_id);
@@ -226,6 +239,11 @@ impl Db {
             crate::turns::store::drop_unindexed(&self.conn)?;
             self.meta_set("turns_unindexed_dropped", "1")?;
         }
+        // v19: `tool_day`, `program_day`, `context_seen`, `tool_state` and `memory_day` (what the
+        // sessions did and carried) are created with the schema above. They start empty; sessions
+        // without tool calls get them from `tools::backfill`, from their transcripts. An older build
+        // ignores them. `decision_state` (how many messages of a session the decisions pass has
+        // read) is created empty with them and filled by a later part.
         if cur == 1 || (cur > 0 && cur < 4) {
             // v2 keeps pending tool_use ids and Jira candidates, v4 token counts: re-read every
             // transcript once.

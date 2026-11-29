@@ -1,0 +1,179 @@
+use super::*;
+use crate::db::Db;
+
+const D0: i64 = 20_000 * 86_400_000;
+
+fn call(ts: i64, tool: &str, outcome: ToolOutcome, programs: &[&str]) -> ToolCall {
+    ToolCall {
+        ts,
+        tool: tool.into(),
+        outcome,
+        programs: programs.iter().map(|p| p.to_string()).collect(),
+        out_bytes: 10,
+    }
+}
+
+/// `(tool, sub, calls, errors, blocked, declined, interrupted, unknown, out_bytes)` of a session.
+type Row = (String, i64, i64, i64, i64, i64, i64, i64, i64);
+
+fn rows(db: &Db, sid: &str) -> Vec<Row> {
+    db.conn
+        .prepare(
+            "SELECT tool, sub, calls, errors, blocked, declined, interrupted, unknown, out_bytes
+             FROM tool_day WHERE session_id=?1 ORDER BY tool, sub",
+        )
+        .unwrap()
+        .query_map([sid], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn programs(db: &Db, sid: &str) -> Vec<(String, i64)> {
+    db.conn
+        .prepare("SELECT program, lines FROM program_day WHERE session_id=?1 ORDER BY program")
+        .unwrap()
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[test]
+fn a_session_that_was_not_counted_ignores_an_incremental_read() {
+    let db = Db::open_memory().unwrap();
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[call(D0, "Bash", ToolOutcome::Ok, &["git"])],
+        false,
+    )
+    .unwrap();
+    assert!(!is_counted(&db.conn, "s").unwrap());
+    assert!(rows(&db, "s").is_empty() && programs(&db, "s").is_empty());
+}
+
+#[test]
+fn every_outcome_lands_in_its_own_column_and_every_call_in_calls() {
+    let db = Db::open_memory().unwrap();
+    let calls: Vec<ToolCall> = ToolOutcome::ALL
+        .iter()
+        .map(|o| call(D0 + 1, "Bash", *o, &[]))
+        .collect();
+    replace(&db.conn, "claude", "s", &calls, &[]).unwrap();
+    assert_eq!(
+        rows(&db, "s"),
+        vec![("Bash".to_string(), 0, 6, 1, 1, 1, 1, 1, 60)]
+    );
+}
+
+#[test]
+fn a_replacing_store_counts_the_session_and_a_later_read_adds_to_it() {
+    let db = Db::open_memory().unwrap();
+    let a = call(D0, "Bash", ToolOutcome::Ok, &["git", "head"]);
+    replace(&db.conn, "claude", "s", &[a.clone()], &[]).unwrap();
+    add(&db.conn, "claude", "s", &[a.clone()], false).unwrap();
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[call(D0, "Bash", ToolOutcome::Error, &["git"])],
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&db, "s"),
+        vec![
+            ("Bash".to_string(), 0, 2, 0, 0, 0, 0, 0, 20),
+            ("Bash".to_string(), 1, 1, 1, 0, 0, 0, 0, 10),
+        ]
+    );
+    // each program once per line that ran it
+    assert_eq!(
+        programs(&db, "s"),
+        vec![("git".to_string(), 3), ("head".to_string(), 2)]
+    );
+    replace(&db.conn, "claude", "s", &[a], &[]).unwrap();
+    assert_eq!(rows(&db, "s").len(), 1);
+}
+
+#[test]
+fn storing_the_same_whole_session_twice_adds_nothing() {
+    let db = Db::open_memory().unwrap();
+    let calls = [
+        call(D0, "Bash", ToolOutcome::Ok, &["ls"]),
+        call(D0 + 86_400_000, "Read", ToolOutcome::Ok, &[]),
+    ];
+    replace(&db.conn, "claude", "s", &calls, &calls[..1]).unwrap();
+    let once = (rows(&db, "s"), programs(&db, "s"));
+    replace(&db.conn, "claude", "s", &calls, &calls[..1]).unwrap();
+    assert_eq!((rows(&db, "s"), programs(&db, "s")), once);
+}
+
+#[test]
+fn calls_are_split_by_local_day_and_the_offset_moves_a_late_call() {
+    let mut d = Daily::default();
+    let late = D0 + 23 * 3_600_000;
+    let calls = [call(late, "Bash", ToolOutcome::Ok, &[])];
+    d.add(&calls, false, &|_| 0);
+    d.add(&calls, false, &|_| 2 * 3_600_000);
+    let days: Vec<&String> = d.tools.keys().map(|k| &k.0).collect();
+    assert_eq!(days.len(), 2);
+    assert_ne!(days[0], days[1]);
+}
+
+#[test]
+fn an_unreadable_session_ignores_incremental_reads_until_invalidated() {
+    let db = Db::open_memory().unwrap();
+    mark_unreadable(&db.conn, "s").unwrap();
+    assert!(is_counted(&db.conn, "s").unwrap());
+    let c = [call(D0, "Bash", ToolOutcome::Ok, &["ls"])];
+    add(&db.conn, "claude", "s", &c, false).unwrap();
+    assert!(rows(&db, "s").is_empty());
+    invalidate(&db.conn, "s").unwrap();
+    assert!(!is_counted(&db.conn, "s").unwrap());
+}
+
+#[test]
+fn invalidating_drops_the_rows_the_programs_and_the_state() {
+    let db = Db::open_memory().unwrap();
+    replace(
+        &db.conn,
+        "claude",
+        "s",
+        &[call(D0, "Bash", ToolOutcome::Ok, &["ls"])],
+        &[],
+    )
+    .unwrap();
+    invalidate(&db.conn, "s").unwrap();
+    assert!(rows(&db, "s").is_empty() && programs(&db, "s").is_empty());
+    assert!(!is_counted(&db.conn, "s").unwrap());
+}
+
+#[test]
+fn a_tool_name_that_is_too_long_is_cut() {
+    let db = Db::open_memory().unwrap();
+    let long = "x".repeat(500);
+    replace(
+        &db.conn,
+        "claude",
+        "s",
+        &[call(D0, &long, ToolOutcome::Unknown, &[])],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(rows(&db, "s")[0].0.chars().count(), MAX_TOOL_NAME);
+}
