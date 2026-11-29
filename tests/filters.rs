@@ -47,6 +47,16 @@ fn session(claude: &Path, n: u32, cwd: &str, entrypoint: &str, marker: &str) {
         line("assistant", 1, r#"[{"type":"text","text":"done"}]"#),
         line("user", 2, &format!(r#""no, that is wrong, {marker}""#)),
         line("assistant", 3, r#"[{"type":"text","text":"sorry"}]"#),
+        line(
+            "assistant",
+            4,
+            r#"[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls && git status"}}]"#,
+        ),
+        line(
+            "user",
+            5,
+            r#"[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]"#,
+        ),
     ]
     .join("\n");
     std::fs::write(dir.join(format!("{}.jsonl", id(n))), text + "\n").unwrap();
@@ -78,7 +88,7 @@ fn rows(db: &Db, ids: &[u32]) -> Vec<(String, i64)> {
             _ => continue,
         };
         // the back-fills' note that they have been to a session: it is how an excluded one is not asked for again
-        if t == "turn_state" || t == "worked_state" {
+        if matches!(t.as_str(), "turn_state" | "worked_state" | "tool_state") {
             continue;
         }
         for n in ids {
@@ -128,7 +138,15 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
     // the clock's other writers: the pass first, then the summaries; each is asked only about
     // sessions it may read
     let log = |n: &str| std::fs::read_to_string(bin.join("calls.log")).is_ok_and(|t| t.contains(n));
-    for table in ["turn", "turn_state", "worked_hour", "worked_state"] {
+    for table in [
+        "turn",
+        "turn_state",
+        "worked_hour",
+        "worked_state",
+        "tool_day",
+        "program_day",
+        "tool_state",
+    ] {
         db.conn
             .execute(&format!("DELETE FROM {table}"), [])
             .unwrap();
@@ -136,7 +154,9 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
     let before = rows(&db, &[2, 3, 4]);
     agent_eye::turns::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     agent_eye::worked::backfill::run_all(&mut db, &paths, &cfg).unwrap();
+    agent_eye::tools::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     scan(&mut db, &cfg, true).unwrap();
+    agent_eye::tools::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     let agents = agent_eye::agents::enabled(&cfg);
     agent_eye::clock::pass::run(&db, &paths, &cfg, &agents, 1_793_600_000_000, &mut |_| {})
         .unwrap();
@@ -163,6 +183,21 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
         assert!(!log(gone), "the summaries were asked about {gone}");
     }
     assert_eq!(rows(&db, &[2, 3, 4]), before);
+    // the user's own session got its tool calls from the back-fill; the excluded ones got none
+    let calls = |n: u32| -> i64 {
+        db.conn
+            .query_row(
+                "SELECT COALESCE(sum(calls),0) FROM tool_day WHERE session_id=?1",
+                [id(n)],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (calls(1), calls(2), calls(3), calls(4)),
+        (1, 0, 0, 0),
+        "tool calls of the user's own session, and of those left out"
+    );
     // headless: read for the record, never judged
     let judged: i64 = db
         .conn

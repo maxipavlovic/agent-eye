@@ -32,6 +32,25 @@ fn merging_adds_new_sessions_takes_newer_rows_and_adds_only_new_ideas() {
             [S2],
         )
         .unwrap();
+    // what the session did and carried travels with it, as its turns do
+    for (db, id, calls) in [(&da, S2, 7), (&da, S1, 5), (&dc, S1, 1)] {
+        for q in [
+            "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls) VALUES(?1,'2026-11-01','claude','Bash',0,?2)",
+            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,'2026-11-01','git',?2)",
+            "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,'server','Slack',?2,900)",
+        ] {
+            db.conn.execute(q, rusqlite::params![id, calls]).unwrap();
+        }
+        db.conn
+            .execute("INSERT INTO tool_state(session_id) VALUES(?1)", [id])
+            .unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO decision_state(session_id, messages, at) VALUES(?1, ?2, 1)",
+                rusqlite::params![id, calls],
+            )
+            .unwrap();
+    }
     // night runs belong to the machine that ran them: here S1 and S2 were continued by runs, and
     // C has a run of its own for S1
     for (db, session, folder) in [
@@ -116,6 +135,33 @@ fn merging_adds_new_sessions_takes_newer_rows_and_adds_only_new_ideas() {
         ),
         1
     );
+    // a new session brings its tool calls and what it carried, a newer one replaces them
+    let of = |table: &str, col: &str, id: &str| -> i64 {
+        db.conn
+            .query_row(
+                &format!("SELECT COALESCE(sum({col}),0) FROM {table} WHERE session_id='{id}'"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(of("tool_day", "calls", S2), 7);
+    assert_eq!(of("program_day", "lines", S2), 7);
+    assert_eq!(of("context_seen", "items", S2), 7);
+    assert_eq!(
+        count(
+            &db,
+            &format!("SELECT COUNT(*) FROM tool_state WHERE session_id='{S2}'")
+        ),
+        1
+    );
+    assert_eq!(of("decision_state", "messages", S2), 7);
+    assert_eq!(
+        of("tool_day", "calls", S1),
+        5,
+        "replaced, not added to the local 1"
+    );
+    assert_eq!(of("decision_state", "messages", S1), 5);
     // a pre-import snapshot was made, and the archive files came across
     assert!(backup::list(&backup::dir(&c.paths))
         .iter()

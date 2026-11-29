@@ -106,6 +106,34 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
         "INSERT INTO correction(session_id, prompt_ts, verdict) VALUES(?1, 1, 'fix')",
         [CLAUDE_A],
     );
+    // what the sessions did and carried (schema 19), for the session and for another one
+    for id in [CLAUDE_A, CLAUDE_B] {
+        sql(
+            &w.db.conn,
+            "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls) VALUES(?1,'2026-11-01','claude','Bash',0,3)",
+            [id],
+        );
+        sql(
+            &w.db.conn,
+            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,'2026-11-01','git',2)",
+            [id],
+        );
+        sql(
+            &w.db.conn,
+            "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,'server','Slack',9,900)",
+            [id],
+        );
+        sql(
+            &w.db.conn,
+            "INSERT INTO tool_state(session_id) VALUES(?1)",
+            [id],
+        );
+        sql(
+            &w.db.conn,
+            "INSERT INTO decision_state(session_id, messages, at) VALUES(?1, 4, 1)",
+            [id],
+        );
+    }
     assert!(
         w.rows("worked_hour", CLAUDE_A) > 0
             || w.rows("usage_day", CLAUDE_A) > 0
@@ -143,8 +171,22 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
         "correction",
         "loose",
         "jira_cand",
+        "tool_day",
+        "program_day",
+        "context_seen",
+        "tool_state",
+        "decision_state",
     ] {
         assert_eq!(w.rows(t, CLAUDE_A), 0, "{t}");
+    }
+    for t in [
+        "tool_day",
+        "program_day",
+        "context_seen",
+        "tool_state",
+        "decision_state",
+    ] {
+        assert_eq!(w.rows(t, CLAUDE_B), 1, "another session's {t} stays");
     }
     assert!(!archive_a.exists(), "eye's archive copy goes");
     assert!(archive_b.exists(), "another session's copy stays");
