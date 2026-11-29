@@ -128,6 +128,35 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn usage_msgs(&self, _path: &Path) -> Result<Vec<UsageMsg>> {
         Ok(vec![])
     }
+    /// The tool calls of the transcript at `path` (a session's own, or a sub-agent's), each paired
+    /// with its result and with the time it was made: the same calls `parse_transcript` reports
+    /// in `Delta::tool_calls`, read from the whole file and nothing else (the tool calls of a
+    /// session read before eye kept them). A call whose result is not in the file yet is left out:
+    /// the read that goes on from the marker pairs it. `path` exists. The default knows none.
+    fn tool_calls(&self, _path: &Path) -> Result<Vec<ToolCall>> {
+        Ok(vec![])
+    }
+    /// What the session whose transcript is at `path` loaded before its first prompt: the servers
+    /// and skills the agent listed, with their size, read from the transcript and nothing else.
+    /// `path` exists. The default knows none, which says "not reported", never "nothing loaded".
+    fn context_seen(&self, _path: &Path) -> Result<Vec<ContextItem>> {
+        Ok(vec![])
+    }
+    /// What the agent is set up to load into a session now, read from its settings and files when
+    /// asked: instructions, MCP servers and skills. The default knows none.
+    fn carried(&self) -> Vec<Carried> {
+        vec![]
+    }
+    /// The stores of memory the agent keeps now, with their size. The default knows none.
+    fn memory_stores(&self) -> Vec<MemoryStore> {
+        vec![]
+    }
+    /// The multiple-choice questions the agent asked in the transcript at `path`, each with the
+    /// answer you gave, read from the whole file and nothing else. A question with no answer yet
+    /// is `open`. `path` exists. The default knows none.
+    fn asked(&self, _path: &Path) -> Result<Vec<Asked>> {
+        Ok(vec![])
+    }
     /// What the transcript at `path` says about where its session was started (the raw value
     /// `Delta::origin_raw` carries), read from its first lines only. The default knows none.
     fn origin_raw(&self, _path: &Path) -> Option<String> {

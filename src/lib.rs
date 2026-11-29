@@ -72,6 +72,8 @@ pub mod search;
 pub mod server;
 /// Summaries of where each session stands.
 pub mod summarize;
+/// What the agents' tool calls say: how many, to which tool, and how each one ended.
+pub mod tools;
 /// The terminal picker screen.
 pub mod tui;
 /// The days a session was worked on.

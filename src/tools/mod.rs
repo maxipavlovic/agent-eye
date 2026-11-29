@@ -1,0 +1,67 @@
+//! What the agents' tool calls say about how they work: how many calls, to which tool, and how
+//! each one ended. An adapter pairs every call with its result and reports it as a [`ToolCall`]
+//! (`Agent::tool_calls`, and `Delta::tool_calls` while a session is read as it grows). The core
+//! adds them into local days per tool; it keeps names only, never arguments.
+
+use serde::{Deserialize, Serialize};
+
+/// How one tool call ended. The wording is the same for every agent; how an agent's own records
+/// map to it is in `docs/agents.md`. An agent that cannot see an outcome never reports it, which is
+/// not the same as zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolOutcome {
+    /// It ran and nothing said it failed.
+    Ok,
+    /// It ran and failed: a non-zero exit, an error result.
+    Error,
+    /// It was refused before it ran, by the agent's permission checker (auto mode), a rule or a
+    /// hook. Nobody was asked.
+    Blocked,
+    /// You said no and the agent carried on.
+    Declined,
+    /// You stopped it at the prompt: the refusal was followed by the agent's interrupt notice.
+    Interrupted,
+    /// The model called a tool that does not exist.
+    Unknown,
+}
+
+impl ToolOutcome {
+    /// Every outcome, in the order the reports list them.
+    pub const ALL: [ToolOutcome; 6] = [
+        ToolOutcome::Ok,
+        ToolOutcome::Error,
+        ToolOutcome::Blocked,
+        ToolOutcome::Declined,
+        ToolOutcome::Interrupted,
+        ToolOutcome::Unknown,
+    ];
+
+    /// The word the reports and the API use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolOutcome::Ok => "ok",
+            ToolOutcome::Error => "error",
+            ToolOutcome::Blocked => "blocked",
+            ToolOutcome::Declined => "declined",
+            ToolOutcome::Interrupted => "interrupted",
+            ToolOutcome::Unknown => "unknown",
+        }
+    }
+}
+
+/// One tool call that has its result: when it was made (Unix ms), which tool, how it ended, and
+/// what it ran. A call that has no result yet is not reported: the adapter carries it to the next
+/// read, so a call is counted once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    pub ts: i64,
+    /// The tool's name as the agent writes it (`Bash`, `mcp__<server>__<tool>`).
+    pub tool: String,
+    pub outcome: ToolOutcome,
+    /// The bare names of the programs a shell tool ran, each once per call (arguments are never
+    /// kept). Empty for a tool that is not a shell.
+    pub programs: Vec<String>,
+    /// The size of the result in bytes: what the call put back into the context.
+    pub out_bytes: i64,
+}

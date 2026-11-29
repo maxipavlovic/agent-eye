@@ -5,6 +5,7 @@
 pub use crate::activity::{BgTask, LoopInfo, Signals};
 pub use crate::model::Stamp;
 use crate::model::Tokens;
+pub use crate::tools::{ToolCall, ToolOutcome};
 pub use crate::turns::{TurnEvent, TurnKind};
 pub use crate::usage::{LimitWindow, PlanLimits, UsageMsg};
 pub use crate::worked::WorkEvent;
@@ -424,6 +425,126 @@ impl Check {
             msg: msg.into(),
         }
     }
+}
+
+/// What a session loaded before its first prompt, as a transcript lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ContextKind {
+    /// An MCP server and the tools it brought.
+    Server,
+    /// A skill the agent listed.
+    Skill,
+    /// The instructions the session started with (the agent's own and the project's).
+    Instructions,
+    /// The agent's built-in tools.
+    Builtin,
+}
+
+impl ContextKind {
+    /// The word stored in `context_seen`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ContextKind::Server => "server",
+            ContextKind::Skill => "skill",
+            ContextKind::Instructions => "instructions",
+            ContextKind::Builtin => "builtin",
+        }
+    }
+}
+
+/// One thing a session carried into its context, by name: a server, a skill, an instructions file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextItem {
+    pub kind: ContextKind,
+    /// A name only (`HiBob`, `eye`); never a path or a command line.
+    pub name: String,
+    /// How many tool names it brought: 1 for what has no parts.
+    pub items: i64,
+    /// The characters the model sees of it.
+    pub chars: i64,
+}
+
+/// What an agent loads into a session, as its settings and files say now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CarriedKind {
+    Instructions,
+    Memory,
+    Mcp,
+    Skill,
+}
+
+impl CarriedKind {
+    /// The word the API uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CarriedKind::Instructions => "instructions",
+            CarriedKind::Memory => "memory",
+            CarriedKind::Mcp => "mcp",
+            CarriedKind::Skill => "skill",
+        }
+    }
+}
+
+/// One thing the agent is set up to load before you type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carried {
+    pub kind: CarriedKind,
+    /// A name only, as in [`ContextItem`].
+    pub name: String,
+    /// Where it comes from: `global`, `project`, `plugin`, `connector` or `config`.
+    pub from: String,
+    /// Its size in characters when the text is there to count; None when eye cannot see it (an
+    /// MCP server's tool schemas), which is not the same as zero.
+    pub chars: Option<i64>,
+}
+
+/// One store of an agent's memory: a folder or a file the agent keeps notes in across sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryStore {
+    /// A name only (`memory index`, `project memory`); never a path.
+    pub store: String,
+    pub lines: i64,
+    pub bytes: i64,
+    pub files: i64,
+}
+
+/// How a multiple-choice question the agent asked ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskedStatus {
+    /// You picked an answer.
+    Answered,
+    /// You turned the question down.
+    Declined,
+    /// No answer is in the transcript.
+    Open,
+}
+
+impl AskedStatus {
+    /// The word stored with the question.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AskedStatus::Answered => "answered",
+            AskedStatus::Declined => "declined",
+            AskedStatus::Open => "open",
+        }
+    }
+}
+
+/// One question of a multiple-choice question the agent asked, and what you answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// `<tool call id>:<index of the question>`: the same on every read of the transcript.
+    pub key: String,
+    /// When the question was asked, Unix ms.
+    pub ts: i64,
+    pub question: String,
+    /// The short label the agent gave the question.
+    pub header: String,
+    /// What you picked: several when the question allowed more than one.
+    pub answers: Vec<String>,
+    /// What you typed beside the pick, if anything.
+    pub note: Option<String>,
+    pub status: AskedStatus,
 }
 
 #[cfg(test)]
