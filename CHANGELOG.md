@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+### Added
+
+- `eye usage --by tool` counts every tool call per tool and agent, sub-agents included, and how each ended: failed, blocked before it ran, declined by you, stopped by you, or a call to a tool that does not exist. It keeps names only, never arguments.
+
 ### Fixed
 
 - Leftovers say "started 6m ago" and "created 6m ago" (or "just now"), not "ago ago".
