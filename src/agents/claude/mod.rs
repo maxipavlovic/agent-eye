@@ -4,6 +4,7 @@
 //! `settings.json`. These files are Claude Code's own and can change with any release, so they are
 //! read defensively and `eye doctor` checks them.
 
+mod asked;
 mod commands;
 mod conversation;
 mod headless;
@@ -213,6 +214,10 @@ impl Agent for Claude {
 
     fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {
         tools::read_calls(path)
+    }
+
+    fn asked(&self, path: &Path) -> Result<Vec<Asked>> {
+        asked::read(path)
     }
 
     fn origin_raw(&self, path: &Path) -> Option<String> {

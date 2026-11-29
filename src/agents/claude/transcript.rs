@@ -7,6 +7,7 @@ use super::super::outputs::{
     scan_jira_branch, scan_jira_urls, scan_pr, Seen, RESULT_SCAN_CAP,
 };
 use super::super::{Delta, ParseOpts, PROMPTS_CAP, REPLIES_CAP};
+use super::asked::Asking;
 use super::signals::Tracker;
 use super::tools::Tools;
 use super::turns::Turns;
@@ -105,6 +106,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     let mut tracker = Tracker::resume(signals_in);
     let mut turns = Turns::resume(opts.carry);
     let mut tools = Tools::resume(opts.carry.and_then(|c| c.get("tools")), false);
+    let mut asking = Asking::resume(opts.carry);
     let mut pending: HashMap<String, Pending> = pending_in.iter().cloned().collect();
     let mut order: Vec<String> = pending_in.iter().map(|(k, _)| k.clone()).collect();
     let mut seen = Seen::new();
@@ -163,6 +165,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
         tracker.line(&v, ty);
         turns.line(&v, ty);
         tools.line(&v, ty);
+        asking.line(&v, ty);
         process(&v, ty, &mut d, &mut pending, &mut seen, opts);
         if pending.len() > order.len() || order.len() > PENDING_CAP * 4 {
             order.retain(|k| pending.contains_key(k));
@@ -184,6 +187,8 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     d.signals = Some(tracker.signals());
     let signals_out = tracker.state();
     let (turn_events, turn_out) = turns.finish();
+    let (asked, asked_out) = asking.finish();
+    d.asked = asked;
     // a prompt is what the turn reader says it is (typed, queued, a comment on a refusal)
     d.prompt_count = turn_events
         .iter()
@@ -192,12 +197,16 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     d.turns = turn_events;
     let (tool_calls, tools_out) = tools.finish();
     d.tool_calls = tool_calls;
-    if !pending_out.is_empty() || signals_out.is_some() || turn_out.is_some() || tools_out.is_some()
+    if !pending_out.is_empty()
+        || signals_out.is_some()
+        || turn_out.is_some()
+        || tools_out.is_some()
+        || asked_out.is_some()
     {
-        d.carry = Some(
-            serde_json::json!({"pending": pending_out, "signals": signals_out,
-            "turn": turn_out, "tools": tools_out}),
-        );
+        d.carry = Some(serde_json::json!({
+            "pending": pending_out, "signals": signals_out, "turn": turn_out,
+            "tools": tools_out, "asked": asked_out
+        }));
     }
     trim_front_bytes(&mut d.prompts_text, PROMPTS_CAP);
     trim_front_bytes(&mut d.replies_text, REPLIES_CAP);

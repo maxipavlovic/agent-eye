@@ -201,6 +201,10 @@ pub struct Delta {
     pub usage_msgs: Vec<UsageMsg>,
     /// The plan limits the newest message read reported, when the transcript carries them.
     pub limits: Option<PlanLimits>,
+    /// The multiple-choice questions this read settled (answered or turned down), and those still
+    /// open after it. A question can come twice, open and then settled: the store lets the
+    /// settled one win. What is new when `replaces` is false, the whole session otherwise.
+    pub asked: Vec<Asked>,
 }
 
 /// What the scanner hands to a transcript read besides the transcript itself.
@@ -537,6 +541,17 @@ impl AskedStatus {
             AskedStatus::Open => "open",
         }
     }
+
+    /// The status a stored word names; None for a word this version does not know.
+    pub fn parse(word: &str) -> Option<AskedStatus> {
+        [
+            AskedStatus::Answered,
+            AskedStatus::Declined,
+            AskedStatus::Open,
+        ]
+        .into_iter()
+        .find(|s| s.as_str() == word)
+    }
 }
 
 /// One question of a multiple-choice question the agent asked, and what you answered.
@@ -544,8 +559,11 @@ impl AskedStatus {
 pub struct Asked {
     /// `<tool call id>:<index of the question>`: the same on every read of the transcript.
     pub key: String,
-    /// When the question was asked, Unix ms.
+    /// When the question was asked, Unix ms. When the question's own line was not part of the
+    /// read (an answer that came after the read that saw it was lost), the time of the answer.
     pub ts: i64,
+    /// When you answered or turned it down, Unix ms; None while it is open.
+    pub answered_at: Option<i64>,
     pub question: String,
     /// The short label the agent gave the question.
     pub header: String,
