@@ -11,7 +11,7 @@ pub fn run(g: &Global, days: i64, by: &str, by_day: bool, json: bool) -> Result<
         return run_tools(g, days, by_day, json);
     }
     let Some(by) = report::By::parse(by) else {
-        bail!("--by takes project, folder, agent, model, session or tool, not '{by}'");
+        bail!("--by takes project, folder, agent, model or session, or tool for tool calls, not '{by}'");
     };
     if days < 1 {
         bail!("--days takes a number of days from 1");

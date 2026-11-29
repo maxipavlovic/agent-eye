@@ -297,17 +297,13 @@ fn plural(n: i64) -> &'static str {
 /// 70456 as "70,456".
 pub fn commas(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if n < 0 {
-        out.insert(0, '-');
-    }
-    out
+    let groups: Vec<&str> = digits
+        .as_bytes()
+        .rchunks(3)
+        .rev()
+        .map(|g| std::str::from_utf8(g).unwrap_or(""))
+        .collect();
+    format!("{}{}", if n < 0 { "-" } else { "" }, groups.join(","))
 }
 
 /// `part` of `whole` as a whole percent.

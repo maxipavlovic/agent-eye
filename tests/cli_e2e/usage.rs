@@ -258,5 +258,5 @@ fn usage_by_tool_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing() 
         .contains("--by-day splits the days by project or model, not by 'tool'"));
     assert!(w
         .err(&["usage", "--by", "nonsense"])
-        .contains("project, folder, agent, model, session or tool"));
+        .contains("project, folder, agent, model or session, or tool for tool calls"));
 }
