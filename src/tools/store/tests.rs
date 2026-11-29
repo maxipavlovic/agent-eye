@@ -84,8 +84,8 @@ fn every_outcome_lands_in_its_own_column_and_every_call_in_calls() {
 fn a_replacing_store_counts_the_session_and_a_later_read_adds_to_it() {
     let db = Db::open_memory().unwrap();
     let a = call(D0, "Bash", ToolOutcome::Ok, &["git", "head"]);
-    replace(&db.conn, "claude", "s", &[a.clone()], &[]).unwrap();
-    add(&db.conn, "claude", "s", &[a.clone()], false).unwrap();
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&a), &[]).unwrap();
+    add(&db.conn, "claude", "s", std::slice::from_ref(&a), false).unwrap();
     add(
         &db.conn,
         "claude",

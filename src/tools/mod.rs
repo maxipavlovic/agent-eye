@@ -3,6 +3,7 @@
 //! (`Agent::tool_calls`, and `Delta::tool_calls` while a session is read as it grows). The core
 //! adds them into local days per tool; it keeps names only, never arguments.
 
+pub mod backfill;
 pub mod programs;
 pub mod store;
 #[cfg(test)]

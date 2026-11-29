@@ -213,12 +213,17 @@ fn scan_agent(
                 crate::turns::store::record(&tx, &f.session_id, &d.turns, reset)?;
             }
         }
-        // A read that starts over leaves the session to the usage backfill (its sub-agents are
-        // counted there too); a read that goes on adds what is new.
+        // A read that starts over leaves the session to the usage and tool backfills (its
+        // sub-agents are counted there too); a read that goes on adds what is new. What is not
+        // indexed (excluded and temp folders) keeps no tool calls.
         if reset {
             crate::usage::store::invalidate(&tx, &f.session_id)?;
+            crate::tools::store::invalidate(&tx, &f.session_id)?;
         } else {
             crate::usage::store::add(&tx, &f.session_id, &d.usage_msgs)?;
+            if indexed {
+                crate::tools::store::add(&tx, agent.id(), &f.session_id, &d.tool_calls, false)?;
+            }
         }
         if let Some(l) = &d.limits {
             crate::usage::limits::record(&tx, agent.id(), l)?;
@@ -242,7 +247,7 @@ fn scan_agent(
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     for f in files {
-        children::scan(&tx, agent, f, full)?;
+        children::scan(&tx, agent, f, full, cfg)?;
     }
     // a listing that could not be read whole says nothing about the sessions it lacks
     if listing.complete {

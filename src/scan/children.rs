@@ -1,28 +1,41 @@
-//! Sub-agents of a session: one child stream each, and their token use summed into the session.
+//! Sub-agents of a session: one child stream each, their token use summed into the session and their
+//! tool calls counted with it.
 
 use crate::agents::{Agent, LastRead, SubAgents, Transcript};
+use crate::config::Config;
 use crate::db::{cursor_get, cursor_set, meta_set};
 use crate::model::Tokens;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-/// Read the sub-agents of the session in `f` (when its row exists): child streams and tokens.
-pub(super) fn scan(tx: &Connection, agent: &dyn Agent, f: &Transcript, full: bool) -> Result<()> {
+/// Read the sub-agents of the session in `f` (when its row exists): child streams and tokens, and
+/// the tool calls of a folder that is not excluded.
+pub(super) fn scan(
+    tx: &Connection,
+    agent: &dyn Agent,
+    f: &Transcript,
+    full: bool,
+    cfg: &Config,
+) -> Result<()> {
     let sub = agent.subagents(f);
     if sub.children.is_empty() && sub.transcripts.is_empty() {
         return Ok(());
     }
-    let exists: bool = tx
-        .query_row("SELECT 1 FROM session WHERE id=?1", [&f.session_id], |_| {
-            Ok(true)
-        })
-        .optional()?
-        .unwrap_or(false);
-    if !exists {
+    let row: Option<Option<String>> = tx
+        .query_row(
+            "SELECT cwd FROM session WHERE id=?1",
+            [&f.session_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(cwd) = row else {
         return Ok(());
-    }
-    tokens(tx, agent, &f.session_id, &sub, full)?;
+    };
+    // a folder excluded since the session was indexed keeps no tool calls, as the session's own
+    // reads keep none
+    let tools = !cwd.is_some_and(|c| cfg.is_excluded(&c));
+    tokens(tx, agent, &f.session_id, &sub, full, tools)?;
     for c in &sub.children {
         tx.execute(
             "INSERT INTO stream(session_id,kind,key,title,status,detail,link,sort,updated_at)
@@ -43,14 +56,16 @@ pub(super) fn scan(tx: &Connection, agent: &dyn Agent, f: &Transcript, full: boo
     Ok(())
 }
 
-/// Sum the token use of the sub-agent transcripts into `session.tok_sub`. Each one keeps its own
-/// cursor and counts (`subtok:<path>` in meta), so only what is new is read again.
+/// Sum the token use of the sub-agent transcripts into `session.tok_sub`, and add their tool calls
+/// when `tools`. Each one keeps its own cursor and counts (`subtok:<path>` in meta), so only what is
+/// new is read again.
 fn tokens(
     tx: &Connection,
     agent: &dyn Agent,
     sid: &str,
     sub: &SubAgents,
     full: bool,
+    tools: bool,
 ) -> Result<()> {
     #[derive(Default, Serialize, Deserialize)]
     struct Acc {
@@ -97,6 +112,9 @@ fn tokens(
                 stale = true;
             } else {
                 crate::usage::store::add(tx, sid, &read.msgs)?;
+                if tools {
+                    crate::tools::store::add(tx, agent.id(), sid, &read.tool_calls, true)?;
+                }
             }
             acc.tokens.add(&read.tokens);
             acc.last_id = read.last_id;
@@ -107,6 +125,7 @@ fn tokens(
     }
     if stale {
         crate::usage::store::invalidate(tx, sid)?;
+        crate::tools::store::invalidate(tx, sid)?;
     }
     if any {
         tx.execute(

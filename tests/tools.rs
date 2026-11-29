@@ -1,0 +1,438 @@
+//! Tool calls from the files to the database: the normal read of a session and its sub-agents, the
+//! backfill of sessions an older eye already read (from the transcript, its sub-agents, or the
+//! archive copy), and the rule that keeps a call from being counted twice, whichever of the two
+//! comes first and wherever the first read stopped.
+
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
+use agent_eye::config::Config;
+use agent_eye::scan::scan;
+use agent_eye::tools::backfill;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use world::World;
+
+const SID: &str = "cccccccc-0000-4000-8000-000000000007";
+const MAIN: &str = include_str!("fixtures/claude-tools.jsonl");
+const SUB: &str = include_str!("fixtures/claude-tools-sub.jsonl");
+
+/// A Claude Code session whose transcript is `main` and whose sub-agent's is `sub`, in a temp folder
+/// eye is told to index.
+fn env(main: &str, sub: &str) -> World {
+    let tmp = tempfile::tempdir().unwrap();
+    let claude = tmp.path().join("claude");
+    let proj = claude.join("projects/-tmp-demo");
+    std::fs::create_dir_all(proj.join(SID).join("subagents")).unwrap();
+    std::fs::write(proj.join(format!("{SID}.jsonl")), main).unwrap();
+    std::fs::write(proj.join(SID).join("subagents/agent-1.jsonl"), sub).unwrap();
+    World::around(tmp, claude.clone(), |paths| {
+        let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
+        // the test's sessions live in temp folders, which eye leaves out by default
+        cfg.exclude.temp = false;
+        cfg.override_agent_dir("claude", claude);
+        cfg
+    })
+}
+
+/// The first `n` lines of `text`, each with its line break.
+fn head(text: &str, n: usize) -> String {
+    text.lines().take(n).map(|l| format!("{l}\n")).collect()
+}
+
+fn tail(text: &str, n: usize) -> String {
+    text.lines().skip(n).map(|l| format!("{l}\n")).collect()
+}
+
+impl World {
+    fn transcript(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(format!("{SID}.jsonl"))
+    }
+
+    fn sub(&self) -> PathBuf {
+        self.dir
+            .join("projects/-tmp-demo")
+            .join(SID)
+            .join("subagents/agent-1.jsonl")
+    }
+
+    /// The database as it was before schema 19: sessions read, no tool calls.
+    fn forget_tools(&self) {
+        for t in ["tool_day", "program_day", "tool_state"] {
+            self.db
+                .conn
+                .execute(&format!("DELETE FROM {t}"), [])
+                .unwrap();
+        }
+    }
+
+    fn backfill(&mut self) -> backfill::Pass {
+        backfill::run_all(&mut self.db, &self.paths, &self.cfg).unwrap()
+    }
+
+    /// The session's calls by tool and `sub`, whatever day: `(tool, sub, calls, errors, blocked,
+    /// declined, interrupted, unknown, out_bytes)`.
+    fn calls(&self) -> Vec<(String, i64, [i64; 7])> {
+        self.db
+            .conn
+            .prepare(
+                "SELECT tool, sub, sum(calls), sum(errors), sum(blocked), sum(declined), sum(interrupted),
+                        sum(unknown), sum(out_bytes) FROM tool_day WHERE session_id=?1
+                 GROUP BY tool, sub ORDER BY tool, sub",
+            )
+            .unwrap()
+            .query_map([SID], |r| {
+                let mut n = [0; 7];
+                for (i, v) in n.iter_mut().enumerate() {
+                    *v = r.get(i + 2)?;
+                }
+                Ok((r.get(0)?, r.get(1)?, n))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn programs(&self) -> Vec<(String, i64)> {
+        self.db
+            .conn
+            .prepare(
+                "SELECT program, sum(lines) FROM program_day WHERE session_id=?1 GROUP BY program ORDER BY program",
+            )
+            .unwrap()
+            .query_map([SID], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn all_rows(&self) -> i64 {
+        ["tool_day", "program_day", "tool_state"]
+            .iter()
+            .map(|t| {
+                self.db
+                    .conn
+                    .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .unwrap()
+            })
+            .sum()
+    }
+}
+
+fn append(path: &Path, text: &str) {
+    let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    f.write_all(text.as_bytes()).unwrap();
+}
+
+/// What the fixtures hold once every call has its result: 13 calls of the session's own and 3 of
+/// its sub-agent (each file ends with a call that has none yet).
+fn the_fixtures() -> Vec<(String, i64, [i64; 7])> {
+    let row = |tool: &str, sub: i64, n: [i64; 7]| (tool.to_string(), sub, n);
+    vec![
+        row("Agent", 0, [1, 0, 0, 0, 0, 0, 27]),
+        row("Bash", 0, [8, 4, 2, 0, 1, 0, 0]).with_bytes(),
+        row("Bash", 1, [1, 0, 0, 0, 0, 0, 2]),
+        row("Edit", 0, [1, 0, 0, 1, 0, 0, 0]).with_bytes(),
+        row("Read", 1, [1, 0, 0, 0, 0, 0, 12]),
+        row("WebSearch", 1, [1, 1, 0, 0, 0, 0, 27]),
+        row("bash", 0, [1, 0, 0, 0, 0, 1, 0]).with_bytes(),
+        row(
+            "mcp__claude_ai_Gmail__search_threads",
+            0,
+            [1, 1, 0, 0, 0, 0, 0],
+        )
+        .with_bytes(),
+        row(
+            "mcp__claude_ai_Slack__slack_search_public",
+            0,
+            [1, 0, 0, 0, 0, 0, 9],
+        ),
+    ]
+}
+
+/// The sizes of results are not what these tests are about: take them from the store.
+trait WithBytes {
+    fn with_bytes(self) -> Self;
+}
+
+impl WithBytes for (String, i64, [i64; 7]) {
+    fn with_bytes(mut self) -> Self {
+        self.2[6] = -1;
+        self
+    }
+}
+
+/// Rows with the size column set aside where the expectation says `-1`.
+fn matching(got: &[(String, i64, [i64; 7])]) -> Vec<(String, i64, [i64; 7])> {
+    let want = the_fixtures();
+    got.iter()
+        .zip(&want)
+        .map(|(g, w)| {
+            let mut g = g.clone();
+            if w.2[6] == -1 {
+                g.2[6] = -1;
+            }
+            g
+        })
+        .collect()
+}
+
+#[test]
+fn a_session_read_for_the_first_time_is_counted_by_the_backfill_with_its_sub_agents() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    // a first read leaves the session to the backfill
+    assert_eq!(e.all_rows(), 0);
+    assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 1);
+    let pass = e.backfill();
+    assert_eq!((pass.counted, pass.unreadable, pass.left), (1, 0, 0));
+    assert_eq!(matching(&e.calls()), the_fixtures());
+    // a name is counted once per line that ran it
+    let programs: Vec<(String, i64)> = [
+        ("(script)", 1),
+        ("cat", 1),
+        ("echo", 1),
+        ("git", 2),
+        ("grep", 1),
+        ("head", 1),
+        ("ls", 1),
+        ("make", 1),
+        ("npm", 1),
+        ("python3", 1),
+        ("rm", 1),
+        ("sleep", 1),
+        ("tail", 1),
+        ("wc", 1),
+    ]
+    .iter()
+    .map(|(p, n)| (p.to_string(), *n))
+    .collect();
+    assert_eq!(e.programs(), programs);
+    // done once: another pass finds nothing, and writes the mark
+    assert_eq!(e.backfill().counted, 0);
+    assert!(e.db.meta_get(backfill::DONE_KEY).unwrap().is_some());
+}
+
+#[test]
+fn a_scan_that_finds_nothing_new_changes_nothing() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.backfill();
+    let before = (e.calls(), e.programs());
+    e.scan();
+    e.scan();
+    scan(&mut e.db, &e.cfg, false).unwrap();
+    assert_eq!((e.calls(), e.programs()), before);
+}
+
+#[test]
+fn a_counted_session_that_grows_gets_only_what_is_new_from_the_normal_read() {
+    let whole = {
+        let mut e = env(MAIN, SUB);
+        e.scan();
+        e.backfill();
+        e.calls()
+    };
+    let mut e = env(&head(MAIN, 12), &head(SUB, 4));
+    e.scan();
+    e.backfill();
+    assert_ne!(e.calls(), whole);
+    append(&e.transcript(), &tail(MAIN, 12));
+    append(&e.sub(), &tail(SUB, 4));
+    e.scan();
+    assert_eq!(e.calls(), whole);
+    e.scan();
+    assert_eq!(e.calls(), whole);
+}
+
+/// What a session that was read, lost its tool calls (as before the upgrade) and then grew holds
+/// when the whole files are read at once.
+fn whole_read() -> Vec<(String, i64, [i64; 7])> {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.backfill();
+    e.calls()
+}
+
+/// A session read up to `main_at` lines of its transcript and `sub_at` of its sub-agent's, without
+/// tool calls, that then grew by the rest.
+fn grown_without_tools(main_at: usize, sub_at: usize) -> World {
+    let e = env(&head(MAIN, main_at), &head(SUB, sub_at));
+    let mut e = e;
+    e.scan();
+    e.forget_tools();
+    append(&e.transcript(), &tail(MAIN, main_at));
+    append(&e.sub(), &tail(SUB, sub_at));
+    e
+}
+
+/// Every order of the scan, the backfill and a file that grows: each gives the whole read.
+fn assert_every_order_gives(whole: &[(String, i64, [i64; 7])], main_at: usize, sub_at: usize) {
+    let at = format!("main split after line {main_at}, sub-agent after {sub_at}");
+    // the scan first: it adds nothing to a session without tool calls, the backfill then reads it whole
+    let mut e = grown_without_tools(main_at, sub_at);
+    e.scan();
+    e.backfill();
+    e.scan();
+    assert_eq!(e.calls(), whole, "scan first, {at}");
+
+    // the backfill first: it waits for the scan if that has not read the new lines yet
+    let mut e = grown_without_tools(main_at, sub_at);
+    e.backfill();
+    e.scan();
+    e.backfill();
+    e.scan();
+    assert_eq!(e.calls(), whole, "backfill first, {at}");
+
+    // counted early, the rest read by the normal read
+    let mut e = env(&head(MAIN, main_at), &head(SUB, sub_at));
+    e.scan();
+    e.backfill();
+    append(&e.transcript(), &tail(MAIN, main_at));
+    append(&e.sub(), &tail(SUB, sub_at));
+    e.scan();
+    e.backfill();
+    e.scan();
+    assert_eq!(e.calls(), whole, "counted early, {at}");
+}
+
+#[test]
+fn a_session_that_grew_before_the_backfill_got_to_it_is_counted_once_whichever_comes_first() {
+    let whole = whole_read();
+    // wherever the first read of the session's own transcript stopped
+    for at in 1..MAIN.lines().count() {
+        assert_every_order_gives(&whole, at, SUB.lines().count());
+    }
+    // and wherever the first read of the sub-agent's stopped
+    for at in 1..SUB.lines().count() {
+        assert_every_order_gives(&whole, MAIN.lines().count(), at);
+    }
+    // both in the middle
+    assert_every_order_gives(&whole, 22, 3);
+}
+
+#[test]
+fn a_session_in_a_folder_excluded_after_it_was_indexed_gets_no_calls_from_the_backfill() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.cfg.exclude.paths = vec!["/tmp/demo".into()];
+    assert_eq!(e.backfill().counted, 1);
+    assert_eq!(e.calls(), vec![]);
+    assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
+}
+
+#[test]
+fn a_folder_excluded_after_a_session_was_counted_adds_no_more_calls() {
+    let mut e = env(&head(MAIN, 12), &head(SUB, 4));
+    e.scan();
+    e.backfill();
+    let before = e.calls();
+    e.cfg.exclude.paths = vec!["/tmp/demo".into()];
+    append(&e.transcript(), &tail(MAIN, 12));
+    append(&e.sub(), &tail(SUB, 4));
+    e.scan();
+    assert_eq!(e.calls(), before);
+}
+
+#[test]
+fn a_full_scan_and_a_rewritten_transcript_leave_the_session_to_the_backfill_again() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.backfill();
+    scan(&mut e.db, &e.cfg, true).unwrap();
+    assert_eq!(e.all_rows(), 0, "a full scan starts over");
+    e.backfill();
+    assert_eq!(matching(&e.calls()), the_fixtures());
+
+    // shorter than before: the adapter reads it again from the start
+    std::fs::write(e.transcript(), head(MAIN, 4)).unwrap();
+    e.scan();
+    assert!(
+        e.calls().iter().all(|c| c.1 == 1),
+        "the session's own calls are gone"
+    );
+    e.backfill();
+    let own: i64 = e.calls().iter().filter(|c| c.1 == 0).map(|c| c.2[0]).sum();
+    assert_eq!(own, 1, "one call with its result in the first four lines");
+}
+
+#[test]
+fn an_old_session_gets_its_calls_from_its_files_and_nothing_else_changes() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    let cursors = |e: &World| -> Vec<String> {
+        e.db.conn
+            .prepare("SELECT path||'|'||COALESCE(marker,'') FROM cursor ORDER BY path")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let before = cursors(&e);
+    e.forget_tools();
+    e.backfill();
+    assert_eq!(cursors(&e), before);
+    assert_eq!(matching(&e.calls()), the_fixtures());
+}
+
+#[test]
+fn a_session_whose_transcript_is_gone_is_counted_from_its_archive_copy_without_its_sub_agents() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    let agents = e.agents();
+    agent_eye::archive::archive_all(&e.db, &e.paths, &agents, &e.cfg).unwrap();
+    e.forget_tools();
+    std::fs::remove_file(e.transcript()).unwrap();
+    std::fs::remove_dir_all(e.dir.join("projects/-tmp-demo").join(SID)).unwrap();
+    e.scan();
+    assert_eq!(e.backfill().counted, 1);
+    let own: i64 = e.calls().iter().filter(|c| c.1 == 0).map(|c| c.2[0]).sum();
+    let sub: i64 = e.calls().iter().filter(|c| c.1 == 1).map(|c| c.2[0]).sum();
+    assert_eq!((own, sub), (13, 0));
+    assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
+}
+
+#[test]
+fn a_sub_agent_file_the_scan_has_not_read_yet_makes_the_backfill_wait() {
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.forget_tools();
+    // a second sub-agent appears after the scan
+    std::fs::write(
+        e.dir
+            .join("projects/-tmp-demo")
+            .join(SID)
+            .join("subagents/agent-2.jsonl"),
+        SUB,
+    )
+    .unwrap();
+    assert_eq!(e.backfill().counted, 0);
+    assert_eq!(e.all_rows(), 0);
+    e.scan();
+    assert_eq!(e.backfill().counted, 1);
+    let sub: i64 = e.calls().iter().filter(|c| c.1 == 1).map(|c| c.2[0]).sum();
+    assert_eq!(sub, 6);
+}
+
+#[test]
+fn an_unreadable_session_is_marked_and_not_asked_for_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut e = env(MAIN, SUB);
+    e.scan();
+    e.forget_tools();
+    std::fs::set_permissions(e.transcript(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(e.transcript()).is_ok() {
+        return; // running as root: nothing is unreadable
+    }
+    let pass = e.backfill();
+    assert_eq!((pass.counted, pass.unreadable), (0, 1));
+    assert_eq!(e.backfill().unreadable, 0);
+    assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
+    assert_eq!(e.all_rows(), 1, "only the mark");
+}

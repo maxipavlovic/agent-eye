@@ -10,6 +10,7 @@ use crate::paths::Paths;
 use crate::quiet::Quiet;
 use crate::scan;
 use crate::summarize;
+use crate::tools;
 use crate::turns;
 use crate::usage;
 use crate::util::{now_ms, short_id};
@@ -46,7 +47,7 @@ pub(super) fn loose_round(paths: &Paths, cfg: &Config) {
     }
 }
 
-/// One batch of the usage-by-day backfill (and then of the turn events). It runs in its own thread, never in the 2 s tick: a
+/// One batch of the usage-by-day backfill (and then of the turn events and the tool calls). It runs in its own thread, never in the 2 s tick: a
 /// large transcript is read while the database's write lock is held, and the tick's hook drain
 /// would wait behind it.
 pub(super) fn usage_round(paths: &Paths, cfg: &Config) {
@@ -70,6 +71,9 @@ pub(super) fn usage_round(paths: &Paths, cfg: &Config) {
         Err(e) => log(paths, &format!("usage by day: {e:#}")),
     }
     if let Some(line) = turns::backfill::round(paths, cfg) {
+        log(paths, &line);
+    }
+    if let Some(line) = tools::backfill::round(paths, cfg) {
         log(paths, &line);
     }
 }
