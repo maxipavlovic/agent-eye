@@ -5,6 +5,7 @@
 
 pub mod backfill;
 pub mod programs;
+pub mod report;
 pub mod store;
 #[cfg(test)]
 pub mod testing;

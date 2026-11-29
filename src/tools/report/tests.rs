@@ -1,0 +1,338 @@
+use super::*;
+use crate::config::Config;
+
+/// 2026-11-20 12:00 UTC, in the middle of the days the rows use.
+const NOW: i64 = 1_795_176_000_000;
+
+fn cfg() -> Config {
+    Config::parse("[agents]\nenabled = [\"claude\"]\n[exclude]\ntemp = false\n").unwrap()
+}
+
+fn session(db: &Db, id: &str, agent: &str, cwd: &str) {
+    db.conn
+        .execute(
+            "INSERT INTO session(id, agent, cwd, first_prompt, prompt_count) VALUES(?1,?2,?3,'build the thing',5)",
+            params![id, agent, cwd],
+        )
+        .unwrap();
+}
+
+/// A day of one tool of a session: `[calls, errors, blocked, declined, interrupted, unknown]`.
+fn day(db: &Db, sid: &str, day: &str, tool: &str, sub: i64, n: [i64; 6]) {
+    let agent: String = db
+        .conn
+        .query_row("SELECT agent FROM session WHERE id=?1", [sid], |r| r.get(0))
+        .unwrap_or_else(|_| "claude".into());
+    db.conn
+        .execute(
+            "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls, errors, blocked, declined, interrupted, unknown, out_bytes)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?6*100)",
+            params![sid, day, agent, tool, sub, n[0], n[1], n[2], n[3], n[4], n[5]],
+        )
+        .unwrap();
+}
+
+fn program(db: &Db, sid: &str, day: &str, program: &str, lines: i64) {
+    db.conn
+        .execute(
+            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,?2,?3,?4)",
+            params![sid, day, program, lines],
+        )
+        .unwrap();
+}
+
+fn build(db: &Db, cfg: &Config, days: i64) -> Report {
+    super::build(db, cfg, days, NOW, &|_| 0).unwrap()
+}
+
+/// Two sessions, a main thread and a sub-agent, an MCP tool, and a name that never ran.
+fn world() -> Db {
+    let db = Db::open_memory().unwrap();
+    session(&db, "a", "claude", "/work/a");
+    session(&db, "b", "claude", "/work/b");
+    day(&db, "a", "2026-11-20", "Bash", 0, [10, 1, 1, 0, 0, 0]);
+    day(&db, "a", "2026-11-20", "Bash", 1, [30, 2, 0, 1, 0, 0]);
+    day(&db, "b", "2026-11-19", "Bash", 1, [60, 3, 0, 0, 1, 0]);
+    day(&db, "b", "2026-11-19", "Read", 0, [5, 0, 0, 0, 0, 0]);
+    day(
+        &db,
+        "b",
+        "2026-11-19",
+        "mcp__claude_ai_Slack__slack_search_public",
+        0,
+        [2, 0, 0, 0, 0, 0],
+    );
+    day(&db, "b", "2026-11-19", "bash", 0, [3, 3, 0, 0, 0, 3]);
+    db
+}
+
+#[test]
+fn the_report_adds_calls_per_tool_and_agent_and_counts_the_calls_inside_sub_agents() {
+    let r = build(&world(), &cfg(), 7);
+    assert_eq!(
+        (r.from.as_str(), r.to.as_str()),
+        ("2026-11-14", "2026-11-20")
+    );
+    assert_eq!(r.agents.len(), 1);
+    let a = &r.agents[0];
+    assert_eq!(
+        (
+            a.counts.calls,
+            a.counts.errors,
+            a.counts.blocked,
+            a.counts.declined
+        ),
+        (110, 9, 1, 1)
+    );
+    assert_eq!(
+        (a.counts.interrupted, a.counts.unknown, a.sub_calls),
+        (1, 3, 90)
+    );
+    assert!((a.sub_share() - 90.0 / 110.0).abs() < 1e-9);
+    // most calls first, ties by name
+    let order: Vec<(&str, i64, i64)> = r
+        .tools
+        .iter()
+        .map(|t| (t.tool.as_str(), t.counts.calls, t.sub_calls))
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            ("Bash", 100, 90),
+            ("Read", 5, 0),
+            ("bash", 3, 0),
+            ("mcp__claude_ai_Slack__slack_search_public", 2, 0),
+        ]
+    );
+    assert_eq!(r.tools[0].counts.out_bytes, 10_000);
+}
+
+#[test]
+fn the_window_counts_only_its_days() {
+    let db = world();
+    assert_eq!(build(&db, &cfg(), 1).agents[0].counts.calls, 40);
+    assert_eq!(build(&db, &cfg(), 2).agents[0].counts.calls, 110);
+    day(&db, "a", "2026-10-01", "Bash", 0, [1000, 0, 0, 0, 0, 0]);
+    assert_eq!(build(&db, &cfg(), 30).agents[0].counts.calls, 110);
+    assert_eq!(build(&db, &cfg(), 90).agents[0].counts.calls, 1110);
+    assert!(build(&Db::open_memory().unwrap(), &cfg(), 7)
+        .tools
+        .is_empty());
+}
+
+#[test]
+fn a_tool_is_builtin_mcp_or_a_name_that_never_ran() {
+    let r = build(&world(), &cfg(), 7);
+    let kind = |t: &str| {
+        r.tools
+            .iter()
+            .find(|x| x.tool == t)
+            .map(|x| (x.kind, x.server.clone()))
+    };
+    assert_eq!(kind("Bash"), Some(("builtin", None)));
+    assert_eq!(kind("bash"), Some(("unknown", None)));
+    assert_eq!(
+        kind("mcp__claude_ai_Slack__slack_search_public"),
+        Some(("mcp", Some("Slack".to_string())))
+    );
+}
+
+#[test]
+fn the_name_of_an_mcp_server_is_the_one_people_know() {
+    for (tool, want) in [
+        ("mcp__claude_ai_Slack__slack_send_message", Some("Slack")),
+        ("mcp__claude_ai_Claude_Docs__batch", Some("Claude Docs")),
+        ("mcp__plugin_slack_slack__slack_read", Some("slack")),
+        (
+            "mcp__plugin_cloudblue-company_devops-brain__ask",
+            Some("devops-brain"),
+        ),
+        ("mcp__Zapier-MCP__authenticate", Some("Zapier-MCP")),
+        ("mcp__docs__search", Some("docs")),
+        ("Bash", None),
+        ("mcp_nothing", None),
+    ] {
+        assert_eq!(mcp_server(tool).as_deref(), want, "{tool}");
+    }
+}
+
+#[test]
+fn sessions_the_lists_leave_out_are_in_no_number() {
+    let db = world();
+    let all = build(&db, &cfg(), 7).agents[0].counts.calls;
+    let calls_after = |db: &Db, cfg: &Config| build(db, cfg, 7).agents[0].counts.calls;
+    // hidden by hand
+    db.conn
+        .execute("UPDATE session SET hidden=1 WHERE id='a'", [])
+        .unwrap();
+    assert_eq!(calls_after(&db, &cfg()), all - 40);
+    db.conn
+        .execute("UPDATE session SET hidden=NULL WHERE id='a'", [])
+        .unwrap();
+    // a quiet origin counts only while `[board] quiet` lists it
+    db.conn
+        .execute("UPDATE session SET origin='headless' WHERE id='a'", [])
+        .unwrap();
+    assert_eq!(calls_after(&db, &cfg()), all);
+    let quiet = Config::parse(
+        "[agents]\nenabled = [\"claude\"]\n[exclude]\ntemp = false\n[board]\nquiet = [\"headless\"]\n",
+    )
+    .unwrap();
+    assert_eq!(calls_after(&db, &quiet), all - 40);
+    // a folder excluded since
+    let mut excluded = cfg();
+    excluded.exclude.paths = vec!["/work/b".into()];
+    assert_eq!(calls_after(&db, &excluded), 40);
+    // a session of an agent that is switched off
+    session(&db, "c", "codex", "/work/c");
+    day(
+        &db,
+        "c",
+        "2026-11-20",
+        "exec_command",
+        0,
+        [7, 0, 0, 0, 0, 0],
+    );
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(r.agents.len(), 1);
+    assert_eq!(r.agents[0].agent, "claude");
+    // a session an older eye forgot leaves its rows behind, and they are in no number
+    db.conn
+        .execute("DELETE FROM session WHERE id='b'", [])
+        .unwrap();
+    assert_eq!(calls_after(&db, &cfg()), 40);
+}
+
+#[test]
+fn programs_add_up_across_sessions_most_lines_first() {
+    let db = world();
+    program(&db, "a", "2026-11-20", "git", 5);
+    program(&db, "b", "2026-11-19", "git", 4);
+    program(&db, "b", "2026-11-19", "ls", 9);
+    program(&db, "b", "2026-11-19", "(script)", 9);
+    program(&db, "b", "2026-01-01", "old", 99);
+    let r = build(&db, &cfg(), 7);
+    let got: Vec<(&str, i64)> = r
+        .programs
+        .iter()
+        .map(|p| (p.program.as_str(), p.lines))
+        .collect();
+    assert_eq!(got, vec![("(script)", 9), ("git", 9), ("ls", 9)]);
+    // hidden sessions' programs are left out too
+    db.conn
+        .execute("UPDATE session SET hidden=1 WHERE id='b'", [])
+        .unwrap();
+    let r = build(&db, &cfg(), 7);
+    let got: Vec<(&str, i64)> = r
+        .programs
+        .iter()
+        .map(|p| (p.program.as_str(), p.lines))
+        .collect();
+    assert_eq!(got, vec![("git", 5)]);
+}
+
+#[test]
+fn the_programs_listed_are_capped() {
+    let db = world();
+    for i in 0..MAX_PROGRAMS + 20 {
+        program(&db, "a", "2026-11-20", &format!("p{i:03}"), 1);
+    }
+    assert_eq!(build(&db, &cfg(), 7).programs.len(), MAX_PROGRAMS);
+}
+
+#[test]
+fn the_sentence_says_what_matters_and_leaves_out_what_is_zero() {
+    let row = |c: Counts, sub: i64| AgentRow {
+        agent: "claude".into(),
+        counts: c,
+        sub_calls: sub,
+    };
+    let c = |calls, errors, blocked, declined, interrupted, unknown| Counts {
+        calls,
+        errors,
+        blocked,
+        declined,
+        interrupted,
+        unknown,
+        out_bytes: 0,
+    };
+    assert_eq!(
+        row(c(70_456, 1_900, 51, 0, 0, 0), 52_137).text(),
+        "70,456 calls, 74% inside sub-agents. 2.7% failed, 51 blocked."
+    );
+    assert_eq!(
+        row(c(100, 0, 0, 3, 2, 1), 0).text(),
+        "100 calls. 3 declined, 2 stopped by you, 1 to tools that do not exist."
+    );
+    assert_eq!(row(c(1, 0, 0, 0, 0, 0), 0).text(), "1 call.");
+    assert_eq!(row(c(0, 0, 0, 0, 0, 0), 0).text(), "0 calls.");
+    // one failure in a hundred thousand is still shown as a failure
+    assert_eq!(
+        row(c(100_000, 1, 0, 0, 0, 0), 0).text(),
+        "100,000 calls. 0.1% failed."
+    );
+}
+
+#[test]
+fn numbers_and_sizes_read_as_people_write_them() {
+    assert_eq!(commas(0), "0");
+    assert_eq!(commas(999), "999");
+    assert_eq!(commas(1_000), "1,000");
+    assert_eq!(commas(70_456), "70,456");
+    assert_eq!(commas(1_234_567_890), "1,234,567,890");
+    assert_eq!(bytes_text(950), "950 B");
+    assert_eq!(bytes_text(2_048), "2 KB");
+    assert_eq!(bytes_text(5_452_595), "5.2 MB");
+    assert_eq!(bytes_text(3 * 1024 * 1024 * 1024), "3.0 GB");
+}
+
+#[test]
+fn the_json_has_the_documented_fields() {
+    let j = build(&world(), &cfg(), 7).json();
+    for k in [
+        "days",
+        "from",
+        "to",
+        "agents",
+        "tools",
+        "programs",
+        "backfill_left",
+    ] {
+        assert!(j.get(k).is_some(), "{k}");
+    }
+    let a = &j["agents"][0];
+    for k in [
+        "agent",
+        "calls",
+        "errors",
+        "blocked",
+        "declined",
+        "interrupted",
+        "unknown",
+        "out_bytes",
+        "sub_calls",
+        "sub_share",
+        "text",
+    ] {
+        assert!(a.get(k).is_some(), "agents.{k}");
+    }
+    let t = &j["tools"][0];
+    for k in [
+        "agent",
+        "tool",
+        "kind",
+        "server",
+        "calls",
+        "errors",
+        "blocked",
+        "declined",
+        "interrupted",
+        "unknown",
+        "out_bytes",
+        "sub_calls",
+    ] {
+        assert!(t.get(k).is_some(), "tools.{k}");
+    }
+    assert_eq!(j["agents"][0]["sub_share"], 0.818);
+    assert_eq!(j["tools"][0]["server"], Value::Null);
+}

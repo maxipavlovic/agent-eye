@@ -1,13 +1,17 @@
 //! `eye usage`: what the sessions of the last days used and cost, and where the plan limits stand.
 
 use super::Global;
+use crate::tools;
 use crate::usage::{backfill, prices, report, series};
 use crate::util::{fmt_tokens, now_ms, printable};
 use anyhow::{bail, Result};
 
 pub fn run(g: &Global, days: i64, by: &str, by_day: bool, json: bool) -> Result<()> {
+    if by == "tool" {
+        return run_tools(g, days, by_day, json);
+    }
     let Some(by) = report::By::parse(by) else {
-        bail!("--by takes project, folder, agent, model or session, not '{by}'");
+        bail!("--by takes project, folder, agent, model, session or tool, not '{by}'");
     };
     if days < 1 {
         bail!("--days takes a number of days from 1");
@@ -154,4 +158,107 @@ fn display_name(by: report::By, row: &report::Row) -> String {
         }
         _ => name,
     }
+}
+
+/// The tool rows `--by tool` prints; the rest are counted in a line.
+const TOOL_ROWS: usize = 25;
+
+/// `eye usage --by tool`: the tool calls of the last days, with how each ended, sub-agents
+/// included.
+fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
+    if days < 1 {
+        bail!("--days takes a number of days from 1");
+    }
+    if by_day {
+        bail!("--by-day splits the days by project or model, not by 'tool'");
+    }
+    let mut env = g.open_reading()?;
+    // Sessions read before tool calls were kept are counted now, so the numbers are whole. A
+    // database that cannot be written shows what the daemon has counted.
+    if !env.db.is_read_only() {
+        tools::backfill::run_all(&mut env.db, &env.paths, &env.cfg)?;
+    }
+    let r = tools::report::build(
+        &env.db,
+        &env.cfg,
+        days,
+        now_ms(),
+        &crate::worked::summary::local_offset_ms,
+    )?;
+    if json {
+        println!("{}", r.json());
+        return Ok(());
+    }
+    println!(
+        "{} to {} ({} day{}), by tool",
+        r.from,
+        r.to,
+        r.days,
+        if r.days == 1 { "" } else { "s" }
+    );
+    if r.tools.is_empty() {
+        println!("no tool calls in this window");
+    }
+    for a in &r.agents {
+        println!("{}: {}", env.agents.short_name(&a.agent), a.text());
+    }
+    if r.tools.is_empty() {
+        return Ok(());
+    }
+    let many = r.agents.len() > 1;
+    let name = |t: &tools::report::ToolRow| {
+        let tool = printable(&t.tool).replace('\n', " ");
+        if many {
+            format!("{} {tool}", t.agent)
+        } else {
+            tool
+        }
+    };
+    let width = r
+        .tools
+        .iter()
+        .take(TOOL_ROWS)
+        .map(|t| name(t).chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(8, 48);
+    let line = |name: &str, c: &tools::store::Counts| {
+        println!(
+            "{:<width$}  {:>8}  {:>7}  {:>7}  {:>8}  {:>7}  {:>7}  {:>9}",
+            crate::util::head_chars(name, width),
+            tools::report::commas(c.calls),
+            tools::report::commas(c.errors),
+            tools::report::commas(c.blocked),
+            tools::report::commas(c.declined),
+            tools::report::commas(c.interrupted),
+            tools::report::commas(c.unknown),
+            tools::report::bytes_text(c.out_bytes)
+        );
+    };
+    println!(
+        "{:<width$}  {:>8}  {:>7}  {:>7}  {:>8}  {:>7}  {:>7}  {:>9}",
+        "tool", "calls", "failed", "blocked", "declined", "stopped", "unknown", "results"
+    );
+    let mut total = tools::store::Counts::default();
+    for t in &r.tools {
+        total.merge(&t.counts);
+    }
+    for t in r.tools.iter().take(TOOL_ROWS) {
+        line(&name(t), &t.counts);
+    }
+    if r.tools.len() > TOOL_ROWS {
+        println!(
+            "and {} more tools (--json lists them all)",
+            r.tools.len() - TOOL_ROWS
+        );
+    }
+    line("total", &total);
+    println!("failed: the call ran and went wrong. stopped: you interrupted it at the prompt. unknown: a tool that does not exist.");
+    if r.backfill_left > 0 {
+        println!(
+            "{} sessions are still being counted in the background",
+            r.backfill_left
+        );
+    }
+    Ok(())
 }
