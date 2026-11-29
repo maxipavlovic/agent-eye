@@ -75,6 +75,7 @@ fn wrappers_pass_the_program_they_run() {
         ("timeout -s KILL 5 curl x", "curl"),
         ("rtk git log -3", "git"),
         ("rtk bypass cargo test", "cargo"),
+        ("rtk proxy git log", "git"),
         ("sudo -u root systemctl restart x", "systemctl"),
         ("sudo -E make install", "make"),
         ("env FOO=1 -i make", "make"),
@@ -103,6 +104,20 @@ fn wrappers_pass_the_program_they_run() {
     assert_eq!(p("docker exec web ls"), ["docker"]);
     // a lookup runs nothing
     assert!(p("command -v git").is_empty());
+}
+
+#[test]
+fn a_function_definition_and_a_loop_exit_are_no_programs() {
+    assert_eq!(p("g() { git log -3; }; g"), ["git", "g"]);
+    assert_eq!(p("f () { ls; }"), ["ls"]);
+    assert_eq!(
+        p("for i in 1 2 3; do [ $i = 2 ] && break; echo $i; done"),
+        ["echo"]
+    );
+    assert_eq!(
+        p("while true; do sleep 1; continue; done"),
+        ["true", "sleep"]
+    );
 }
 
 #[test]

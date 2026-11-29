@@ -22,8 +22,8 @@ const CLAUSE_STARTS: [&str; 9] = [
     "if", "then", "else", "elif", "while", "until", "do", "!", "{",
 ];
 /// Words that are the shell's own syntax: a part that starts with one runs nothing.
-const SYNTAX: [&str; 10] = [
-    "for", "select", "case", "done", "fi", "esac", "}", "function", "[", "[[",
+const SYNTAX: [&str; 12] = [
+    "for", "select", "case", "done", "fi", "esac", "}", "function", "[", "[[", "break", "continue",
 ];
 /// The programs that only run another command.
 const WRAPPERS: [&str; 12] = [
@@ -123,6 +123,15 @@ impl Lexer<'_> {
                     self.end_segment();
                     self.at += 1;
                     self.skip_heredoc_bodies();
+                }
+                // `name()` starts a function definition: the name is no program
+                '(' if self.peek(1) == Some(')')
+                    && self.cur.len() + usize::from(self.in_word) <= 1 =>
+                {
+                    self.word.clear();
+                    self.in_word = false;
+                    self.cur.clear();
+                    self.at += 2;
                 }
                 ';' | '(' | ')' => {
                     self.end_segment();
@@ -382,8 +391,8 @@ fn wrapper(words: &[String]) -> Wrapper {
     if !WRAPPERS.contains(&w) {
         return Wrapper::Not;
     }
-    // RTK's escape hatch: `rtk bypass <command>`
-    if w == "rtk" && words.get(1).map(String::as_str) == Some("bypass") {
+    // RTK's pass-through: `rtk proxy <command>`, `rtk bypass <command>`
+    if w == "rtk" && matches!(words.get(1).map(String::as_str), Some("proxy" | "bypass")) {
         return Wrapper::Skip(2);
     }
     let mut n = 1;
