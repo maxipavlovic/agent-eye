@@ -405,3 +405,86 @@ fn a_sub_agents_transcript_is_read_as_the_sub_agents_even_in_its_own_read() {
     // read as a session's own transcript, none of it counts
     assert!(read(SUB).0.is_empty());
 }
+
+/// A sub-agent's file read as the scanner reads it: from the marker of the last read, which holds
+/// the calls still waiting.
+fn read_sub_in_two(at: usize) -> (Vec<ToolCall>, Vec<ToolCall>, String) {
+    use crate::agents::{Agent, LastRead, Source, Stamp};
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("agent-1.jsonl");
+    let lines: Vec<&str> = SUB.lines().collect();
+    let claude = super::super::Claude::new(dir.path().to_path_buf());
+    std::fs::write(&p, lines[..at].join("\n") + "\n").unwrap();
+    let first_stamp = Stamp::of_file(&p).unwrap();
+    let first = claude
+        .read_usage(
+            &Source {
+                path: p.clone(),
+                stamp: first_stamp,
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    assert!(first.replaces);
+    std::fs::write(&p, SUB).unwrap();
+    let second = claude
+        .read_usage(
+            &Source {
+                path: p.clone(),
+                stamp: Stamp::of_file(&p).unwrap(),
+            },
+            Some(LastRead {
+                marker: &first.marker,
+                stamp: first_stamp,
+            }),
+            first.last_id.clone(),
+        )
+        .unwrap();
+    assert!(!second.replaces, "it went on from the marker");
+    (first.tool_calls, second.tool_calls, second.marker)
+}
+
+#[test]
+fn a_sub_agents_transcript_read_in_two_goes_pairs_a_call_across_the_marker() {
+    let (whole, carry) = read_with(true)(None, SUB);
+    let end = SUB.len();
+    for at in 1..SUB.lines().count() {
+        let (mut a, b, marker) = read_sub_in_two(at);
+        a.extend(b);
+        assert_eq!(a, whole, "split after line {at}");
+        // the marker of the last read holds the offset and the call still waiting
+        let (offset, rest) = marker.split_once(';').unwrap();
+        assert_eq!(offset.parse::<usize>().unwrap(), end);
+        assert_eq!(
+            serde_json::from_str::<Value>(rest).unwrap(),
+            carry.clone().unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_marker_from_before_calls_were_kept_is_a_plain_offset_and_still_reads_on() {
+    use crate::agents::{Agent, LastRead, Source, Stamp};
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("agent-1.jsonl");
+    std::fs::write(&p, SUB).unwrap();
+    let stamp = Stamp::of_file(&p).unwrap();
+    let claude = super::super::Claude::new(dir.path().to_path_buf());
+    let read = claude
+        .read_usage(
+            &Source {
+                path: p.clone(),
+                stamp,
+            },
+            Some(LastRead {
+                marker: &SUB.len().to_string(),
+                stamp,
+            }),
+            None,
+        )
+        .unwrap();
+    assert!(!read.replaces && read.tool_calls.is_empty());
+    // nothing waits, so the marker stays a plain offset
+    assert_eq!(read.marker, SUB.len().to_string());
+}
