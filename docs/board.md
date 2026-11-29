@@ -22,7 +22,8 @@ Click a card to open its panel on the right; ← and → walk to the next card.
 
 - **At the top**: the moves (NEEDS YOU, WAITING, PAUSED, DONE, and AUTO to give the card back to the rules) and RESUME. MORE ▾, beside `?` and ESC, has the other actions with their keys. Under them: the state, the next step, the reminder, the night run in one line (REVIEW opens its details) and LEFTOVERS (what the session left behind, by kind, with REMOVE ALL… and IGNORE ALL; SHOW lists each item with its own actions). A form you open, such as CONTINUE TONIGHT, appears here.
 - **Then what happened**: recap, idea notes, topics, sub-agents, outputs (pull requests, artifacts, Jira keys, commits, folders), the first prompt, and WHERE (folder, branch, start, the days it was worked on, cost).
-- **Folded to one line until you open them**: the night run's details, the conversation, tokens and the reminder's choices. eye keeps the ones you open open, and a search that matches inside one opens it.
+- **Folded to one line until you open them**: the night run's details, ASKED & ANSWERED, the conversation, tokens and the reminder's choices. eye keeps the ones you open open, and a search that matches inside one opens it.
+- **ASKED & ANSWERED** lists the multiple-choice questions the agent asked in the session, newest first: the day, the question, then your pick and, below it, the note you typed. A question you turned down says `turned down`, and one with no answer in the transcript says `no answer yet`. It comes from the transcript, so it holds what you picked and nothing a model wrote. Only Claude Code's questions are read (`agents.md`). Nothing of it shows on the card. `eye decisions` lists the same picks across sessions.
 - **At the end**: the resume command and the action row.
 
 Every action that changes something outside eye (stop a process, remove a worktree, forget a session, discard a night run) asks first, in the page.

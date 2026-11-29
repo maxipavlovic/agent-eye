@@ -79,6 +79,18 @@ impl Home {
             )
             .unwrap();
         agent_eye::db::fts_write(&db.conn, id, title, "ok", true, 8_000, 8_000).unwrap();
+        // a question the agent asked and your pick
+        let asked = agent_eye::agents::Asked {
+            key: "toolu_1:0".into(),
+            ts: now_ms() - 90_000,
+            answered_at: Some(now_ms() - 80_000),
+            question: "How often should it retry?".into(),
+            header: String::new(),
+            answers: vec!["Every hour".into()],
+            note: None,
+            status: agent_eye::agents::AskedStatus::Answered,
+        };
+        agent_eye::asked::store::record(&db.conn, id, &[asked], true).unwrap();
     }
 
     /// Take the right to write away from the folder and every file in it.
@@ -149,6 +161,14 @@ fn reads_everything(h: &Home) {
     assert!(ls.contains(SID), "{ls}");
     assert!(h.ok(&["show", &SID[..8]]).contains("Retry failed webhook"));
     assert!(h.ok(&["show", &SID[..8], "--json"]).contains(SID));
+    assert!(h
+        .ok(&["show", &SID[..8]])
+        .contains("How often should it retry? → Every hour"));
+    let log = h.ok(&["decisions", "retry"]);
+    assert!(
+        log.contains("How often should it retry? → Every hour"),
+        "{log}"
+    );
     assert!(h.ok(&["idea", "ls"]).contains("Look at the queue"));
     assert!(h.ok(&["night", "ls"]).contains("night shift"));
     assert!(h.ok(&["usage"]).contains("no usage in this window"));

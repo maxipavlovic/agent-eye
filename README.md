@@ -59,6 +59,7 @@ Needs macOS 11+ or Linux (glibc 2.35+), and Claude Code, Codex CLI, Antigravity 
 eye                       # the picker: type to search, Enter resumes
 eval "$(eye init zsh)"    # in ~/.zshrc: Ctrl-G opens the picker from your prompt
 eye board on --open       # the board
+eye decisions login       # what we decided about login: your picks from the agent's questions
 eye usage                 # tokens, cost and plan limits (--by-day: one row per day)
 eye clock                 # which hours you steer badly, you or the model (HOURS on the board)
 eye loose                 # leftovers: what sessions left running or unpushed
