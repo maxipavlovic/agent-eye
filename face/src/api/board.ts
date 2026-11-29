@@ -17,11 +17,11 @@ export type LiveStatus = 'busy' | 'idle';
 export type TopicStatus = 'done' | 'active' | 'paused' | 'waiting_on_others' | 'needs_you';
 
 /** topic: a part of the work the agent split out; child: a sub-agent or background child;
- *  output: something the session produced. */
-export type StreamKind = 'topic' | 'child' | 'output';
+ *  output: something the session produced; asked: a multiple-choice question the agent asked. */
+export type StreamKind = 'topic' | 'child' | 'output' | 'asked';
 /** topic: TopicStatus. child: running | done. output: opened (pr) | published (artifact) |
- *  mentioned (jira) | committed (commit) | written (folder). */
-export type StreamStatus = TopicStatus | 'running' | 'opened' | 'published' | 'mentioned' | 'committed' | 'written';
+ *  mentioned (jira) | committed (commit) | written (folder). asked: answered | declined | open. */
+export type StreamStatus = TopicStatus | 'running' | 'opened' | 'published' | 'mentioned' | 'committed' | 'written' | 'answered' | 'declined' | 'open';
 
 export interface Stream {
   kind: StreamKind;
@@ -30,6 +30,12 @@ export interface Stream {
   status: StreamStatus;
   detail: string;
   link: string | null;
+  /** asked, detail cards only: what the question came to in words (your pick, "turned down" or "no answer yet"). */
+  pick?: string;
+  /** asked: what you typed beside your pick, or when you turned the question down. */
+  note?: string | null;
+  /** asked: when you answered or turned it down, or for an open question when it was asked (Unix ms). */
+  at?: number;
 }
 
 export type OutputKind = 'pr' | 'artifact' | 'jira' | 'commit' | 'folder';

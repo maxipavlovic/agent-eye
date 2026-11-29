@@ -295,6 +295,14 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .meta { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0 0; font: 400 16px var(--f-body); color: var(--mute); }
 .recap { margin: 0; max-width: 66ch; border-left: var(--line-heavy); padding: 2px 0 2px 14px; font: 500 17px/1.55 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dtopics, .kids, .og ul { list-style: none; margin: 0; padding: 0; }
+/* the questions the agent asked: when, the question, then what you picked */
+.dasked { list-style: none; margin: 0; padding: 0; }
+.dasked li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 3px 12px; margin-bottom: 14px; max-width: 66ch; }
+.dasked time { grid-row: 1 / span 3; font: 400 16px/1.5 var(--f-body); color: var(--mute); }
+.dasked b { font: 600 17px/1.4 var(--f-body); overflow-wrap: anywhere; }
+.dasked .qpick { font: 400 17px/1.5 var(--f-body); overflow-wrap: anywhere; }
+.dasked .qnote { font: 400 16px/1.5 var(--f-body); color: var(--mute); overflow-wrap: anywhere; }
+.dasked li.declined .qpick, .dasked li.open .qpick { color: var(--mute); }
 .dtopics span { display: block; font: 400 16px/1.5 var(--f-body); margin-top: 3px; }
 .prompt { margin: 0 0 12px; max-width: 66ch; padding: 3px 0 3px 14px; border-left: var(--line-heavy); font: 400 16px/1.5 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .wstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }

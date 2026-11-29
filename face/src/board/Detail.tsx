@@ -19,6 +19,7 @@ import { tonightWhy } from './hint';
 import { canContinueTonight, ContinueTonight, NightRunLine, NightRunSection, TonightButton, TonightIdea, TonightIdeaButton, tonightOpen } from './Night';
 import { openRemind, RemindPanel, RemindRow } from './Remind';
 import { originChip, RemoteMark, Sigil } from './pieces';
+import { Asked } from './Asked';
 import { Kids, Outputs, Running, Sec, TokenSec, Topics, Where } from './Sections';
 import { projectKey, projectLabel } from './model';
 import type { Walk } from './walk';
@@ -246,6 +247,7 @@ export function Detail({ store, walk }: { store: Store; walk: Walk }) {
         {/* 3. the long or seldom needed parts, folded to one line until you open them (eye remembers which) */}
         <div class="details">
           <NightRunSection d={d} store={store} />
+          {session && <Asked streams={d.streams} />}
           {session && <Conversation store={store} id={d.id} agent={d.agent_name} fallback={prompts} />}
           {d.tokens && <TokenSec key={d.id} t={d.tokens} />}
           <RemindPanel c={d} store={store} />

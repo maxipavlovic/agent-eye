@@ -99,6 +99,50 @@
         "status": "committed",
         "detail": "",
         "link": null
+      },
+      {
+        "kind": "asked",
+        "key": "toolu_01DarkModeA:0",
+        "title": "Which colours should the dark theme keep from the light one?",
+        "status": "answered",
+        "detail": "Brand accent; Error red",
+        "link": null,
+        "pick": "Brand accent; Error red",
+        "note": null,
+        "at": 1794128400000
+      },
+      {
+        "kind": "asked",
+        "key": "toolu_01DarkModeA:1",
+        "title": "How should the payment form handle contrast?",
+        "status": "answered",
+        "detail": "Raise the error text, keep the field borders\nfinance asked for the borders",
+        "link": null,
+        "pick": "Raise the error text, keep the field borders",
+        "note": "finance asked for the borders",
+        "at": 1794128400000
+      },
+      {
+        "kind": "asked",
+        "key": "toolu_01DarkModeB:0",
+        "title": "Should the toggle follow the system setting?",
+        "status": "declined",
+        "detail": "\ndecide later",
+        "link": null,
+        "pick": "turned down",
+        "note": "decide later",
+        "at": 1794204000000
+      },
+      {
+        "kind": "asked",
+        "key": "toolu_01DarkModeC:0",
+        "title": "Ship dark mode behind a flag?",
+        "status": "open",
+        "detail": "",
+        "link": null,
+        "pick": "no answer yet",
+        "note": null,
+        "at": 1794214200000
       }
     ],
     "outputs": [
