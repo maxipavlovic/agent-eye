@@ -8,6 +8,7 @@ pub mod store;
 
 use crate::agents::AskedStatus;
 use crate::model::Stream;
+use crate::util::{fmt_day, printable};
 
 /// The `stream` kind of a question.
 pub const KIND: &str = "asked";
@@ -70,6 +71,16 @@ impl Stored {
         })
     }
 
+    /// What the question came to, in words: your pick, or that you turned it down, or that nobody
+    /// answered it yet. The panel and `eye show` both say it this way.
+    pub fn pick(&self) -> String {
+        match self.status {
+            AskedStatus::Answered => self.answer.clone(),
+            AskedStatus::Declined => "turned down".to_string(),
+            AskedStatus::Open => "no answer yet".to_string(),
+        }
+    }
+
     /// The question, its answer and its note as one text: what a search looks in.
     pub fn text(&self) -> String {
         let mut t = self.question.clone();
@@ -83,6 +94,47 @@ impl Stored {
         }
         t
     }
+}
+
+/// The lines `eye show` prints for the questions of one session, newest first: how many ended each
+/// way, then each question with what it came to.
+pub fn lines(items: &[Stored], now: i64) -> Vec<String> {
+    if items.is_empty() {
+        return vec![];
+    }
+    let n = |s: AskedStatus| items.iter().filter(|q| q.status == s).count();
+    let ended: Vec<String> = [
+        (n(AskedStatus::Answered), "answered"),
+        (n(AskedStatus::Declined), "turned down"),
+        (n(AskedStatus::Open), "open"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    let many = if items.len() == 1 {
+        "question"
+    } else {
+        "questions"
+    };
+    let mut out = vec![format!(
+        "asked:    {} {many}: {}",
+        items.len(),
+        ended.join(", ")
+    )];
+    for q in items.iter().rev() {
+        let note = q
+            .note
+            .as_deref()
+            .map_or(String::new(), |n| format!(" (note: {n})"));
+        out.push(printable(&format!(
+            "  {}  {} → {}{note}",
+            fmt_day(q.at, now),
+            q.question,
+            q.pick()
+        )));
+    }
+    out
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use crate::agents::Asked;
 use crate::asked::store::record;
 use std::path::Path;
 
-const NOW: i64 = 1_795_000_000_000; // 18 Nov 2026
+const NOW: i64 = 1795003200000; // noon UTC on 18 Nov 2026, so the same day in nearly every zone
 const DAY: i64 = 86_400_000;
 
 fn cfg() -> Config {

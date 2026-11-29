@@ -160,3 +160,32 @@ fn decisions_leave_out_hidden_sessions_and_a_programs_until_all() {
         decisions(&w, &alpha, &["tokens", "--all"]).starts_with("matching \"tokens\" · 1 decision")
     );
 }
+
+#[test]
+fn show_lists_what_the_session_asked_and_keeps_the_rows_out_of_the_stream_lines() {
+    let (w, _, _, a, _) = two_projects();
+    let shown = w.ok(&["show", &a]);
+    assert!(
+        shown.contains("asked:    7 questions: 4 answered, 1 turned down, 2 open"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Where should the demo keep its tokens? → OS keychain"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("What should the first screen show? → turned down"),
+        "{shown}"
+    );
+    assert!(shown.contains("→ no answer yet"), "{shown}");
+    assert!(!shown.contains("[asked]"), "{shown}");
+    // the JSON keeps every row
+    let j = w.json(&["show", &a, "--json"]);
+    let kinds: Vec<&str> = j["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds.iter().filter(|k| **k == "asked").count(), 7);
+}

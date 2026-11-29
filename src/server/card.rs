@@ -33,10 +33,17 @@ pub(super) fn output_json(o: &Output) -> Value {
 }
 
 pub(super) fn stream_json(s: &Stream) -> Value {
-    json!({
+    let mut v = json!({
         "kind": s.kind, "key": s.key, "title": s.title, "status": s.status,
         "detail": s.detail, "link": s.link
-    })
+    });
+    // a question the agent asked: what it came to in words, your note and when
+    if let Some(q) = crate::asked::Stored::of(s) {
+        v["pick"] = json!(q.pick());
+        v["note"] = json!(q.note);
+        v["at"] = json!(q.at);
+    }
+    v
 }
 
 /// Outputs for a card face: PRs, artifacts, at most 3 Jira keys, one folder, in that order.
@@ -295,6 +302,62 @@ mod tests {
             let (_, c) = call(&e, req("GET", &format!("/api/cards/{id}"), None)).await;
             assert_eq!(c["state_source"], source, "{id}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_panel_lists_the_questions_the_agent_asked_and_the_board_card_does_not() {
+        use crate::agents::{Asked, AskedStatus};
+        let e = env();
+        add_session(&e.db, "dddddddd-1", "Asked", Some("needs_you"), 3, now_ms());
+        let ask = |key: &str, status, answers: &[&str], note: Option<&str>| Asked {
+            key: key.into(),
+            ts: 1_000,
+            answered_at: (status != AskedStatus::Open).then_some(2_000),
+            question: format!("Question {key}?"),
+            header: String::new(),
+            answers: answers.iter().map(|a| a.to_string()).collect(),
+            note: note.map(String::from),
+            status,
+        };
+        let items = [
+            ask("t1:0", AskedStatus::Answered, &["One", "Two"], Some("why")),
+            ask("t2:0", AskedStatus::Declined, &[], None),
+            ask("t3:0", AskedStatus::Open, &[], None),
+        ];
+        crate::asked::store::record(&e.db.conn, "dddddddd-1", &items, true).unwrap();
+
+        let (_, c) = call(&e, req("GET", "/api/cards/dddddddd-1", None)).await;
+        let asked: Vec<&Value> = c["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["kind"] == "asked")
+            .collect();
+        let said: Vec<(&str, &str, Option<&str>, i64)> = asked
+            .iter()
+            .map(|s| {
+                (
+                    s["status"].as_str().unwrap(),
+                    s["pick"].as_str().unwrap(),
+                    s["note"].as_str(),
+                    s["at"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("answered", "One; Two", Some("why"), 2_000),
+                ("declined", "turned down", None, 2_000),
+                ("open", "no answer yet", None, 1_000),
+            ]
+        );
+        assert_eq!(asked[0]["title"], "Question t1:0?");
+        // the board's card carries topics only
+        let (_, b) = call(&e, req("GET", "/api/board", None)).await;
+        let card = &b["columns"][2]["cards"][0];
+        assert_eq!(card["id"], "dddddddd-1");
+        assert!(card["streams"].as_array().unwrap().is_empty());
     }
 
     #[tokio::test]

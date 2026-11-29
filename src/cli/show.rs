@@ -361,7 +361,10 @@ pub fn show(g: &Global, id: &str, json: bool, conversation: bool, n: usize) -> R
     if let Some(v) = &s.first_prompt {
         println!("first:    {}", printable(&head_chars(v, 300)));
     }
-    for st in &streams {
+    for line in crate::asked::lines(&crate::asked::store::of_session(&env.db.conn, &id)?, now) {
+        println!("{line}");
+    }
+    for st in streams.iter().filter(|s| s.kind != crate::asked::KIND) {
         println!(
             "stream:   [{}] {} — {}{}",
             st.kind,

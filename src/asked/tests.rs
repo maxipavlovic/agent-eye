@@ -176,3 +176,49 @@ fn a_row_of_another_kind_or_with_an_unknown_status_is_no_question() {
     assert!(Stored::of(&s("asked", "maybe")).is_none());
     assert_eq!(Stored::of(&s("asked", "open")).unwrap().at, 5);
 }
+
+#[test]
+fn eye_show_lists_the_questions_newest_first_with_what_each_came_to() {
+    let db = db();
+    // noon UTC on 2 Jan 1970: the same day in nearly every zone
+    const NOON: i64 = 129_600_000;
+    let mut early = asked("t1:0", AskedStatus::Answered, &["One"], Some("why"));
+    early.question = "First?".into();
+    early.answered_at = Some(NOON);
+    let mut late = asked("t2:0", AskedStatus::Declined, &[], None);
+    late.question = "Second?".into();
+    late.ts = NOON + 5_000;
+    late.answered_at = Some(NOON + 6_000);
+    let mut open = asked("t3:0", AskedStatus::Open, &[], None);
+    open.question = "Third?".into();
+    open.ts = NOON + 7_000;
+    record(&db.conn, "s1", &[early, late, open], false).unwrap();
+    let lines = lines(&stored(&db), NOON + 100_000);
+    assert_eq!(
+        lines[0],
+        "asked:    3 questions: 1 answered, 1 turned down, 1 open"
+    );
+    assert!(lines[1].ends_with("Third? → no answer yet"), "{lines:?}");
+    assert!(lines[2].ends_with("Second? → turned down"), "{lines:?}");
+    assert!(lines[3].ends_with("First? → One (note: why)"), "{lines:?}");
+    assert!(
+        lines.iter().skip(1).all(|l| l.starts_with("  2 Jan")),
+        "{lines:?}"
+    );
+    // none asked: nothing to say
+    assert!(super::lines(&[], 0).is_empty());
+    let one = lines_of_one();
+    assert_eq!(one[0], "asked:    1 question: 1 open");
+}
+
+fn lines_of_one() -> Vec<String> {
+    let db = db();
+    record(
+        &db.conn,
+        "s1",
+        &[asked("t1:0", AskedStatus::Open, &[], None)],
+        false,
+    )
+    .unwrap();
+    lines(&stored(&db), 0)
+}
