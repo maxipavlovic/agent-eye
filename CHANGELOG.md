@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Leftovers say "started 6m ago" and "created 6m ago" (or "just now"), not "ago ago".
+- The terminal's conversation view labels a message from the last minute "now", not "now ago".
 - A setting saved from the gear or the CLI now changes a key that `config.toml` writes in quotes (`"enabled" = false`). Before, eye added a second key and refused its own save.
 
 ## 0.5.0 - 2026-11-28
