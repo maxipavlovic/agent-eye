@@ -277,11 +277,12 @@ fn remove_rows(conn: &Connection, s: &Session, tombstone: bool) -> Result<()> {
         )?;
     }
     tx.execute(
-        "DELETE FROM meta WHERE key IN (?1,?2,?3)",
+        "DELETE FROM meta WHERE key IN (?1,?2,?3,?4)",
         [
             format!("archived_sig:{}", s.id),
             format!("quiet_tried:{}", s.id),
             format!("folders:{}", s.id),
+            crate::asked::store::seen_key(&s.id),
         ],
     )?;
     if tombstone {

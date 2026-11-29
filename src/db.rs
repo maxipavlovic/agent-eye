@@ -422,7 +422,8 @@ pub fn session_from_row(r: &Row) -> rusqlite::Result<Session> {
 
 /// Rewrite the FTS row of a session. The FTS rowid is the session rowid, so lookups never scan.
 /// `add_*` text is appended to what the row already holds (unless `reset`), then capped to the
-/// most recent bytes. Title, recap, state, next step and outputs are rebuilt each time.
+/// most recent bytes. Title, recap, state, next step, outputs and the questions the agent asked
+/// are rebuilt each time.
 pub fn fts_write(
     conn: &Connection,
     sid: &str,
@@ -491,6 +492,11 @@ pub fn fts_write(
             extra.push(' ');
             extra.push_str(&t);
         }
+        extra.push('\n');
+    }
+    // the questions the agent asked, and what you picked
+    for q in crate::asked::store::of_session(conn, sid)? {
+        extra.push_str(&q.text());
         extra.push('\n');
     }
     conn.execute("DELETE FROM session_fts WHERE rowid=?1", [rowid])?;

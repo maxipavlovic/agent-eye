@@ -42,6 +42,17 @@ fn session(claude: &Path, n: u32, cwd: &str, entrypoint: &str, marker: &str) {
             id(n)
         )
     };
+    // a multiple-choice question and the pick, in the shapes of a real transcript
+    let question = format!(
+        r#"{{"question":"Which {marker}?","header":"Pick","multiSelect":false,"options":[{{"label":"This","description":"one"}}]}}"#
+    );
+    let call = format!(
+        r#"[{{"type":"tool_use","id":"toolu_{n}","name":"AskUserQuestion","input":{{"questions":[{question}]}}}}]"#
+    );
+    let picked = format!(
+        r#"{{"type":"user","sessionId":"{}","cwd":"{cwd}","entrypoint":"{entrypoint}","timestamp":"2026-11-01T10:07:00.000Z","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"toolu_{n}","content":"answered"}}]}},"toolUseResult":{{"questions":[{question}],"answers":{{"Which {marker}?":"This"}}}}}}"#,
+        id(n)
+    );
     let text = [
         line("user", 0, &format!(r#""fix the {marker}""#)),
         line("assistant", 1, r#"[{"type":"text","text":"done"}]"#),
@@ -57,6 +68,8 @@ fn session(claude: &Path, n: u32, cwd: &str, entrypoint: &str, marker: &str) {
             5,
             r#"[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]"#,
         ),
+        line("assistant", 6, &call),
+        picked,
     ]
     .join("\n");
     std::fs::write(dir.join(format!("{}.jsonl", id(n))), text + "\n").unwrap();
@@ -151,12 +164,21 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
             .execute(&format!("DELETE FROM {table}"), [])
             .unwrap();
     }
+    // the questions the user was asked: the back-fill meets session 4 after its folder was excluded
+    db.conn
+        .execute("DELETE FROM stream WHERE kind='asked'", [])
+        .unwrap();
+    db.conn
+        .execute("DELETE FROM meta WHERE key LIKE 'asked_seen:%'", [])
+        .unwrap();
     let before = rows(&db, &[2, 3, 4]);
     agent_eye::turns::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     agent_eye::worked::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     agent_eye::tools::backfill::run_all(&mut db, &paths, &cfg).unwrap();
+    agent_eye::asked::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     scan(&mut db, &cfg, true).unwrap();
     agent_eye::tools::backfill::run_all(&mut db, &paths, &cfg).unwrap();
+    agent_eye::asked::backfill::run_all(&mut db, &paths, &cfg).unwrap();
     let agents = agent_eye::agents::enabled(&cfg);
     agent_eye::clock::pass::run(&db, &paths, &cfg, &agents, 1_793_600_000_000, &mut |_| {})
         .unwrap();
@@ -195,9 +217,20 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
     };
     assert_eq!(
         (calls(1), calls(2), calls(3), calls(4)),
-        (1, 0, 0, 0),
-        "tool calls of the user's own session, and of those left out"
+        (2, 0, 0, 0),
+        "tool calls of the user's own session (the shell call and the question), and of those left out"
     );
+    // the user's own session has its question, and the headless run keeps its own for the record
+    let asked = |n: u32| -> i64 {
+        db.conn
+            .query_row(
+                "SELECT count(*) FROM stream WHERE kind='asked' AND session_id=?1",
+                [id(n)],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!((asked(1), asked(2), asked(3), asked(4)), (1, 0, 0, 0));
     // headless: read for the record, never judged
     let judged: i64 = db
         .conn

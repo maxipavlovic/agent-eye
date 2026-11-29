@@ -23,6 +23,7 @@ pub fn scan(g: &Global, full: bool, json: bool) -> Result<()> {
     let t0 = std::time::Instant::now();
     let turns = turns::backfill::run_all(&mut env.db, &env.paths, &env.cfg)?;
     let turns_ms = t0.elapsed().as_millis();
+    let asked = crate::asked::backfill::run_all(&mut env.db, &env.paths, &env.cfg)?;
     let kinds = env
         .db
         .count_group("SELECT kind, count(*) FROM session GROUP BY kind ORDER BY 2 DESC")?;
@@ -37,7 +38,8 @@ pub fn scan(g: &Global, full: bool, json: bool) -> Result<()> {
             "{}",
             json!({"stats": st, "sessions_by_kind": m(&kinds), "outputs_by_kind": m(&outs),
                    "worked": {"counted": worked.counted, "unreadable": worked.unreadable, "ms": worked_ms},
-                   "turns": {"counted": turns.counted, "unreadable": turns.unreadable, "ms": turns_ms}})
+                   "turns": {"counted": turns.counted, "unreadable": turns.unreadable, "ms": turns_ms},
+                   "asked": {"read": asked.read, "unreadable": asked.unreadable}})
         );
     } else {
         let fmt = |v: &[(String, i64)]| {
@@ -64,6 +66,12 @@ pub fn scan(g: &Global, full: bool, json: bool) -> Result<()> {
             println!(
                 "turns: {} sessions counted, {} unreadable, in {} ms",
                 turns.counted, turns.unreadable, turns_ms
+            );
+        }
+        if asked.read + asked.unreadable > 0 {
+            println!(
+                "questions asked: {} sessions read, {} unreadable",
+                asked.read, asked.unreadable
             );
         }
         println!("sessions: {}", fmt(&kinds));

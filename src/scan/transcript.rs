@@ -87,6 +87,7 @@ pub(super) fn apply(
     p.clear_stored()?;
     p.store_jira()?;
     p.store_outputs()?;
+    p.store_asked()?;
     p.store_search()?;
     Ok(true)
 }
@@ -428,6 +429,12 @@ impl<'a> Parse<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The multiple-choice questions the agent asked and your picks. Before the search text, which
+    /// holds them.
+    fn store_asked(&self) -> Result<()> {
+        crate::asked::store::record(self.tx, self.sid(), &self.d.asked, self.reset)
     }
 
     /// The text the search index holds for the session.

@@ -4,6 +4,8 @@ pub mod activity;
 pub mod agents;
 /// Compressed copies of transcripts, and restoring them.
 pub mod archive;
+/// The multiple-choice questions an agent asked, and what you picked.
+pub mod asked;
 /// Snapshots of the database, restoring them, and the optional mirror.
 pub mod backup;
 /// The command line.

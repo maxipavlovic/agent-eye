@@ -220,6 +220,7 @@ fn count(db: &Db, sql: &str) -> i64 {
     db.conn.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
+mod asked;
 mod home;
 mod merge;
 mod refuse;
