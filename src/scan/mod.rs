@@ -40,7 +40,7 @@ pub struct ScanStats {
 }
 
 /// The nearest folder at or above `cwd` that holds a `.git`.
-fn repo_root(cwd: &str, cache: &mut HashMap<String, Option<String>>) -> Option<String> {
+pub(crate) fn repo_root(cwd: &str, cache: &mut HashMap<String, Option<String>>) -> Option<String> {
     if let Some(r) = cache.get(cwd) {
         return r.clone();
     }

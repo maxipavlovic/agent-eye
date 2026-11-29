@@ -176,6 +176,20 @@ pub fn fmt_ts(ms: i64) -> String {
     }
 }
 
+/// A Unix ms time as a local day, `27 Nov`, with the year when it is not the year of `now`
+/// (`27 Nov 2025`).
+pub fn fmt_day(ms: i64, now: i64) -> String {
+    let (Some(d), Some(n)) = (local_time(ms), local_time(now)) else {
+        return "?".into();
+    };
+    let day = d.strftime("%-d %b").to_string();
+    if d.year() == n.year() {
+        day
+    } else {
+        format!("{day} {}", d.year())
+    }
+}
+
 /// A Unix ms time as local `HH:MM`.
 pub fn fmt_clock(ms: i64) -> String {
     match local_time(ms) {

@@ -293,7 +293,7 @@ fn is_temp(p: &str) -> bool {
 
 /// The name the board's project bar gives a folder: its last segment, `home` for the home folder.
 /// None for a session with no folder and for temp folders (they count as "other").
-pub(super) fn project_label(p: &str) -> Option<String> {
+pub(crate) fn project_label(p: &str) -> Option<String> {
     let p = p.trim_end_matches('/');
     if p.is_empty() || is_temp(p) {
         return None;

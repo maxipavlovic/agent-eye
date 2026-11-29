@@ -207,6 +207,7 @@ impl World {
 }
 
 mod board;
+mod decisions;
 mod export;
 mod find;
 mod idea;

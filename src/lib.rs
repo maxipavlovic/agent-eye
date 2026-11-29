@@ -26,6 +26,8 @@ pub mod conversation;
 pub mod daemon;
 /// The SQLite database.
 pub mod db;
+/// `eye decisions`: what was decided and what is still open.
+pub mod decisions;
 /// Safe edits of files other programs own, and private files of eye's own.
 pub mod files;
 /// Whether an idea's folder exists and may be created.

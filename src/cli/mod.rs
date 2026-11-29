@@ -7,6 +7,7 @@ mod backup;
 mod board;
 mod clock;
 mod data;
+mod decisions;
 mod forget;
 mod ideas;
 mod loose;
@@ -234,6 +235,24 @@ pub fn run() -> Result<()> {
             all,
             json,
         } => show::find(&g, &words, limit, all, json),
+        Cmd::Decisions {
+            words,
+            project,
+            open,
+            all,
+            limit,
+            json,
+        } => decisions::run(
+            &g,
+            crate::decisions::Options {
+                words,
+                project,
+                open,
+                all,
+                limit,
+            },
+            json,
+        ),
         Cmd::Ls {
             column,
             origin,

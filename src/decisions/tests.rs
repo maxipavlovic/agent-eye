@@ -1,0 +1,386 @@
+use super::*;
+use crate::agents::Asked;
+use crate::asked::store::record;
+use std::path::Path;
+
+const NOW: i64 = 1_795_000_000_000; // 18 Nov 2026
+const DAY: i64 = 86_400_000;
+
+fn cfg() -> Config {
+    Config::parse("").unwrap()
+}
+
+/// A session of the agent in `cwd`, titled `title`.
+fn session(db: &Db, id: &str, cwd: &str, title: &str, origin: &str) {
+    db.conn
+        .execute(
+            "INSERT INTO session(id, agent, cwd, repo_root, title, origin, last_activity_at, archived)
+             VALUES(?1,'claude',?2,NULL,?3,?4,?5,0)",
+            rusqlite::params![id, cwd, title, origin, NOW],
+        )
+        .unwrap();
+}
+
+fn question(key: &str, text: &str, status: AskedStatus, answer: &[&str], days_ago: i64) -> Asked {
+    let at = NOW - days_ago * DAY;
+    Asked {
+        key: key.into(),
+        ts: at - 1_000,
+        answered_at: (status != AskedStatus::Open).then_some(at),
+        question: text.into(),
+        header: String::new(),
+        answers: answer.iter().map(|a| a.to_string()).collect(),
+        note: None,
+        status,
+    }
+}
+
+fn log(db: &Db, opts: Options, cwd: &str) -> Log {
+    build(db, &cfg(), &opts, Some(Path::new(cwd)), NOW).unwrap()
+}
+
+fn opts(words: &[&str]) -> Options {
+    Options {
+        words: words.iter().map(|w| w.to_string()).collect(),
+        limit: 30,
+        ..Options::default()
+    }
+}
+
+/// Two projects: alpha has a login rework with two picks, a question nobody answered and one turned
+/// down; beta has one pick.
+fn world() -> Db {
+    let db = Db::open_memory().unwrap();
+    session(
+        &db,
+        "aaaaaaaa-1111",
+        "/work/alpha",
+        "login rework",
+        "terminal",
+    );
+    session(
+        &db,
+        "bbbbbbbb-2222",
+        "/work/beta",
+        "billing spike",
+        "terminal",
+    );
+    let alpha = [
+        question(
+            "t1:0",
+            "Where do tokens live?",
+            AskedStatus::Answered,
+            &["OS keychain"],
+            1,
+        ),
+        question(
+            "t2:0",
+            "Drop the password fallback?",
+            AskedStatus::Answered,
+            &["Yes"],
+            2,
+        ),
+        question(
+            "t3:0",
+            "Who rotates the signing key?",
+            AskedStatus::Open,
+            &[],
+            1,
+        ),
+        question("t4:0", "Rename the module?", AskedStatus::Declined, &[], 3),
+    ];
+    record(&db.conn, "aaaaaaaa-1111", &alpha, true).unwrap();
+    let beta = [question(
+        "t5:0",
+        "Which tokens does billing meter?",
+        AskedStatus::Answered,
+        &["Input and output"],
+        5,
+    )];
+    record(&db.conn, "bbbbbbbb-2222", &beta, true).unwrap();
+    db
+}
+
+#[test]
+fn with_no_words_the_log_is_the_project_of_the_folder_newest_first_with_the_open_ones_last() {
+    let db = world();
+    let l = log(&db, opts(&[]), "/work/alpha");
+    assert_eq!(l.header, "alpha · 2 decisions, 1 open question");
+    let lines = l.lines();
+    assert_eq!(lines.len(), 4, "{lines:#?}");
+    // the same column starts the text of a decision and of an open question
+    assert!(
+        lines[1].starts_with(" 17 Nov  picked     Where do tokens live? → OS keychain"),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].starts_with(" 16 Nov  picked     Drop the password fallback? → Yes"),
+        "{}",
+        lines[2]
+    );
+    assert!(
+        lines[3].starts_with(" open as of 17 Nov: Who rotates the signing key?"),
+        "{}",
+        lines[3]
+    );
+    assert_eq!(
+        lines[1].find("Where"),
+        lines[3].find("Who"),
+        "the texts line up: {lines:#?}"
+    );
+    // each line ends with the session's title and the start of its id
+    assert!(
+        lines[1].ends_with("\"login rework\" · aaaaaaaa"),
+        "{}",
+        lines[1]
+    );
+    // a question you turned down is no decision
+    assert!(!lines.join("\n").contains("Rename"));
+}
+
+#[test]
+fn words_search_every_project_and_a_project_narrows_them() {
+    let db = world();
+    let l = log(&db, opts(&["tokens"]), "/work/alpha");
+    assert_eq!(
+        l.header,
+        "matching \"tokens\" · 2 decisions, 0 open questions"
+    );
+    let from: Vec<&str> = l.items.iter().map(|i| i.from.project.as_str()).collect();
+    assert_eq!(from, ["alpha", "beta"]);
+    // an answer's words count, and so does a word of the question
+    assert_eq!(log(&db, opts(&["keychain"]), "/work/beta").items.len(), 1);
+    let narrowed = log(
+        &db,
+        Options {
+            project: Some("BETA".into()),
+            ..opts(&["tokens"])
+        },
+        "/work/alpha",
+    );
+    assert_eq!(
+        narrowed.header,
+        "BETA matching \"tokens\" · 1 decision, 0 open questions"
+    );
+    assert_eq!(narrowed.items.len(), 1);
+    // a project by name alone, from any folder
+    let named = log(
+        &db,
+        Options {
+            project: Some("beta".into()),
+            ..opts(&[])
+        },
+        "/work/alpha",
+    );
+    assert_eq!(named.header, "beta · 1 decision, 0 open questions");
+    // at least half of the words must match, as in `eye find`
+    assert_eq!(log(&db, opts(&["tokens", "keychain"]), "/").items.len(), 2);
+    assert_eq!(log(&db, opts(&["zzzz", "yyyy"]), "/").items.len(), 0);
+}
+
+#[test]
+fn open_lists_only_the_questions_that_got_no_answer_and_says_as_of() {
+    let db = world();
+    let l = log(
+        &db,
+        Options {
+            open: true,
+            ..opts(&[])
+        },
+        "/work/alpha",
+    );
+    assert_eq!(l.header, "alpha · 1 open question");
+    assert_eq!(l.items.len(), 1);
+    assert!(
+        l.items[0].line.contains("open as of 17 Nov"),
+        "{}",
+        l.items[0].line
+    );
+}
+
+#[test]
+fn the_json_carries_the_lines_the_command_prints() {
+    let db = world();
+    let l = log(&db, opts(&[]), "/work/alpha");
+    let v = l.to_json();
+    assert_eq!(v["header"], l.header.as_str());
+    let printed = l.lines();
+    for (i, item) in v["items"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(item["line"], printed[i + 1].as_str());
+    }
+    let first = &v["items"][0];
+    assert_eq!(first["status"], "picked");
+    assert_eq!(first["question"], "Where do tokens live?");
+    assert_eq!(first["answer"], "OS keychain");
+    assert_eq!(first["session"]["short_id"], "aaaaaaaa");
+    assert_eq!(first["session"]["project"], "alpha");
+    assert_eq!(
+        (v["decisions"].as_i64(), v["open"].as_i64()),
+        (Some(2), Some(1))
+    );
+    // an open question has no answer
+    assert!(v["items"][2]["answer"].is_null());
+}
+
+#[test]
+fn a_limit_cuts_the_list_and_says_how_many_are_left() {
+    let db = world();
+    let l = log(
+        &db,
+        Options {
+            limit: 1,
+            ..opts(&[])
+        },
+        "/work/alpha",
+    );
+    assert_eq!(l.items.len(), 1);
+    assert_eq!((l.decisions, l.open, l.more), (2, 1, 2));
+    assert_eq!(l.lines().last().unwrap(), "… and 2 more (--limit)");
+}
+
+#[test]
+fn what_is_hidden_archived_or_a_programs_is_left_out_and_all_brings_back_the_first_two() {
+    let db = world();
+    db.conn
+        .execute("UPDATE session SET hidden=1 WHERE id='bbbbbbbb-2222'", [])
+        .unwrap();
+    assert_eq!(log(&db, opts(&["tokens"]), "/").items.len(), 1);
+    assert_eq!(
+        log(
+            &db,
+            Options {
+                all: true,
+                ..opts(&["tokens"])
+            },
+            "/"
+        )
+        .items
+        .len(),
+        2
+    );
+    db.conn
+        .execute("UPDATE session SET archived=1 WHERE id='aaaaaaaa-1111'", [])
+        .unwrap();
+    assert_eq!(log(&db, opts(&["tokens"]), "/").items.len(), 0);
+    assert_eq!(
+        log(
+            &db,
+            Options {
+                all: true,
+                ..opts(&["tokens"])
+            },
+            "/"
+        )
+        .items
+        .len(),
+        2
+    );
+    // a script's, an app's (when `[board] quiet` says so) and the night shift's questions are not yours
+    for origin in ["headless", "night"] {
+        db.conn
+            .execute("UPDATE session SET origin=?1", [origin])
+            .unwrap();
+        let l = log(
+            &db,
+            Options {
+                all: true,
+                ..opts(&["tokens"])
+            },
+            "/",
+        );
+        assert!(l.items.is_empty(), "{origin}");
+    }
+    db.conn
+        .execute("UPDATE session SET origin='app'", [])
+        .unwrap();
+    assert_eq!(
+        log(
+            &db,
+            Options {
+                all: true,
+                ..opts(&["tokens"])
+            },
+            "/"
+        )
+        .items
+        .len(),
+        2
+    );
+    let quiet = Config::parse("[board]\nquiet = [\"app\"]\n").unwrap();
+    let hidden = build(
+        &db,
+        &quiet,
+        &Options {
+            all: true,
+            ..opts(&["tokens"])
+        },
+        None,
+        NOW,
+    )
+    .unwrap();
+    assert!(hidden.items.is_empty());
+}
+
+#[test]
+fn nothing_to_list_says_so_and_a_folder_with_no_project_looks_everywhere() {
+    let db = world();
+    let l = log(&db, opts(&[]), "/work/gamma");
+    assert_eq!(l.header, "gamma · 0 decisions, 0 open questions");
+    assert!(l
+        .lines()
+        .last()
+        .unwrap()
+        .starts_with("Nothing logged here yet."));
+    let l = log(&db, opts(&["zzzz"]), "/work/alpha");
+    assert_eq!(l.lines().last().unwrap(), "Nothing matches.");
+    // no folder to go by
+    let l = build(&db, &cfg(), &opts(&[]), None, NOW).unwrap();
+    assert_eq!(l.header, "all projects · 3 decisions, 1 open question");
+    // words with nothing to search for
+    assert!(build(&db, &cfg(), &opts(&["..", "?"]), None, NOW).is_err());
+}
+
+#[test]
+fn a_note_is_part_of_what_the_line_says_and_the_text_is_cut_to_a_column() {
+    let db = world();
+    let mut a = question(
+        "n1:0",
+        &"Long question? ".repeat(10),
+        AskedStatus::Answered,
+        &["Yes"],
+        0,
+    );
+    a.note = Some("because of the audit".into());
+    record(&db.conn, "bbbbbbbb-2222", &[a], false).unwrap();
+    let l = log(&db, opts(&["audit"]), "/");
+    assert_eq!(l.items.len(), 1);
+    assert!(l.items[0]
+        .text
+        .ends_with("→ Yes (note: because of the audit)"));
+    assert!(l.items[0].line.contains('…'), "{}", l.items[0].line);
+    assert_eq!(l.items[0].note.as_deref(), Some("because of the audit"));
+}
+
+#[test]
+fn a_session_with_no_folder_belongs_to_other_and_is_in_every_search() {
+    let db = world();
+    db.conn
+        .execute(
+            "INSERT INTO session(id, agent, title, origin, last_activity_at, archived)
+             VALUES('cccccccc-3333','claude','loose chat','terminal',?1,0)",
+            [NOW],
+        )
+        .unwrap();
+    let asked = [question(
+        "t9:0",
+        "Pick a colour?",
+        AskedStatus::Answered,
+        &["Blue"],
+        0,
+    )];
+    record(&db.conn, "cccccccc-3333", &asked, true).unwrap();
+    let l = log(&db, opts(&["colour"]), "/work/alpha");
+    assert_eq!(l.items.len(), 1);
+    assert_eq!(l.items[0].from.project, "other");
+}
