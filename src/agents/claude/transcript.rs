@@ -8,6 +8,7 @@ use super::super::outputs::{
 };
 use super::super::{Delta, ParseOpts, PROMPTS_CAP, REPLIES_CAP};
 use super::signals::Tracker;
+use super::tools::Tools;
 use super::turns::Turns;
 use super::work::work_event;
 use crate::model::Tokens;
@@ -103,6 +104,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     let (pending_in, signals_in) = split_carry(opts.carry);
     let mut tracker = Tracker::resume(signals_in);
     let mut turns = Turns::resume(opts.carry);
+    let mut tools = Tools::resume(opts.carry.and_then(|c| c.get("tools")), false);
     let mut pending: HashMap<String, Pending> = pending_in.iter().cloned().collect();
     let mut order: Vec<String> = pending_in.iter().map(|(k, _)| k.clone()).collect();
     let mut seen = Seen::new();
@@ -160,6 +162,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
         };
         tracker.line(&v, ty);
         turns.line(&v, ty);
+        tools.line(&v, ty);
         process(&v, ty, &mut d, &mut pending, &mut seen, opts);
         if pending.len() > order.len() || order.len() > PENDING_CAP * 4 {
             order.retain(|k| pending.contains_key(k));
@@ -187,9 +190,13 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
         .filter(|e| e.kind == TurnKind::Prompt)
         .count() as u32;
     d.turns = turn_events;
-    if !pending_out.is_empty() || signals_out.is_some() || turn_out.is_some() {
+    let (tool_calls, tools_out) = tools.finish();
+    d.tool_calls = tool_calls;
+    if !pending_out.is_empty() || signals_out.is_some() || turn_out.is_some() || tools_out.is_some()
+    {
         d.carry = Some(
-            serde_json::json!({"pending": pending_out, "signals": signals_out, "turn": turn_out}),
+            serde_json::json!({"pending": pending_out, "signals": signals_out,
+            "turn": turn_out, "tools": tools_out}),
         );
     }
     trim_front_bytes(&mut d.prompts_text, PROMPTS_CAP);
@@ -488,24 +495,32 @@ pub fn add_usage(
     Some(msg)
 }
 
-/// Token use of a transcript from `from` on (sub-agent transcripts: nothing else is read).
+/// Token use and tool calls of a transcript from `from` on (sub-agent transcripts: nothing else is
+/// read). The calls go to `tools`, which holds those still waiting for a result.
 /// Returns the counts, the last message id counted and the offset after the last complete line.
 pub fn parse_usage_file(
     path: &Path,
     from: u64,
     last_id: Option<String>,
+    tools: &mut Tools,
 ) -> Result<(Tokens, Option<String>, u64, Vec<UsageMsg>)> {
     let (mut total, mut last) = (Tokens::default(), last_id);
     let mut msgs = vec![];
     let mut seen_ts = 0;
     let offset = for_each_line(path, from, |line| {
-        if !line.windows(7).any(|w| w == b"\"usage\"") {
+        let usage = line.windows(7).any(|w| w == b"\"usage\"");
+        let calls = tools.wants(line);
+        if !usage && !calls {
             return;
         }
         let Ok(v) = serde_json::from_slice::<Value>(line) else {
             return;
         };
-        if v.get("type").and_then(Value::as_str) == Some("assistant") {
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        if calls {
+            tools.line(&v, ty);
+        }
+        if usage && ty == "assistant" {
             let ts = s(&v, "timestamp").and_then(iso_to_ms).unwrap_or(seen_ts);
             seen_ts = ts;
             msgs.extend(add_usage(&v, ts, &mut total, &mut last));

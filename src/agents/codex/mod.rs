@@ -279,6 +279,7 @@ impl Agent for Codex {
             last_id,
             marker: source.stamp.size.to_string(),
             replaces: true,
+            ..UsageRead::default()
         })
     }
 

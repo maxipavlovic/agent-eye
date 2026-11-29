@@ -5,6 +5,8 @@
 
 pub mod programs;
 pub mod store;
+#[cfg(test)]
+pub mod testing;
 
 use serde::{Deserialize, Serialize};
 

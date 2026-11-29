@@ -185,6 +185,12 @@ pub struct Delta {
     /// the steering clock (`crate::turns`). What is new when `replaces` is false, the whole session
     /// otherwise. An adapter that cannot tell leaves it empty.
     pub turns: Vec<TurnEvent>,
+    /// The tool calls whose result was read, with the time they were made: what is new when
+    /// `replaces` is false, the whole session otherwise (`crate::tools`). A call whose result is
+    /// not read yet waits in `carry`. An adapter that goes on from a marker must fill this, or its
+    /// sessions' tool counts stop growing; one that reads the whole session every time sets
+    /// `replaces`, which leaves the session to the backfill (`Agent::tool_calls`).
+    pub tool_calls: Vec<ToolCall>,
     /// Token use of the lines read (`subagents_total` stays 0).
     pub usage: Tokens,
     /// Id of the last message counted in `usage`; carried to the next read so a message that
@@ -241,6 +247,9 @@ pub struct UsageRead {
     pub last_id: Option<String>,
     /// The messages behind `tokens`, for usage by day.
     pub msgs: Vec<UsageMsg>,
+    /// The tool calls of the sub-agent whose result was read, what is new unless `replaces`. An
+    /// adapter that reports none leaves the sub-agents' calls to the backfill.
+    pub tool_calls: Vec<ToolCall>,
     /// Where this read stopped (see [`Delta::marker`]).
     pub marker: String,
     /// True when `tokens` count the whole transcript, not only what is new (see

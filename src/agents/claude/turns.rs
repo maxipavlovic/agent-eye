@@ -3,25 +3,14 @@
 
 use super::super::append_only::for_each_line;
 use super::prompt::typed_prompt;
+use super::tools::{is_blocked, is_declined};
 use super::transcript::{is_queued_prompt, line_type, result_text};
 use crate::turns::stream::Stream;
 use crate::turns::{TurnEvent, TurnKind};
 use crate::util::iso_to_ms;
 use anyhow::Result;
-use regex::Regex;
 use serde_json::Value;
 use std::path::Path;
-use std::sync::LazyLock;
-
-/// How Claude Code words a permission decision in a tool result: the user said no ("The user
-/// doesn't want to proceed with this tool use", "... to take this action right now"), or a rule or
-/// the permission mode did ("Permission to use Bash has been denied", "Permission for this action
-/// ..."). A failed command that happens to say "Permission denied" or "rejected" is a tool error,
-/// not a decision.
-static RE_REFUSAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*(The user doesn't want to|Permission (to use|for this))")
-        .expect("static regex")
-});
 
 /// Collects the turn events of the lines it is shown, in file order.
 pub(super) struct Turns(Stream);
@@ -95,13 +84,14 @@ impl Turns {
         }
     }
 
-    /// A failed tool result is a refusal when its text says the user or a rule said no.
+    /// A failed tool result is a refusal when its text says the user or a rule said no (a failed
+    /// command that happens to say "Permission denied" or "rejected" is a tool error).
     fn result(&mut self, b: &Value, ts: i64) {
         if b.get("is_error").and_then(Value::as_bool) != Some(true) {
             return;
         }
         let text = result_text(b.get("content"));
-        let kind = if RE_REFUSAL.is_match(&text) {
+        let kind = if is_blocked(&text) || is_declined(&text) {
             TurnKind::Refusal
         } else {
             TurnKind::ToolError
@@ -141,7 +131,8 @@ impl Turns {
     }
 }
 
-fn is_interrupt(t: &str) -> bool {
+/// Is this the notice Claude Code writes when you stop it?
+pub(super) fn is_interrupt(t: &str) -> bool {
     t.starts_with("[Request interrupted")
 }
 

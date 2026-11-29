@@ -12,6 +12,7 @@ mod install;
 mod live;
 mod prompt;
 mod signals;
+mod tools;
 mod transcript;
 mod turns;
 mod work;
@@ -210,6 +211,10 @@ impl Agent for Claude {
         transcript::usage_msgs(path)
     }
 
+    fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {
+        tools::read_calls(path)
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         transcript::head_origin(path)
     }
@@ -306,21 +311,40 @@ impl Agent for Claude {
         out
     }
 
+    /// The marker is the byte offset after the last complete line, and after a `;` the calls still
+    /// waiting for a result, which the next read pairs.
     fn read_usage(
         &self,
         source: &Source,
         since: Option<LastRead>,
         last_id: Option<String>,
     ) -> Result<UsageRead> {
-        let from = append_only::resume_offset(since, source.stamp);
+        let (offset, carry) = since
+            .map(|s| s.marker.split_once(';').unwrap_or((s.marker, "")))
+            .unzip();
+        let from = append_only::resume_offset(
+            since
+                .zip(offset)
+                .map(|(s, marker)| LastRead { marker, ..s }),
+            source.stamp,
+        );
         let last_id = last_id.filter(|_| from.is_some());
+        let carry: Option<Value> = carry
+            .filter(|_| from.is_some())
+            .and_then(|c| serde_json::from_str(c).ok());
+        let mut tools = tools::Tools::resume(carry.as_ref(), true);
         let (tokens, last_id, end, msgs) =
-            transcript::parse_usage_file(&source.path, from.unwrap_or(0), last_id)?;
+            transcript::parse_usage_file(&source.path, from.unwrap_or(0), last_id, &mut tools)?;
+        let (tool_calls, carry) = tools.finish();
         Ok(UsageRead {
             tokens,
             msgs,
+            tool_calls,
             last_id,
-            marker: end.to_string(),
+            marker: match carry {
+                Some(c) => format!("{end};{c}"),
+                None => end.to_string(),
+            },
             replaces: from.is_none(),
         })
     }
