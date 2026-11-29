@@ -13,6 +13,7 @@
 //! `--features fixed-clock` and `EYE_FIXED_NOW_MS=1795176000000`, `TZ=UTC`, and pin the browser
 //! clock to the same instant, and ages, due reminders and usage windows are the same every day.
 
+use agent_eye::agents::{Asked, AskedStatus};
 use agent_eye::db::Db;
 use agent_eye::loose::{Kind, LooseEnd, Probe, System};
 use agent_eye::paths::Paths;
@@ -309,6 +310,7 @@ fn main() -> Result<()> {
     ideas(&db, demo)?;
     reminders(&db)?;
     outputs(&db)?;
+    asked(&db)?;
     usage(&db)?;
     loose(&db)?;
     night(&db, demo)?;
@@ -566,6 +568,60 @@ fn outputs(db: &Db) -> Result<()> {
         // the search index holds a session's outputs, so it is written again
         agent_eye::db::fts_write(&db.conn, &sid(n), "", "", false, 8_000, 8_000)?;
     }
+    Ok(())
+}
+
+/// The multiple-choice questions the webhook session asked: two picks (one with a note), a call turned
+/// down with a note, and a question nobody answered.
+fn asked(db: &Db) -> Result<()> {
+    let q =
+        |key: &str, ago: i64, status, question: &str, answers: &[&str], note: Option<&str>| Asked {
+            key: key.into(),
+            ts: NOW_MS - ago - MIN,
+            answered_at: (status != AskedStatus::Open).then_some(NOW_MS - ago),
+            question: question.into(),
+            header: String::new(),
+            answers: answers.iter().map(|a| a.to_string()).collect(),
+            note: note.map(String::from),
+            status,
+        };
+    let items = [
+        q(
+            "toolu_hook01:0",
+            3 * DAY,
+            AskedStatus::Answered,
+            "Which backoff should webhook retries use?",
+            &["Exponential, capped at 1 hour"],
+            None,
+        ),
+        q(
+            "toolu_hook01:1",
+            3 * DAY,
+            AskedStatus::Answered,
+            "Keep failed deliveries for the audit trail?",
+            &["Yes, 30 days"],
+            Some("support asks for them"),
+        ),
+        q(
+            "toolu_hook02:0",
+            2 * DAY,
+            AskedStatus::Declined,
+            "Tell the customer after the last retry?",
+            &[],
+            Some("ask support first"),
+        ),
+        q(
+            "toolu_hook03:0",
+            5 * HOUR,
+            AskedStatus::Open,
+            "How many retries before giving up?",
+            &[],
+            None,
+        ),
+    ];
+    let id = sid(2);
+    agent_eye::asked::store::record(&db.conn, &id, &items, true)?;
+    agent_eye::db::fts_write(&db.conn, &id, "", "", false, 8_000, 8_000)?;
     Ok(())
 }
 

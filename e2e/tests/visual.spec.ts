@@ -27,6 +27,13 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await expect(p.getByRole('heading', { level: 2, name: /Fix stale tokens/ })).toBeVisible();
     await expect(p.getByRole('heading', { name: /LEFTOVERS/ })).toBeVisible();
   },
+  // the panel of a session that asked questions, with ASKED & ANSWERED open
+  asked: async (p) => {
+    await card(p, /Retry failed webhook/).click();
+    await expect(p.getByRole('heading', { level: 2, name: /Retry failed webhook/ })).toBeVisible();
+    await p.getByRole('button', { name: /^ASKED & ANSWERED/ }).click();
+    await expect(p.getByText('How many retries before giving up?')).toBeVisible();
+  },
   menu: async (p) => {
     // a card that is fully in view at 1000 px, so the click does not scroll the lanes
     await card(p, /Fix stale tokens/).click({ button: 'right' });

@@ -13,6 +13,32 @@ test.describe('panel', () => {
     await expect(board.getByRole('button', { name: 'Close (Esc)' })).toHaveCount(0);
   });
 
+  test('ASKED & ANSWERED lists what the agent asked, newest first, with your picks and notes', async ({ board }) => {
+    await card(board, /Retry failed webhook/).click();
+    const sec = board.locator('#asked');
+    const head = sec.getByRole('button', { name: /^ASKED & ANSWERED/ });
+    // folded to one line with the number of questions
+    await expect(head).toContainText('4');
+    await expect(sec.locator('.dasked')).toHaveCount(0);
+    await head.click();
+    const rows = sec.locator('.dasked li');
+    await expect(rows).toHaveCount(4);
+    const said: Array<[question: string, pick: string, note: string | null, date: string]> = [
+      ['How many retries before giving up?', 'no answer yet', null, '20 Nov'],
+      ['Tell the customer after the last retry?', 'turned down', 'ask support first', '18 Nov'],
+      ['Keep failed deliveries for the audit trail?', 'Yes, 30 days', 'support asks for them', '17 Nov'],
+      ['Which backoff should webhook retries use?', 'Exponential, capped at 1 hour', null, '17 Nov'],
+    ];
+    for (const [i, [question, pick, note, date]] of said.entries()) {
+      const row = rows.nth(i);
+      await expect(row.locator('b')).toHaveText(question);
+      await expect(row.locator('.qpick')).toHaveText(pick);
+      await expect(row.locator('.qnote')).toHaveCount(note ? 1 : 0);
+      if (note) await expect(row.locator('.qnote')).toHaveText(note);
+      await expect(row.locator('time')).toHaveText(date);
+    }
+  });
+
   test('D moves the open session to Done', async ({ board, eye }) => {
     await card(board, /Retry failed webhook/).click();
     await expect(board.getByRole('heading', { level: 2, name: /Retry failed webhook/ })).toBeVisible();
