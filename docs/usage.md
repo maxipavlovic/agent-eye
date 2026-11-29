@@ -13,6 +13,7 @@ eye usage --days 14 --by model
 eye usage --week --by session  # top sessions first
 eye usage --days 14 --by-day   # one row per day
 eye usage --week --json        # the same data the board gets
+eye usage --month --by tool    # tool calls instead of tokens
 ```
 
 `--days N`, `--week` (7) and `--month` (30) count local days, today included. `--by` is `project` (the board's project names; tiny projects, and temp folders when `[exclude] temp = false` lets them in, fold into one `other (N)` row), `folder` (one row per folder), `agent`, `model` or `session`. Rows are sorted by estimated cost, then by tokens; the last row is the total. Columns are input, output and cache tokens (cache writes plus cache reads) and the estimated cost.
@@ -27,6 +28,24 @@ Claude: 41% of the 5-hour limit, resets 18:00 (seen 3 min ago)
 A window whose time has passed reads "window has reset since": the percentage is old news. Nothing is guessed: a limit is shown only as the agent last reported it.
 
 `eye show <id>` and the picker's preview show the tokens and the estimate of one session.
+
+## Tool calls
+
+`eye usage --by tool` counts what the agents did in the same window instead of what they used: calls per tool, with how each one ended, and the share that ran inside sub-agents (they count toward their session, as their tokens do).
+
+```
+2026-10-31 to 2026-11-29 (30 days), by tool
+Claude: 68,988 calls, 75% inside sub-agents. 2.7% failed, 52 blocked, 2 declined, 22 stopped by you, 57 to tools that do not exist.
+tool    calls  failed  blocked  declined  stopped  unknown  results
+Bash   48,520   1,652       52         0       15        0   123 MB
+```
+
+- **failed** is a call that ran and went wrong (a non-zero exit, an error result). A non-zero exit is not always a mistake: `grep` exits 1 when it finds nothing.
+- **blocked** is a call the agent's permission checker, a rule or a hook refused before it ran. **declined** is a call you said no to while the agent went on; **stopped** is one you interrupted at the prompt. **unknown** is a tool that does not exist.
+- **results** is the size of what the tool put back into the conversation, which is what a tool costs in context.
+- `--json` also lists the programs shell lines used (every program of a compound line counts once per line; there is no failure rate per program, as one failed line cannot say which program failed).
+
+Names only are kept: tool names, MCP server names and bare program names, never a command line, path or argument. Hidden sessions, sessions of a quiet origin (`[board] quiet`), folders `[exclude]` leaves out and agents that are switched off are left out of the numbers. Sessions read before tool calls were kept are counted in the background, a few per daemon tick (`eye usage --by tool` does all of them); a transcript that is still growing waits for the next scan. Only Claude Code reports tool calls so far (`docs/agents.md`).
 
 ## Where the numbers come from
 

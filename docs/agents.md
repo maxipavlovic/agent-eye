@@ -145,6 +145,34 @@ What each adapter reads:
   - `think`: `tokens.reasoning` of an assistant message, when above 0. `interrupt`: an assistant message with a `MessageAbortedError`. `compact`: a `compaction` part (older layout) or message (`session_v2`).
   - A session is read whole every time it changes, so its turns are replaced each read. The turns are kept in the archive export (`turns`), which an older eye ignores. An export made before eye kept them gets them when it is read: from its native export when that has the older layout's messages, otherwise from its events (prompts, tool calls and each turn's last reply only).
 
+## Tool calls by agent
+
+An adapter reports every tool call that has its result, with the time it was made, the tool's name, how it ended and, for a shell, the programs it ran (`Agent::tool_calls` for a whole transcript, `Delta::tool_calls` while the scanner reads it as it grows, `UsageRead::tool_calls` for a sub-agent's transcript). The core adds them into local days per tool (`tool_day`, `program_day`, schema 19), sub-agents included, and never keeps an argument: names only.
+
+How a call ended is one of six words (`ToolOutcome`). Every call is in exactly one, so `calls` is their sum:
+
+| Outcome | Meaning | Claude Code | Codex CLI | agy | OpenCode |
+|---|---|---|---|---|---|
+| `ok` | it ran, nothing said it failed | yes | not read yet | not read yet | not read yet |
+| `error` | it ran and failed | yes | not read yet | not read yet | not read yet |
+| `blocked` | refused before it ran, nobody asked | yes | not read yet | not read yet | not read yet |
+| `declined` | you said no and the agent went on | yes | not read yet | not read yet | not read yet |
+| `interrupted` | you stopped it at the prompt | yes | not read yet | not read yet | not read yet |
+| `unknown` | the tool does not exist | yes | not read yet | not read yet | not read yet |
+
+An outcome an agent cannot see is missing from its column, never zero.
+
+- **Claude Code.** A `tool_use` block of an `assistant` line is paired by its `id` with the `tool_result` block of a later `user` line, which can come in a later read: a call still waiting is carried (`carry.tools`, and for a sub-agent's transcript after a `;` in its cursor marker), and a result whose call was read before eye kept calls is left out. A call is reported when its result is read, with the time of the call. A call that never gets a result (the session was killed) is not counted. The result decides:
+  - not an error: `ok`;
+  - `<tool_use_error>Error: No such tool available`: `unknown`;
+  - an error that begins "Permission for this action was denied", "Permission for this command was denied", "Permission to use ... has been denied" (the auto-mode checker, a rule, a built-in check) or "PreToolUse:... hook error": `blocked`;
+  - an error that begins "The user doesn't want to": `interrupted` when the next message of the conversation is the notice `[Request interrupted by user for tool use]` (it is a line of its own after the result, with bookkeeping lines between, so the call waits in the carry for it), else `declined`;
+  - any other error: `error`.
+
+  Only these words at the start of an error result count. A failed command whose output says "Permission denied" or "rejected" (a script that is not executable, a refused `git push`) is an `error`, and so is the error of an MCP server that says "denied" or "not allowed" (`tools::testing::NOT_BLOCKED`, run by the adapter's tests). A tool's `Bash` command line gives the programs (`tools/programs.rs`): each program of a compound line once, without `cd`, assignments, redirections, heredoc bodies and wrappers (`env`, `sudo`, `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`, `xargs`, `rtk`); a path or a local script is `(script)`. `out_bytes` is the size of the result's text. Lines of sub-agents in a session's own transcript (`isSidechain`) are left out there, and counted from the sub-agent's own file.
+
+  All of this is read from Claude Code's own transcript files, which are not a documented format and can change with a release; `eye doctor` and the tests that copy real shapes are what catch it.
+
 ## Codex CLI: what a real second agent needed
 
 `src/agents/codex/` reads one rollout per session, and what it had to settle is typical:
