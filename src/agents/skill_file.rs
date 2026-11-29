@@ -140,4 +140,13 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn each_skill_sends_what_did_we_decide_to_eye_decisions_and_says_open_is_as_of_a_date() {
+        for skill in SKILLS {
+            assert!(skill.contains("run `eye decisions X --json`"));
+            assert!(skill.contains("\"what did we decide...\""));
+            assert!(skill.contains("never say it is still open today"));
+        }
+    }
 }
