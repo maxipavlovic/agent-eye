@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `eye usage --by program` ranks the programs that shell commands ran by how often each starts a command, and names in one line those used mostly after a pipe (head, tail, cut).
 - eye keeps which MCP servers, skills and instruction files each Claude session loaded, and which skills ran (names and sizes only), and lists what each agent is set up to load. `eye usage --by tool --json` gains `carried`: what rides along unused.
 - `eye memory` (and `GET /api/memory`) reports each agent's memory: how full the index is against the agent's limit, entries past the cut, weeks left at the current growth, and files that are unopened, stale, oversized, repeated or unlinked. Names and numbers only; eye never writes memory on its own. CARRIED shows memory as a row.
+- **Decisions and open questions.** With a model that passed the check (Claude Code `sonnet`, Codex `gpt-5.6-terra`), a nightly pass reads each session's whole conversation once, then only what is new. It keeps the decisions you made or agreed to and the questions still open at the end, each with the line it rests on. The panel shows DECIDED and STILL OPEN, Needs you names open questions without moving a card for them, and `eye decisions` lists them with your picks. `docs/decisions.md` says how it was checked.
+- **One model choice in the gear:** pick the agent and the model together. Each choice says whether it covers summaries only or summaries and decisions, and why.
 - `eye decisions` lists your answers to the agent's multiple-choice questions, across sessions and projects, and `--open` the questions you left unanswered. The panel shows them as ASKED & ANSWERED.
 
 ### Changed
