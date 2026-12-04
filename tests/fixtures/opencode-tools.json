@@ -1,0 +1,396 @@
+{
+ "v1": {
+  "messages": [
+   [
+    "m1",
+    1793696400000,
+    {
+     "role": "user",
+     "time": {
+      "created": 1793696400000
+     }
+    }
+   ],
+   [
+    "m2",
+    1793696405000,
+    {
+     "role": "assistant",
+     "modelID": "big-1",
+     "time": {
+      "created": 1793696405000,
+      "completed": 1793696420000
+     }
+    }
+   ],
+   [
+    "m3",
+    1793696430000,
+    {
+     "role": "assistant",
+     "modelID": "big-1",
+     "time": {
+      "created": 1793696430000,
+      "completed": 1793696440000
+     }
+    }
+   ]
+  ],
+  "parts": {
+   "m1": [
+    {
+     "type": "text",
+     "text": "fix the failing test"
+    }
+   ],
+   "m2": [
+    {
+     "type": "text",
+     "text": "let me look"
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c1",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "cargo test 2>&1 | tail -n 20"
+      },
+      "time": {
+       "start": 1793696406000
+      },
+      "output": "test result: ok",
+      "title": "cargo test",
+      "metadata": {
+       "exit": 0,
+       "output": "test result: ok"
+      }
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c2",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "make check"
+      },
+      "time": {
+       "start": 1793696407000
+      },
+      "output": "make: *** [check] Error 2",
+      "title": "make check",
+      "metadata": {
+       "exit": 2
+      }
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c3",
+     "state": {
+      "status": "error",
+      "input": {
+       "command": "false"
+      },
+      "time": {
+       "start": 1793696408000
+      },
+      "error": "exit 1"
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "edit",
+     "callID": "c4",
+     "state": {
+      "status": "error",
+      "input": {
+       "filePath": "/tmp/demo/a.rs"
+      },
+      "time": {
+       "start": 1793696409000
+      },
+      "error": "The user rejected permission to use this specific tool call."
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "write",
+     "callID": "c5",
+     "state": {
+      "status": "error",
+      "input": {
+       "filePath": "/tmp/demo/b.rs"
+      },
+      "time": {
+       "start": 1793696410000
+      },
+      "error": "The user has specified a rule which prevents you from using this specific tool call. Here are some of the relevant rules: []"
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "docs_search",
+     "callID": "c6",
+     "state": {
+      "status": "completed",
+      "input": {
+       "query": "retry"
+      },
+      "time": {
+       "start": 1793696411000
+      },
+      "output": "3 results",
+      "metadata": {}
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "read",
+     "callID": "c7",
+     "state": {
+      "status": "completed",
+      "input": {
+       "filePath": "/tmp/demo/a.rs"
+      },
+      "time": {
+       "start": 0
+      },
+      "output": "fn main() {}",
+      "metadata": {}
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c8",
+     "state": {
+      "status": "running",
+      "input": {
+       "command": "sleep 600"
+      },
+      "time": {
+       "start": 1793696412000
+      }
+     }
+    },
+    {
+     "type": "step-finish"
+    }
+   ],
+   "m3": [
+    {
+     "type": "tool",
+     "tool": "grep",
+     "callID": "c9",
+     "state": {
+      "status": "error",
+      "input": {
+       "pattern": "x"
+      },
+      "time": {
+       "start": 1793696431000
+      },
+      "error": "Permission denied: this account is not allowed to search mail"
+     }
+    },
+    {
+     "type": "tool",
+     "tool": "bash",
+     "callID": "c10",
+     "state": {
+      "status": "pending",
+      "input": {
+       "command": "ls"
+      },
+      "time": {
+       "start": 1793696432000
+      }
+     }
+    }
+   ]
+  }
+ },
+ "v2": {
+  "messages": [
+   [
+    "msg_1",
+    "user",
+    1793696400000,
+    {
+     "text": "fix the failing test"
+    }
+   ],
+   [
+    "msg_2",
+    "assistant",
+    1793696405000,
+    {
+     "model": {
+      "id": "big-1"
+     },
+     "content": [
+      {
+       "type": "text",
+       "text": "running it"
+      },
+      {
+       "type": "tool",
+       "id": "call-shell1793696406000",
+       "name": "shell",
+       "executed": false,
+       "state": {
+        "status": "completed",
+        "input": {
+         "command": "echo hello > out.txt"
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "(no output)"
+         }
+        ],
+        "metadata": {
+         "status": "completed",
+         "truncated": false,
+         "exit": 0
+        }
+       },
+       "time": {
+        "created": 1793696406000
+       }
+      },
+      {
+       "type": "tool",
+       "id": "call-shell1793696407000",
+       "name": "shell",
+       "executed": false,
+       "state": {
+        "status": "completed",
+        "input": {
+         "command": "./run.sh && cat out.txt"
+        },
+        "content": [
+         {
+          "type": "text",
+          "text": "a"
+         },
+         {
+          "type": "text",
+          "text": "bc"
+         }
+        ],
+        "metadata": {
+         "exit": 1
+        }
+       },
+       "time": {
+        "created": 1793696407000
+       }
+      },
+      {
+       "type": "tool",
+       "id": "call-read1793696408000",
+       "name": "read",
+       "executed": false,
+       "state": {
+        "status": "error",
+        "input": {
+         "filePath": "/tmp/demo/x"
+        },
+        "error": {
+         "type": "unknown",
+         "message": "file does not exist"
+        }
+       },
+       "time": {
+        "created": 1793696408000
+       }
+      },
+      {
+       "type": "tool",
+       "id": "call-edit1793696409000",
+       "name": "edit",
+       "executed": false,
+       "state": {
+        "status": "error",
+        "input": {
+         "filePath": "/tmp/demo/a.rs"
+        },
+        "error": {
+         "type": "unknown",
+         "message": "The user rejected permission to use this specific tool call."
+        }
+       },
+       "time": {
+        "created": 1793696409000
+       }
+      },
+      {
+       "type": "tool",
+       "id": "call-shell1793696410000",
+       "name": "shell",
+       "executed": false,
+       "state": {
+        "status": "running",
+        "input": {
+         "command": "sleep 600"
+        }
+       },
+       "time": {
+        "created": 1793696410000
+       }
+      }
+     ]
+    }
+   ],
+   [
+    "msg_3",
+    "assistant",
+    1793696420000,
+    {
+     "model": {
+      "id": "big-1"
+     }
+    }
+   ],
+   [
+    "msg_4",
+    "synthetic",
+    1793696421000,
+    {
+     "text": "x"
+    }
+   ]
+  ],
+  "parts": {
+   "msg_3": [
+    {
+     "type": "tool",
+     "id": "call-task1793696420500",
+     "name": "task",
+     "executed": false,
+     "state": {
+      "status": "completed",
+      "input": {
+       "description": "look"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "done"
+       }
+      ]
+     },
+     "time": {
+      "created": 1793696420500
+     }
+    }
+   ]
+  }
+ }
+}

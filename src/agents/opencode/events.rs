@@ -4,6 +4,7 @@
 //! (`session_v2`: messages with `type` `user` / `assistant`, an assistant's `content` in
 //! `session_part` rows). See `notes` in `docs/agents.md`.
 
+use super::calls::Call;
 use crate::turns::TurnEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,6 +58,10 @@ pub struct Loaded {
     /// The turn events of the session (`turns`). An export from before eye kept them has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<TurnEvent>,
+    /// The finished tool calls of the session (`calls`). None for an export from before eye kept
+    /// them, which is not the same as a session that made none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls: Option<Vec<Call>>,
     /// What `opencode session export` printed for the session, when OpenCode could be asked: what
     /// `opencode session import` needs to put the session back.
     #[serde(default, skip_serializing_if = "Option::is_none")]

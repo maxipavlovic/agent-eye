@@ -15,16 +15,21 @@ pub(super) fn read(dir: &Path) -> Vec<Carried> {
         .collect();
     rows.extend(carried::skills(&dir.join("skill"), "global"));
     rows.extend(carried::skills(&dir.join("skills"), "global"));
-    let mcp = carried::read_text(&dir.join("opencode.json"))
+    rows.extend(carried::servers(server_names(dir), "config"));
+    rows
+}
+
+/// The names of the MCP servers set up in the `opencode.json` of the folder `dir` that are not
+/// switched off: names only, read as data. The one reader of them, for what OpenCode carries and
+/// for naming the MCP calls of a session after their server (`calls.rs`).
+pub(super) fn server_names(dir: &Path) -> Vec<String> {
+    carried::read_text(&dir.join("opencode.json"))
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.get("mcp").cloned());
-    let servers = mcp
+        .and_then(|v| v.get("mcp").cloned())
         .as_ref()
         .map(|m| m.get("servers").unwrap_or(m))
         .map(carried::json_server_names)
-        .unwrap_or_default();
-    rows.extend(carried::servers(servers, "config"));
-    rows
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

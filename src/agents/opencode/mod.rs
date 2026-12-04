@@ -12,6 +12,7 @@
 //!   (`cli.rs`); eye never writes OpenCode's database;
 //! - install: the plugin and the `/eye` command (`install.rs`).
 
+mod calls;
 mod carried;
 mod cli;
 mod events;
@@ -278,6 +279,17 @@ impl Agent for OpenCode {
 
     fn usage_msgs(&self, path: &Path) -> Result<Vec<UsageMsg>> {
         Ok(delta_of(&store::load(path)?, "").usage_msgs)
+    }
+
+    /// The finished tool calls of the session. A copy in eye's archive from before eye kept them,
+    /// without OpenCode's own export to read them from, has none to report.
+    fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {
+        let l = store::load(path)?;
+        let found = l.calls.context(
+            "this copy was made before eye kept tool calls, and holds no export to read them from",
+        )?;
+        let servers = calls::configured_servers(&[&self.config_dir, Path::new(&l.directory)]);
+        Ok(calls::to_tool_calls(&found, &servers))
     }
 
     /// A session of this adapter's database, or a file of its older layout.
