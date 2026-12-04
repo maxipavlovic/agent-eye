@@ -8,7 +8,6 @@ use crate::util::now_ms;
 use axum::extract::{Query, State};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::json;
 
 #[derive(Deserialize)]
 pub(super) struct ToolsQ {
@@ -32,13 +31,7 @@ pub(super) async fn api_tools(State(st): State<Shared>, Query(q): Query<ToolsQ>)
             now_ms(),
             &crate::worked::summary::local_offset_ms,
         )?;
-        let mut v = r.json();
-        // the board reads `carried` on every answer: an empty list when there is nothing to carry
-        v.as_object_mut()
-            .expect("the report is an object")
-            .entry("carried")
-            .or_insert_with(|| json!([]));
-        Ok(Json(v))
+        Ok(Json(r.json()))
     })
     .await
 }

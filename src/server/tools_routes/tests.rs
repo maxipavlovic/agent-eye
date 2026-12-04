@@ -39,8 +39,21 @@ fn program_day(e: &Env, sid: &str, program: &str, lines: i64, starts: i64) {
 /// that starts commands and one that only filters.
 fn seeded() -> Env {
     let e = env_cfg(cfg());
-    add_session(&e.db, "a1", "one", None, 1, 1);
-    add_session(&e.db, "a2", "two", None, 1, 1);
+    add_session(&e.db, "a1", "one", None, 1, now_ms());
+    add_session(&e.db, "a2", "two", None, 1, now_ms());
+    // what the two sessions listed when they started: the Slack server and the instructions file
+    for (sid, kind, name, items, chars) in [
+        ("a1", "server", "claude_ai_Slack", 3, 4_400),
+        ("a2", "server", "claude_ai_Slack", 3, 4_400),
+        ("a1", "instructions", "CLAUDE.md", 1, 7_600),
+    ] {
+        e.db.conn
+            .execute(
+                "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,?2,?3,?4,?5)",
+                rusqlite::params![sid, kind, name, items, chars],
+            )
+            .unwrap();
+    }
     tool_day(&e, "a1", "Bash", 0, [10, 1, 1, 0, 0, 0]);
     tool_day(&e, "a1", "Bash", 1, [30, 2, 0, 1, 0, 0]);
     tool_day(
@@ -115,6 +128,29 @@ async fn calls_programs_and_the_servers_sentences_come_as_the_report_has_them() 
 }
 
 #[tokio::test]
+async fn what_the_sessions_carried_comes_as_the_report_lists_it() {
+    let e = seeded();
+    let (_, v) = tools(&e, "?days=7").await;
+    let carried = v["carried"].as_array().unwrap();
+    let slack = carried
+        .iter()
+        .find(|r| r["name"] == "Slack")
+        .expect("the Slack server is carried");
+    assert_eq!(slack["agent"], "claude");
+    assert_eq!(slack["kind"], "mcp");
+    assert_eq!(slack["from"], "connector");
+    // it was listed in both sessions and called in one of them
+    assert_eq!(slack["sessions"], 2);
+    assert_eq!(slack["used"], 1);
+    assert_eq!(slack["tokens_known"], true);
+    assert_eq!(slack["note"], "Loaded in 2 sessions, used in 1.");
+    // the instructions file is carried, and eye cannot see whether it was used
+    let file = carried.iter().find(|r| r["name"] == "CLAUDE.md").unwrap();
+    assert_eq!(file["kind"], "instructions");
+    assert_eq!(file["used"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_hidden_session_and_a_bad_window_are_left_out_and_refused() {
     let e = seeded();
     e.db.conn
@@ -176,24 +212,10 @@ async fn every_key_of_the_answer_is_in_the_api_docs_and_the_types() {
         &v["programs"][0],
         &v["filters"],
         &v["filters"]["programs"][0],
+        &v["carried"][0],
     ] {
         all.extend(keys(part));
     }
-    // the rows of `carried` hold one thing each agent loads (the contract in PLAN.md)
-    all.extend(
-        [
-            "agent",
-            "kind",
-            "name",
-            "from",
-            "tokens",
-            "tokens_known",
-            "used",
-            "sessions",
-            "note",
-        ]
-        .map(String::from),
-    );
     for key in all {
         assert!(has_word(row, &key), "{key} is not in docs/api.md");
         assert!(has_word(types, &key), "{key} is not in api/tools.ts");

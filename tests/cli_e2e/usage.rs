@@ -469,6 +469,7 @@ fn usage_by_carried_says_so_when_nothing_is_reported_and_follows_the_other_by_va
     let j = w.json(&["usage", "--by", "carried", "--json", "--days", "7"]);
     assert_eq!(j["days"], 7);
     assert_eq!(j["agents"][0]["calls"], 47);
+    assert_eq!(j["carried"], serde_json::json!([]));
     assert!(w
         .err(&["usage", "--by", "carried", "--days", "0"])
         .contains("from 1"));
@@ -478,4 +479,57 @@ fn usage_by_carried_says_so_when_nothing_is_reported_and_follows_the_other_by_va
     assert!(w
         .err(&["usage", "--by", "nonsense"])
         .contains("or carried for what each agent loads"));
+}
+
+#[test]
+fn usage_by_carried_prints_each_row_and_its_note_as_the_report_has_them_and_where_to_switch_things_off(
+) {
+    let w = tool_world();
+    // both sessions listed the Slack server and the first one the instructions file; the Slack
+    // tool was called in the first (`tool_world`)
+    for (n, kind, name, items, chars) in [
+        (1u8, "server", "claude_ai_Slack", 3, 4_400),
+        (2, "server", "claude_ai_Slack", 3, 4_400),
+        (1, "instructions", "CLAUDE.md", 1, 7_600),
+    ] {
+        w.db()
+            .conn
+            .execute(
+                "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,?2,?3,?4,?5)",
+                params![sid(n), kind, name, items, chars],
+            )
+            .unwrap();
+    }
+    let out = w.ok(&["usage", "--by", "carried", "--days", "7"]);
+    let row = |name: &str| -> String {
+        out.lines()
+            .find(|l| l.split_whitespace().nth(2) == Some(name))
+            .unwrap_or_else(|| panic!("no row for {name}: {out}"))
+            .to_string()
+    };
+    // the server's note, word for word, after the size and the use
+    let slack = row("Slack");
+    assert!(slack.contains("about 1.1k tokens  1 of 2 "), "{out}");
+    assert!(
+        slack.ends_with("  Loaded in 2 sessions, used in 1."),
+        "{out}"
+    );
+    // eye cannot see whether instructions were used
+    assert!(row("CLAUDE.md").contains("not reported"), "{out}");
+    assert!(out.contains("/doctor"), "{out}");
+    // the same rows, in the same order, as `--json`
+    let j = w.json(&["usage", "--by", "carried", "--json", "--days", "7"]);
+    let names: Vec<&str> = j["carried"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    let printed: Vec<&str> = out
+        .lines()
+        .skip(2)
+        .take(names.len())
+        .map(|l| l.split_whitespace().nth(2).unwrap())
+        .collect();
+    assert_eq!(printed, names, "{out}");
 }
