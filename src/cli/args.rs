@@ -328,14 +328,14 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// What was decided and what is still open: your answers to the agent's multiple-choice questions
+    /// What was decided and what is still open: your answers to the agent's multiple-choice questions and what the nightly pass found
     Decisions {
         /// Words to look for in every project (none: the project of the current folder)
         words: Vec<String>,
         /// Only this project, by name
         #[arg(long)]
         project: Option<String>,
-        /// Only the questions that got no answer
+        /// Only the questions still open
         #[arg(long)]
         open: bool,
         /// Include archived and hidden sessions

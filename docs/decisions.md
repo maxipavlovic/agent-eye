@@ -1,0 +1,42 @@
+# Decisions and open questions
+
+eye keeps, for each session, the decisions you made and the questions still open when it ended, and lists them across sessions with `eye decisions`. The pick you make in a multiple-choice question is kept as it is (`agents.md`). This page is about the other source: a pass that reads a whole conversation once a night.
+
+## What the pass sees
+
+- **The whole conversation, without tool output.** What you typed, what the agent replied in words, and the agent's multiple-choice questions with your picks. Not a tool call, not a tool result, not a file. Each agent's own reader makes it, so Claude Code, Codex CLI, agy and OpenCode all feed the same pass. A reply of more than 1,500 characters keeps its first and last 750; in a session so long that the whole would pass 450,000 characters, replies are cut to 600. Secrets are masked first, the way summary excerpts are.
+- **Only what is new, after the first read.** The first night a session is read whole. After that the pass sends the items it already found and only the messages added since, so a long session costs once and each later day costs its own length. A session too long for one call is read a part a night. `decision_state` keeps how far each session was read.
+- **Which sessions.** Those whose conversation grew since they were last read, active in the last 12 weeks, quiet for `[summary] quiet_minutes` and not busy. Not read at all: a folder `[exclude]` keeps out (temp folders too), hidden sessions, and sessions a program started (a script, the night shift, `[board] quiet`). `eye forget` removes a session's items and its marker, and a pack carries both.
+- **A night's budget.** At most 30 sessions and 3,000,000 characters (newest first). What does not fit waits for the next night.
+
+## Which models run it, and why
+
+One choice serves summaries, the corrections check and this pass: `[summary] agent` and `model`, picked together in the settings gear from a list of `agent · model` pairs. The pass is the most demanding of the three: it must list the decisions you made, not the agent's proposals or one-off requests, and the questions that really were open at the end. So it runs only with a pair that was checked and passed.
+
+The check was fixed before it ran: **90%** of the decisions listed right and **80%** of the open questions. A stronger model read each session whole, under six rules you gave (lasting decisions only; no one-off requests; no temporary holds; an unanswered agent suggestion is an open question; "No X" counts as decided; a caveat is not a question) and marked every item. With those rules it agreed with you on 20 of 20 made-up cases.
+
+| Pair | Decisions right | Open questions right | Sessions | Result |
+|---|---|---|---|---|
+| Claude Code `sonnet`, whole | 96% | 95% | 60 | passed |
+| Claude Code `sonnet`, in two parts (how a night reads) | 96% | 91% | 60 | passed |
+| Claude Code `haiku`, whole | 83% | 79% | 60 | too weak |
+| Codex CLI `gpt-5.6-terra`, medium effort | 89.96% | 89% | 26 of 60 | accepted by you on 29 Nov 2026; the other 34 are still to run |
+| Codex CLI `gpt-6-luna`, low effort | 73% | 74% | 26 of 60 | too weak |
+
+The gear says what each pair covers: `summaries and decisions` for `sonnet` and `gpt-5.6-terra`; `summaries only: decisions need a stronger model` for `haiku` and `gpt-6-luna`; `summaries only: decisions not checked with this model yet` for any other; and for an agent whose locked-down run has not been checked (Antigravity CLI), the reason. The default stays the agent's cheap model, so **the pass is off until you pick a pair that passed**. Codex reads the pass at medium reasoning effort, the effort `gpt-5.6-terra` was checked at; summaries and the corrections check keep their low effort. `[summary] enabled = false` stops summaries, the corrections check and this pass.
+
+The run is as locked down as the summaries': no tools, no MCP servers, no hooks, no session left behind, through each agent's own headless call (`security.md`).
+
+## What it costs
+
+About $0.18 of API-equivalent cost for the first read of a session on Sonnet; after that, only the new part. A night is capped (above), so switching the pair on spends at most about 30 first reads a night while the backlog of the last 12 weeks is read. On Codex there is no cost figure: it counts against your plan.
+
+## What it can miss
+
+The check measured how many of the items it listed were right, not how many it missed: **recall was not measured**. It lists about 10 decisions and 6 open questions per session, and it prefers fewer, solid ones. It can fail to list a decision. It cannot see what is not in the conversation (a choice made in a meeting, in another tool, or in a tool result). The conversation it reads is not exactly the one the check read: the agent's replies are cut per turn, not per transcript line, the options of a multiple-choice question are not shown, and a plan the agent proposed with a plan tool is not in what it reads. A question the later part of a session answered is marked `resolved` and not listed, and a decision you reversed shows only its final state, the earlier one kept as `superseded`. The model decides what counts as the same item between two reads, so a decision reworded in a later part can be listed twice.
+
+## Where it shows
+
+- **The panel**: DECIDED and STILL OPEN, folded, with your words under each item.
+- **Needs you**: a card that is in Needs you says `2 questions still open` as part of why. It never moves a card.
+- **`eye show <id>`**: the lists. **`eye decisions`**: the statuses and the open questions of every project, each saying `open as of <day>`: a later session may have settled it.

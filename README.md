@@ -59,7 +59,7 @@ Needs macOS 11+ or Linux (glibc 2.35+), and Claude Code, Codex CLI, Antigravity 
 eye                       # the picker: type to search, Enter resumes
 eval "$(eye init zsh)"    # in ~/.zshrc: Ctrl-G opens the picker from your prompt
 eye board on --open       # the board
-eye decisions login       # what we decided about login: your picks from the agent's questions
+eye decisions login       # what we decided about login: your picks and what the nightly pass found
 eye memory                # how full your agents' memory is, what a cut would drop, what nobody opens
 eye usage                 # tokens, cost and plan limits (--by-day: one row per day)
 eye clock                 # which hours you steer badly, you or the model (HOURS on the board)
@@ -82,7 +82,7 @@ Unofficial: not affiliated with Anthropic, OpenAI, Google or OpenCode.
 
 ## Docs
 
-[Site](https://maxipavlovic.github.io/agent-eye/) · [Terminal](docs/terminal.md) · [Board](docs/board.md) · [Config](docs/config.md) · [Usage](docs/usage.md) · [Steering clock](docs/clock.md) · [Night shift](docs/night.md) · [Backups](docs/backups.md) · [Agents](docs/agents.md) · [API](docs/api.md) · [Security](docs/security.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
+[Site](https://maxipavlovic.github.io/agent-eye/) · [Terminal](docs/terminal.md) · [Board](docs/board.md) · [Config](docs/config.md) · [Usage](docs/usage.md) · [Steering clock](docs/clock.md) · [Decisions](docs/decisions.md) · [Night shift](docs/night.md) · [Backups](docs/backups.md) · [Agents](docs/agents.md) · [API](docs/api.md) · [Security](docs/security.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
