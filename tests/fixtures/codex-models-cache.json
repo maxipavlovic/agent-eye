@@ -1,0 +1,63 @@
+{
+  "fetched_at": "2026-12-03T07:05:39.321272Z",
+  "etag": "W/\"0000\"",
+  "client_version": "0.173.0",
+  "models": [
+    {
+      "slug": "gpt-reserve",
+      "display_name": "GPT-Reserve",
+      "description": "A model Codex keeps out of its list.",
+      "default_reasoning_level": "medium",
+      "shell_type": "unified_exec",
+      "visibility": "hide",
+      "supported_in_api": true,
+      "priority": 1,
+      "context_window": 272000
+    },
+    {
+      "slug": "gpt-6-luna",
+      "display_name": "GPT-6-Luna",
+      "description": "Small and fast.",
+      "default_reasoning_level": "medium",
+      "shell_type": "unified_exec",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 2,
+      "context_window": 272000,
+      "model_messages": {"persistent_instructions": "...", "approvals": {}},
+      "tool_mode": "code_mode_only"
+    },
+    {
+      "slug": "gpt-5.6-terra",
+      "display_name": "GPT-5.6-Terra",
+      "description": "Stronger, hidden from the list.",
+      "default_reasoning_level": "medium",
+      "shell_type": "unified_exec",
+      "visibility": "hide",
+      "supported_in_api": true,
+      "priority": 3,
+      "context_window": 272000
+    },
+    {
+      "slug": "gpt-5.6-luna",
+      "display_name": "GPT-5.6-Luna",
+      "description": "The earlier small model.",
+      "default_reasoning_level": "medium",
+      "shell_type": "unified_exec",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 4,
+      "context_window": 272000
+    },
+    {
+      "slug": "codex-auto-review",
+      "display_name": "Codex Auto Review",
+      "description": "Reviews its own changes.",
+      "default_reasoning_level": "medium",
+      "shell_type": "unified_exec",
+      "visibility": "hide",
+      "supported_in_api": true,
+      "priority": 5
+    }
+  ]
+}

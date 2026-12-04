@@ -374,6 +374,20 @@ fn an_answer_that_breaks_the_schema_twice_is_an_error_and_a_named_model_is_used(
 }
 
 #[test]
+fn the_models_opencode_lists_come_free_ones_first_and_are_asked_for_once() {
+    let w = asking(GOOD, GOOD);
+    let oc = w.adapter();
+    let listed = ["opencode/big-free", "opencode/x-flash-free", "anthropic/claude-sonnet-4-5"];
+    assert_eq!(oc.listed_models(), listed);
+    assert_eq!(oc.listed_models(), listed);
+    let asked = w.calls().iter().filter(|c| c.starts_with("models")).count();
+    assert_eq!(asked, 1, "the list is kept");
+    // a program that is not there lists nothing, and the gear offers the default alone
+    let gone = OpenCode::new("/x".into()).with_executable("/nonexistent/opencode");
+    assert!(gone.listed_models().is_empty());
+}
+
+#[test]
 fn the_default_summary_model_is_the_free_one() {
     assert_eq!(OpenCode::new("/x".into()).default_summary_model(), "free");
 }

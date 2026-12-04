@@ -1,0 +1,186 @@
+//! The decisions pass in the daemon's nightly round, with a stand-in agent on the path: which
+//! switches start it, what it is asked and what it stores. And the conversation it reads, from the
+//! shapes of a real Claude Code transcript.
+
+#[allow(dead_code)]
+#[path = "support/world.rs"]
+mod world;
+
+use agent_eye::agents::claude::Claude;
+use agent_eye::agents::Agent;
+use agent_eye::clock::nightly::round;
+use agent_eye::config::Config;
+use agent_eye::db::Db;
+use agent_eye::decisions::convo::{self, Who};
+use agent_eye::decisions::items;
+use agent_eye::paths::Paths;
+use agent_eye::scan::scan;
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Mutex;
+
+/// The stand-in is the `claude` of the whole process (`EYE_CLAUDE_BIN`), so one test runs at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// A stand-in `claude`: it writes the last argument to a log, and answers with one decision.
+const STUB: &str = r#"for last; do :; done
+printf '%s\n--end--\n' "$last" >> "$(dirname "$0")/calls.log"
+echo '{"structured_output":{"decisions":[{"text":"Keep tokens in the OS keychain","status":"accepted","quote":"keychain"}],"open_questions":[{"text":"Who rotates the key?","quote":"who rotates"}]}}'"#;
+
+const SID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+struct Night {
+    tmp: tempfile::TempDir,
+    paths: Paths,
+}
+
+impl Night {
+    /// A home with one old Claude session, and a config with `summary`.
+    fn new(summary: &str) -> (Night, Config) {
+        let tmp = tempfile::tempdir().unwrap();
+        let claude = tmp.path().join("claude");
+        let dir = claude.join("projects/-work-demo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |role: &str, minute: u32, content: &str| {
+            format!(
+                r#"{{"type":"{role}","sessionId":"{SID}","cwd":"/work/demo","timestamp":"2026-11-01T10:{minute:02}:00.000Z","message":{{"role":"{role}","content":{content}}}}}"#
+            )
+        };
+        let text = [
+            line("user", 0, r#""use the keychain for tokens""#),
+            line("assistant", 1, r#"[{"type":"text","text":"Done. Who rotates the key?"}]"#),
+        ]
+        .join("\n");
+        std::fs::write(dir.join(format!("{SID}.jsonl")), text + "\n").unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\n{STUB}\n")).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("EYE_CLAUDE_BIN", bin.join("claude"));
+        let paths = Paths {
+            home: tmp.path().join("eye"),
+        };
+        paths.ensure_home().unwrap();
+        let mut cfg = Config::parse(&format!("[agents]\nenabled = [\"claude\"]\n{summary}")).unwrap();
+        cfg.override_agent_dir("claude", claude);
+        let mut db = Db::open(&paths.db_path()).unwrap();
+        scan(&mut db, &cfg, false).unwrap();
+        (Night { tmp, paths }, cfg)
+    }
+
+    /// Every prompt the stand-in was given.
+    fn prompts(&self) -> Vec<String> {
+        std::fs::read_to_string(self.tmp.path().join("bin/calls.log"))
+            .unwrap_or_default()
+            .split("\n--end--\n")
+            .filter(|p| !p.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    fn found(&self) -> Vec<(String, String)> {
+        let db = Db::open(&self.paths.db_path()).unwrap();
+        items::of_session(&db.conn, SID)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.text, i.status.as_str().to_string()))
+            .collect()
+    }
+}
+
+impl Drop for Night {
+    fn drop(&mut self) {
+        std::env::remove_var("EYE_CLAUDE_BIN");
+    }
+}
+
+fn reads_whole_sessions(prompts: &[String]) -> usize {
+    prompts.iter().filter(|p| p.starts_with("SESSION: ")).count()
+}
+
+#[test]
+fn the_nightly_round_reads_whole_sessions_when_the_pair_that_writes_summaries_passed() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, cfg) = Night::new("[summary]\nmodel = \"sonnet\"\n");
+    round(&n.paths, &cfg);
+    let prompts = n.prompts();
+    assert_eq!(reads_whole_sessions(&prompts), 1, "{prompts:?}");
+    assert!(prompts.iter().any(|p| p.contains("### USER (message 1)\nuse the keychain for tokens")));
+    assert_eq!(
+        n.found(),
+        [
+            ("Keep tokens in the OS keychain".to_string(), "accepted".to_string()),
+            ("Who rotates the key?".to_string(), "open".to_string()),
+        ]
+    );
+    // the night after, nothing grew: nobody is asked again
+    let before = n.prompts().len();
+    round(&n.paths, &cfg);
+    assert_eq!(n.prompts().len(), before);
+}
+
+#[test]
+fn with_the_default_model_the_decisions_pass_asks_nobody_and_stores_nothing() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, cfg) = Night::new("");
+    round(&n.paths, &cfg);
+    assert_eq!(reads_whole_sessions(&n.prompts()), 0);
+    assert!(n.found().is_empty());
+    let db = Db::open(&n.paths.db_path()).unwrap();
+    assert_eq!(items::marker(&db.conn, SID).unwrap(), None);
+}
+
+#[test]
+fn summaries_off_stops_the_corrections_check_and_the_decisions_pass_alike() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, cfg) = Night::new("[summary]\nenabled = false\nmodel = \"sonnet\"\n");
+    round(&n.paths, &cfg);
+    assert!(n.prompts().is_empty(), "something was sent: {:?}", n.prompts());
+    assert!(n.found().is_empty());
+}
+
+#[test]
+fn corrections_off_leaves_the_decisions_pass_running() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, cfg) = Night::new("[summary]\nmodel = \"sonnet\"\n[clock]\nllm = false\n");
+    round(&n.paths, &cfg);
+    assert_eq!(reads_whole_sessions(&n.prompts()), 1);
+    assert_eq!(n.found().len(), 2);
+}
+
+/// A session of every shape of question (see `tests/asked.rs`): the picks, one declined, one open.
+const FIXTURE: &str = include_str!("fixtures/claude-asked.jsonl");
+
+#[test]
+fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_else() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("session.jsonl");
+    std::fs::write(&path, FIXTURE).unwrap();
+    let claude = Claude::new(t.path().join("claude"));
+    let messages = claude.read_conversation(&path).unwrap();
+    let asked = claude.asked(&path).unwrap();
+    let turns = convo::conversation(&messages, &asked);
+    let text = turns
+        .iter()
+        .map(|t| format!("{}: {}", if t.who == Who::User { "user" } else { "agent" }, t.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // what you typed and what the agent said
+    assert!(text.starts_with("user: set the demo up\n"), "{text}");
+    assert!(text.contains("agent: A few choices first."), "{text}");
+    // the agent's questions, and your picks as the agent's tool gave them
+    assert!(text.contains("[asks the user] Where should the demo keep its tokens?"), "{text}");
+    assert!(
+        text.contains("\"Where should the demo keep its tokens?\"=\"OS keychain\""),
+        "{text}"
+    );
+    assert!(text.contains("The user turned the question down."), "{text}");
+    // each question is asked before it is answered
+    let ask = text.find("[asks the user] Where should").unwrap();
+    let answer = text.find("[answer to the agent's question] User has answered").unwrap();
+    assert!(ask < answer);
+    // no tool call, no tool result, no id: the transcript is longer than what is read of it
+    for never in ["toolu_", "tool_use", "tool_result", "AskUserQuestion", "toolUseResult"] {
+        assert!(!text.contains(never), "{never}");
+    }
+    assert!(turns.len() >= 6, "{}", turns.len());
+}

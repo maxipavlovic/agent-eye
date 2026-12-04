@@ -348,13 +348,19 @@ mod tests {
     async fn the_model_names_the_summary_agent_its_default_and_the_names_it_takes() {
         let e = env();
         let (_, v) = call(&e, req("GET", "/api/settings", None)).await;
-        assert_eq!(
-            v["settings"]["summary.model"],
-            json!({
-                "type": "text", "max": 64, "value": "", "restart": true,
-                "agent": "Claude Code", "default": "haiku", "choices": ["haiku", "sonnet", "opus"],
-            })
-        );
+        let m = &v["settings"]["summary.model"];
+        // Claude Code's three aliases, as `claude --help` gives them
+        for (field, want) in [
+            ("type", json!("text")),
+            ("max", json!(64)),
+            ("value", json!("")),
+            ("restart", json!(true)),
+            ("agent", json!("Claude Code")),
+            ("default", json!("haiku")),
+            ("choices", json!(["haiku", "sonnet", "opus"])),
+        ] {
+            assert_eq!(m[field], want, "{field}");
+        }
         let known = crate::agents::known(&crate::config::Config::default());
         let default_of = |id: &str| known.get(id).unwrap().default_summary_model();
         // `[summary] agent` when the file names one, else the first enabled agent; an agent that
@@ -384,19 +390,130 @@ mod tests {
         let (_, v) = call(&e, req("GET", "/api/settings", None)).await;
         let m = &v["settings"]["summary.model"];
         assert_eq!(
-            (&m["agent"], &m["default"], &m["choices"]),
-            (&Value::Null, &json!(""), &json!([]))
+            (&m["agent"], &m["default"], &m["choices"], &m["options"]),
+            (&Value::Null, &json!(""), &json!([]), &json!([]))
         );
     }
 
+    /// A home with Claude Code and Codex followed, on a Codex folder that holds the cache of a
+    /// real Codex, so the list of its models is the one the fixture has.
+    fn two_agents(e: &Env) {
+        let codex = e._tmp.path().join("codex");
+        std::fs::create_dir_all(&codex).unwrap();
+        std::fs::write(
+            codex.join("models_cache.json"),
+            include_str!("../../tests/fixtures/codex-models-cache.json"),
+        )
+        .unwrap();
+        std::fs::write(
+            config_path(e),
+            format!(
+                "[agents]\nenabled = [\"claude\", \"codex\"]\n[agents.codex]\ndir = \"{}\"\n",
+                codex.display()
+            ),
+        )
+        .unwrap();
+    }
+
     #[tokio::test]
-    async fn every_model_the_board_offers_is_one_a_post_takes() {
+    async fn the_gear_offers_each_agent_and_model_with_what_it_covers() {
         let e = env();
+        two_agents(&e);
+        let (_, v) = call(&e, req("GET", "/api/settings", None)).await;
+        let m = &v["settings"]["summary.model"];
+        let rows: Vec<(String, String, bool, bool, String)> = m["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                (
+                    o["label"].as_str().unwrap().to_string(),
+                    o["value"].as_str().unwrap().to_string(),
+                    o["selected"].as_bool().unwrap(),
+                    o["decisions"].as_bool().unwrap(),
+                    o["covers"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let only = |why: &str| format!("summaries only: {why}");
+        let want: Vec<(&str, &str, bool, bool, String)> = vec![
+            ("Claude Code · haiku", "", true, false, only("decisions need a stronger model")),
+            ("Claude Code · sonnet", "sonnet", false, true, "summaries and decisions".into()),
+            ("Claude Code · opus", "opus", false, false, only("decisions not checked with this model yet")),
+            ("Codex CLI · gpt-6-luna", "", false, false, only("decisions need a stronger model")),
+            ("Codex CLI · gpt-5.6-luna", "gpt-5.6-luna", false, false, only("decisions not checked with this model yet")),
+            ("Codex CLI · gpt-5.6-terra", "gpt-5.6-terra", false, true, "summaries and decisions".into()),
+        ];
+        let want: Vec<_> = want
+            .into_iter()
+            .map(|(a, b, c, d, f)| (a.to_string(), b.to_string(), c, d, f))
+            .collect();
+        assert_eq!(rows, want);
+        assert_eq!(m["options"][0]["agent"], "claude");
+        assert_eq!(m["options"][3]["agent_name"], "Codex CLI");
+        assert_eq!(m["options"][3]["default"], true);
+        // the pass is off with the defaults, and the gear says why
+        assert_eq!(m["decisions"]["on"], false);
+        assert!(m["decisions"]["text"].as_str().unwrap().starts_with("Off: "));
+    }
+
+    #[tokio::test]
+    async fn a_pick_sets_the_agent_and_the_model_in_one_post_and_turns_the_pass_on() {
+        let e = env();
+        two_agents(&e);
+        let (st, v) = post(
+            &e,
+            json!({"summary.agent": "codex", "summary.model": "gpt-5.6-terra"}),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let s = &v["settings"];
+        assert_eq!(s["summary.agent"]["value"], "codex");
+        assert_eq!(s["summary.model"]["value"], "gpt-5.6-terra");
+        let selected: Vec<&str> = s["summary.model"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["selected"] == true)
+            .map(|o| o["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(selected, ["Codex CLI · gpt-5.6-terra"]);
+        assert_eq!(s["summary.model"]["decisions"]["on"], true);
+        assert!(s["summary.model"]["decisions"]["text"].as_str().unwrap().starts_with("On: "));
+        let text = std::fs::read_to_string(config_path(&e)).unwrap();
+        assert!(text.contains("agent = \"codex\"") && text.contains("model = \"gpt-5.6-terra\""), "{text}");
+        // the agent's own default is an empty model; an empty agent is the first one followed
+        let (st, v) = post(&e, json!({"summary.agent": "", "summary.model": ""})).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v["settings"]["summary.model"]["decisions"]["on"], false);
+        // an agent eye does not know, or something that is not an id, is refused and nothing is written
+        let before = std::fs::read_to_string(config_path(&e)).unwrap();
+        for bad in [json!("nobody"), json!(3), json!(null)] {
+            let (st, v) = post(&e, json!({"summary.agent": bad, "summary.model": "sonnet"})).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        }
+        assert_eq!(std::fs::read_to_string(config_path(&e)).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn every_pair_the_board_offers_is_one_a_post_takes() {
+        let e = env();
+        two_agents(&e);
+        let (_, v) = call(&e, req("GET", "/api/settings", None)).await;
+        let options = v["settings"]["summary.model"]["options"].as_array().unwrap().clone();
+        assert!(options.len() >= 6);
+        for o in options {
+            let (agent, model) = (o["agent"].as_str().unwrap(), o["value"].as_str().unwrap());
+            let (st, v) = post(&e, json!({"summary.agent": agent, "summary.model": model})).await;
+            assert_eq!(st, StatusCode::OK, "{agent}: {model}: {v}");
+            assert_eq!(v["settings"]["summary.model"]["value"], model);
+            assert_eq!(v["settings"]["summary.agent"]["value"], agent);
+        }
+        // the names every agent takes, enabled or not
         for agent in crate::agents::known(&crate::config::Config::default()).iter() {
             for model in crate::agents::summary_choices(agent.as_ref()) {
                 let (st, v) = post(&e, json!({"summary.model": model})).await;
                 assert_eq!(st, StatusCode::OK, "{}: {model}: {v}", agent.id());
-                assert_eq!(v["settings"]["summary.model"]["value"], model);
             }
         }
     }
@@ -407,7 +524,7 @@ mod tests {
         let (st, v) = call(&e, req("GET", "/api/settings", None)).await;
         assert_eq!(st, StatusCode::OK);
         let s = &v["settings"];
-        assert_eq!(s.as_object().unwrap().len(), 14);
+        assert_eq!(s.as_object().unwrap().len(), 15);
         assert_eq!(
             s["board.quiet"],
             json!({"type": "origins", "choices": [], "value": []})
@@ -415,6 +532,10 @@ mod tests {
         assert_eq!(
             s["summary.enabled"],
             json!({"type": "bool", "value": true, "restart": true})
+        );
+        assert_eq!(
+            s["summary.agent"],
+            json!({"type": "text", "max": 64, "value": "", "restart": true})
         );
         assert_eq!(
             s["night.window"],

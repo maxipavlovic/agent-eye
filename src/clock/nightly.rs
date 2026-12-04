@@ -175,7 +175,7 @@ impl Default for Clock {
 
 /// The nightly round: the corrections pass, then the decisions pass. Failures and what each did go
 /// to the log.
-fn round(paths: &Paths, cfg: &Config) {
+pub fn round(paths: &Paths, cfg: &Config) {
     if ClockCfg::llm_on(cfg) {
         corrections(paths, cfg);
     }

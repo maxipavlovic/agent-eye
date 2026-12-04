@@ -21,9 +21,9 @@ database and come back when the agent is enabled again.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Write the state and next step of quiet sessions. `false` turns summaries off completely; nothing is sent anywhere. |
-| `agent` | `""` | The agent that writes summaries, for example `"codex"`. Empty: the first enabled agent. It must be enabled. The summaries count against that agent's plan. |
-| `model` | `""` | The model name handed to that agent. Empty: the agent's own cheap model, `haiku` for Claude Code, `gpt-6-luna` for Codex CLI, `gemini-3.8-flash-low` for agy and `free` for OpenCode. Model names belong to an agent, so change this when you change `agent`; an account that has no `gpt-6-luna` needs a model it has here. |
+| `enabled` | `true` | Write the state and next step of quiet sessions. `false` turns summaries off completely, and with them the nightly corrections check and the decisions pass; nothing is sent anywhere. |
+| `agent` | `""` | The agent that writes summaries, for example `"codex"`. Empty: the first enabled agent. It must be enabled. The summaries count against that agent's plan. The same agent and model run the nightly corrections check and the decisions pass. The settings gear picks the agent and the model together from one list of pairs. |
+| `model` | `""` | The model name handed to that agent. Empty: the agent's own cheap model, `haiku` for Claude Code, `gpt-6-luna` for Codex CLI, `gemini-3.8-flash-low` for agy and `free` for OpenCode. Model names belong to an agent, so change this when you change `agent`; an account that has no `gpt-6-luna` needs a model it has here. The nightly pass that reads whole sessions for decisions and open questions (`decisions.md`) runs only with a pair that passed its check: `agent = "claude"` with `model = "sonnet"`, or `agent = "codex"` with `model = "gpt-5.6-terra"`. With the default it is off. |
 | `quiet_minutes` | `10` | A session is summarized after this many minutes without activity (or when it ended). |
 | `concurrency` | `2` | How many summaries run at the same time. |
 | `auto_days` | `3` | The daemon only summarizes sessions that were active within this many days (`eye summarize` can do older ones). |

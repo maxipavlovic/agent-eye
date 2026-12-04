@@ -108,6 +108,7 @@ pub fn passed(agent: &str, model: &str) -> Option<&'static Passed> {
 }
 
 /// What the pass runs with.
+#[derive(Debug)]
 pub struct Run {
     pub agent: AgentRef,
     pub model: String,
@@ -160,9 +161,10 @@ pub struct Pick {
 }
 
 impl Pick {
-    /// `Claude Code · sonnet`.
+    /// `Claude Code · sonnet`; `Claude Code · default` for an agent that names no model.
     pub fn label(&self) -> String {
-        format!("{} · {}", self.agent_name, self.model)
+        let model = if self.model.is_empty() { "default" } else { &self.model };
+        format!("{} · {model}", self.agent_name)
     }
 
     pub fn to_json(&self) -> Value {

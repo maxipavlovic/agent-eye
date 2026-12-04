@@ -384,6 +384,104 @@ mod tests {
         assert!(card["streams"].as_array().unwrap().is_empty());
     }
 
+    /// What the pass would have stored for a session: two decisions (one reversed), a question
+    /// still open and one that is settled.
+    fn found(e: &Env, sid: &str, open: usize) {
+        use crate::decisions::items::{put, Item, Kind, Status};
+        let item = |kind, key: &str, status, at| Item {
+            kind,
+            key: key.into(),
+            text: format!("text of {key}"),
+            quote: format!("words of {key}"),
+            status,
+            at,
+        };
+        let mut rows = vec![
+            item(Kind::Decision, "d1", Status::Accepted, 3_000),
+            item(Kind::Decision, "d1~1", Status::Superseded, 1_000),
+            item(Kind::Decision, "d2", Status::Deferred, 4_000),
+            item(Kind::Question, "q0", Status::Resolved, 2_000),
+        ];
+        rows.extend((1..=open).map(|i| item(Kind::Question, &format!("q{i}"), Status::Open, 5_000)));
+        put(&e.db.conn, sid, &rows).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_panel_lists_what_the_nightly_pass_found_and_the_board_card_does_not() {
+        let e = env();
+        add_session(&e.db, "eeeeeeee-1", "Read", Some("done"), 3, now_ms());
+        found(&e, "eeeeeeee-1", 2);
+        let (_, c) = call(&e, req("GET", "/api/cards/eeeeeeee-1", None)).await;
+        let found: Vec<(String, String, String, String, i64)> = c["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["kind"] == "decision" || s["kind"] == "question")
+            .map(|s| {
+                (
+                    s["kind"].as_str().unwrap().into(),
+                    s["title"].as_str().unwrap().into(),
+                    s["status"].as_str().unwrap().into(),
+                    s["detail"].as_str().unwrap().into(),
+                    s["at"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        // an earlier state of a reversed decision is kept in the database and not sent
+        let want = |kind: &str, key: &str, status: &str, at: i64| {
+            (kind.into(), format!("text of {key}"), status.into(), format!("words of {key}"), at)
+        };
+        assert_eq!(
+            found,
+            [
+                want("question", "q0", "resolved", 2_000),
+                want("decision", "d1", "accepted", 3_000),
+                want("question", "q1", "open", 5_000),
+                want("decision", "d2", "deferred", 4_000),
+                want("question", "q2", "open", 5_000),
+            ]
+        );
+        let (_, b) = call(&e, req("GET", "/api/board", None)).await;
+        let board = serde_json::to_string(&b).unwrap();
+        assert!(!board.contains("words of d1") && !board.contains("text of q1"), "the board's card carries topics only");
+    }
+
+    #[tokio::test]
+    async fn open_questions_are_the_reason_text_of_a_needs_you_card_and_move_nothing() {
+        let e = env();
+        // the same two open questions on a session that needs you and on one that does not
+        add_session(&e.db, "ffffffff-1", "Needs", Some("needs_you"), 3, now_ms());
+        add_session(&e.db, "ffffffff-2", "Done", Some("done"), 3, now_ms());
+        add_session(&e.db, "ffffffff-3", "Needs, no questions", Some("needs_you"), 3, now_ms());
+        let column = |c: &Value| c["column"].as_str().unwrap().to_string();
+        let (_, before) = call(&e, req("GET", "/api/cards/ffffffff-2", None)).await;
+        found(&e, "ffffffff-1", 2);
+        found(&e, "ffffffff-2", 2);
+        let (_, one) = call(&e, req("GET", "/api/cards/ffffffff-1", None)).await;
+        assert_eq!(column(&one), "needs_you");
+        assert_eq!(one["open_questions"], json!({"count": 2, "text": "2 questions still open"}));
+        let (_, two) = call(&e, req("GET", "/api/cards/ffffffff-2", None)).await;
+        assert_eq!(column(&two), column(&before), "open questions put no card in Needs you");
+        assert_eq!(column(&two), "done");
+        assert!(two.get("open_questions").is_none());
+        let (_, three) = call(&e, req("GET", "/api/cards/ffffffff-3", None)).await;
+        assert!(three.get("open_questions").is_none());
+        // one question reads in the singular, and the board's card says it too
+        e.db.conn
+            .execute("DELETE FROM stream WHERE session_id='ffffffff-1' AND key='q2'", [])
+            .unwrap();
+        let (_, b) = call(&e, req("GET", "/api/board", None)).await;
+        let card = b["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["cards"].as_array().unwrap())
+            .find(|c| c["id"] == "ffffffff-1")
+            .unwrap();
+        assert_eq!(card["open_questions"]["text"], "1 question still open");
+        assert_eq!(b["columns"][2]["id"], "needs_you");
+    }
+
     #[tokio::test]
     async fn a_stopped_session_says_what_it_asks() {
         let e = env();

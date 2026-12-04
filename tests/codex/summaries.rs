@@ -208,6 +208,10 @@ fn summaries_by_codex_are_written_and_use_its_own_cheap_model() {
         args.contains("-m\ngpt-6-luna\n"),
         "no model set: Codex's own default\n{args}"
     );
+    assert!(
+        args.contains("model_reasoning_effort=low\n"),
+        "a summary asks for the least effort\n{args}"
+    );
     let db = Db::open(&home.join("eye.db")).unwrap();
     let s = db.session_by_id(A).unwrap().unwrap();
     assert_eq!(s.state_line.as_deref(), Some("Retry loop fixed, PR open"));
@@ -232,4 +236,42 @@ fn summaries_by_codex_are_written_and_use_its_own_cheap_model() {
     eye(&["summarize", A, "--force", "--json"]);
     let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
     assert!(args.contains("-m\ngpt-6-terra\n"), "{args}");
+}
+
+/// What a decisions read of the fixture's first session answers: one decision and no question.
+const DECISIONS: &str = r#"printf '%s' '{"decisions":[{"text":"Retry three times","status":"accepted","quote":"three"}],"open_questions":[]}' > "$out""#;
+
+#[test]
+fn a_decisions_run_asks_codex_for_medium_effort_and_its_model_must_be_one_that_passed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut w = world();
+    w.scan();
+    let exe = stub(tmp.path(), HELP, DECISIONS);
+    let agents = agent_eye::agents::Agents::from_vec(vec![std::sync::Arc::new(
+        Codex::new(w.dir.clone()).with_executable(&exe.to_string_lossy()),
+    )]);
+    let last = w.session(A).last_activity_at.unwrap();
+    let now = last + 86_400_000;
+    let run = |cfg: &Config| {
+        agent_eye::decisions::pass::run(&w.db, &w.paths, cfg, &agents, now, &mut |_| {}).unwrap()
+    };
+    let args = || std::fs::read_to_string(tmp.path().join("args.log")).ok();
+
+    // Codex's own default model is not one that passed: nobody is asked
+    let mut cfg = w.cfg.clone();
+    cfg.summary.agent = "codex".into();
+    assert!(run(&cfg).stopped.is_some());
+    assert!(args().is_none(), "codex was run");
+
+    // Terra passed, at medium effort
+    cfg.summary.model = "gpt-5.6-terra".into();
+    let out = run(&cfg);
+    assert!(out.read >= 1 && out.stopped.is_none(), "{out:?}");
+    let args = args().unwrap();
+    assert!(args.contains("-m\ngpt-5.6-terra\n"), "{args}");
+    assert!(args.contains("model_reasoning_effort=medium\n"), "{args}");
+    assert!(!args.contains("model_reasoning_effort=low"), "{args}");
+    let found = agent_eye::decisions::items::of_session(&w.db.conn, A).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].text, "Retry three times");
 }
