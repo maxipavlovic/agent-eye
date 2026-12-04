@@ -15,9 +15,44 @@ pub(super) async fn api_memory(State(st): State<Shared>) -> ApiResult {
     blocking(move || {
         let db = open_db(&st)?;
         let r = memory::build(&db, &st.agents, now_ms(), Options { refresh: false })?;
-        Ok(Json(r.json()))
+        let mut v = r.json();
+        attach_tidy(&st, &db, &mut v)?;
+        Ok(Json(v))
     })
     .await
+}
+
+/// Each store says where its latest tidy stands (`tidy`: the run, how it went, what can be done
+/// with it), so the board can offer TIDY MEMORY TONIGHT or show the result. A store with no tidy
+/// has `tidy: null`. Runs are matched to stores by the label a tidy is planned under.
+fn attach_tidy(
+    st: &super::AppState,
+    db: &crate::db::Db,
+    v: &mut serde_json::Value,
+) -> anyhow::Result<()> {
+    let runs = crate::night::list(db, false)?;
+    let Some(stores) = v["stores"].as_array_mut() else {
+        return Ok(());
+    };
+    for store in stores {
+        let title = store["title"].as_str().unwrap_or_default();
+        let label = memory::tidy::label(title);
+        // newest first; a cancelled run leaves nothing to show
+        let latest = runs.iter().find(|r| {
+            r.kind == memory::tidy::KIND && r.prompt == label && r.status != crate::night::SKIPPED
+        });
+        store["tidy"] = match latest {
+            None => serde_json::Value::Null,
+            Some(r) => {
+                let state = memory::tidy::view(&st.paths, &st.agents, r).map(|(_, s)| s.state);
+                serde_json::json!({
+                    "run": r.id, "status": r.status, "state": state, "night": r.night,
+                    "session": r.run_session_id,
+                })
+            }
+        };
+    }
+    Ok(())
 }
 
 #[cfg(test)]

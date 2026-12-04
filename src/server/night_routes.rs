@@ -17,6 +17,15 @@ fn fresh_cfg(st: &super::AppState) -> Config {
     st.cfg.fresh(&st.paths.config_path())
 }
 
+/// A run as JSON; a tidy of memory carries its report and state as `tidy`.
+pub(super) fn run_json(st: &super::AppState, r: &night::Run, now: i64) -> Value {
+    let mut v = r.to_json(now);
+    if let Some((rec, s)) = crate::memory::tidy::view(&st.paths, &st.agents, r) {
+        v["tidy"] = crate::memory::tidy::report::json(r, &rec, &s);
+    }
+    v
+}
+
 fn state_json(st: &super::AppState, db: &crate::db::Db) -> Result<Value, ApiError> {
     let cfg = fresh_cfg(st);
     let now = now_ms();
@@ -25,13 +34,13 @@ fn state_json(st: &super::AppState, db: &crate::db::Db) -> Result<Value, ApiErro
     let open: Vec<Value> = runs
         .iter()
         .filter(|r| r.is_open())
-        .map(|r| r.to_json(now))
+        .map(|r| run_json(st, r, now))
         .collect();
     let recent: Vec<Value> = runs
         .iter()
         .filter(|r| !r.is_open())
         .take(20)
-        .map(|r| r.to_json(now))
+        .map(|r| run_json(st, r, now))
         .collect();
     Ok(json!({
         "enabled": cfg.night.enabled,
@@ -130,7 +139,7 @@ pub(super) async fn api_night_plan(State(st): State<Shared>, Json(b): Json<PlanB
         })
         .await?
     };
-    Ok(Json(run.to_json(now_ms())))
+    Ok(Json(run_json(&st, &run, now_ms())))
 }
 
 pub(super) async fn api_night_cancel(State(st): State<Shared>, Path(id): Path<i64>) -> ApiResult {
@@ -239,11 +248,15 @@ pub(super) async fn api_night_open(State(st): State<Shared>, Path(id): Path<i64>
 }
 
 /// The run behind a session card (the session the run created), for the NIGHT RUN section.
-pub(super) fn run_of_session(db: &crate::db::Db, session_id: &str) -> anyhow::Result<Value> {
+pub(super) fn run_of_session(
+    st: &super::AppState,
+    db: &crate::db::Db,
+    session_id: &str,
+) -> anyhow::Result<Value> {
     let Some(r) = night::of_session(db, session_id)? else {
         return Ok(Value::Null);
     };
-    let mut v = r.to_json(now_ms());
+    let mut v = run_json(st, &r, now_ms());
     v["tokens"] = json!(night::sched::run_tokens(db, session_id));
     v["uncommitted"] = json!(
         r.worktree.is_some() && night::iso::has_uncommitted(&crate::loose::System::new(), &r)
@@ -260,7 +273,7 @@ pub(super) async fn api_night_of_session(
     let id = resolve(&db, &id)?;
     let v = blocking(move || {
         let db = open_db(&st)?;
-        Ok(run_of_session(&db, &id)?)
+        Ok(run_of_session(&st, &db, &id)?)
     })
     .await?;
     Ok(Json(json!({"run": v})))

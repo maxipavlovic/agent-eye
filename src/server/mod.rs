@@ -21,6 +21,7 @@ mod serving;
 mod settings_routes;
 #[cfg(test)]
 mod test_support;
+mod tidy_routes;
 mod tools_routes;
 mod usage_routes;
 
@@ -172,6 +173,10 @@ pub fn router(state: Shared) -> Router {
         )
         .route("/api/night/{id}/open", post(night_routes::api_night_open))
         .route("/api/night/{id}/bring", post(night_routes::api_night_bring))
+        .route("/api/memory/tidy", post(tidy_routes::api_tidy_plan))
+        .route("/api/night/{id}/diff", get(tidy_routes::api_tidy_diff))
+        .route("/api/night/{id}/apply", post(tidy_routes::api_tidy_apply))
+        .route("/api/night/{id}/undo", post(tidy_routes::api_tidy_undo))
         .route("/api/events", get(run::api_events))
         .route_layer(middleware::from_fn_with_state(state.clone(), guard::token));
     // The page, its files and the manifest hold nothing private: Host and Origin are enough. So is
