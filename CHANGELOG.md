@@ -28,6 +28,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The terminal's conversation view labels a message from the last minute "now", not "now ago".
 - A setting saved from the gear or the CLI now changes a key that `config.toml` writes in quotes (`"enabled" = false`). Before, eye added a second key and refused its own save.
 
+### Security
+
+- Claude Code summaries and checks no longer read your Claude settings or `CLAUDE.md` files, so nothing in them can steer an answer eye stores as yours. Only `env` and the key helpers (`apiKeyHelper` and the like) are carried, so Bedrock, Vertex, gateway and key-helper setups keep working.
+
 ## 0.5.0 - 2026-11-28
 
 What changed since 0.4.1, in short. The release candidates below list every change in full.
