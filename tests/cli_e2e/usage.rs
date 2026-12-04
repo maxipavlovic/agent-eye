@@ -507,16 +507,24 @@ fn usage_by_carried_prints_each_row_and_its_note_as_the_report_has_them_and_wher
             .unwrap_or_else(|| panic!("no row for {name}: {out}"))
             .to_string()
     };
-    // the server's note, word for word, after the size and the use
+    // the server's cells, word for word: the size and the use, and no note, as they say it all
     let slack = row("Slack");
-    assert!(slack.contains("about 1.1k tokens  1 of 2 "), "{out}");
     assert!(
-        slack.ends_with("  Loaded in 2 sessions, used in 1."),
+        slack.ends_with("about 1.1k tokens  used in 1 of 2"),
         "{out}"
     );
-    // eye cannot see whether instructions were used
-    assert!(row("CLAUDE.md").contains("not reported"), "{out}");
+    // instructions are loaded in every session; nothing counts their use
+    let file = row("CLAUDE.md");
+    assert!(
+        file.contains("always loaded") && file.ends_with("  Loaded in 1 session."),
+        "{out}"
+    );
+    // the sentence under the table is the server's too
     assert!(out.contains("/doctor"), "{out}");
+    assert!(
+        out.contains("Loaded and used are seen for Claude Code; the other agents say configured."),
+        "{out}"
+    );
     // the same rows, in the same order, as `--json`
     let j = w.json(&["usage", "--by", "carried", "--json", "--days", "7"]);
     let names: Vec<&str> = j["carried"]

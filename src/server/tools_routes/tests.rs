@@ -79,9 +79,10 @@ async fn an_empty_index_answers_with_a_whole_empty_report() {
     let (s, v) = tools(&e, "").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["days"], 30);
-    for list in ["agents", "tools", "programs", "carried"] {
+    for list in ["agents", "tools", "servers", "programs", "carried"] {
         assert_eq!(v[list], json!([]), "{list}");
     }
+    assert_eq!(v["totals"]["calls"], 0);
     assert_eq!(v["filters"], json!({"programs": [], "text": ""}));
     assert_eq!(v["backfill_left"], 0);
 }
@@ -155,11 +156,36 @@ async fn what_the_sessions_carried_comes_as_the_report_lists_it() {
     assert_eq!(slack["sessions"], 2);
     assert_eq!(slack["used"], 1);
     assert_eq!(slack["tokens_known"], true);
-    assert_eq!(slack["note"], "Loaded in 2 sessions, used in 1.");
+    // the cells are the server's words, and the note says nothing the cells do not
+    assert_eq!(slack["size_text"], "about 1.1k tokens");
+    assert_eq!(slack["used_text"], "used in 1 of 2");
+    assert_eq!(slack["note"], "");
     // the instructions file is carried, and eye cannot see whether it was used
     let file = carried.iter().find(|r| r["name"] == "CLAUDE.md").unwrap();
     assert_eq!(file["kind"], "instructions");
     assert_eq!(file["used"], Value::Null);
+    assert_eq!(file["used_text"], "always loaded");
+    assert_eq!(file["note"], "Loaded in 1 session.");
+    assert!(v["carried_text"].as_str().unwrap().contains("Claude Code"));
+}
+
+#[tokio::test]
+async fn an_mcp_server_comes_as_one_row_with_the_counts_of_its_tools_and_the_totals_as_a_sum() {
+    let e = seeded();
+    let (_, v) = tools(&e, "?days=7").await;
+    assert_eq!(v["servers"].as_array().unwrap().len(), 1);
+    let slack = &v["servers"][0];
+    assert_eq!(
+        (slack["agent"].as_str(), slack["server"].as_str()),
+        (Some("claude"), Some("Slack"))
+    );
+    assert_eq!(
+        (slack["tools"].as_i64(), slack["calls"].as_i64()),
+        (Some(1), Some(4))
+    );
+    assert_eq!(slack["mark"], "MCP, 1 tool");
+    assert_eq!(v["totals"]["calls"], 47);
+    assert_eq!(v["totals"]["sub_calls"], 30);
 }
 
 #[tokio::test]
@@ -221,6 +247,8 @@ async fn every_key_of_the_answer_is_in_the_api_docs_and_the_types() {
     for part in [
         &v["agents"][0],
         &v["tools"][0],
+        &v["servers"][0],
+        &v["totals"],
         &v["programs"][0],
         &v["filters"],
         &v["filters"]["programs"][0],

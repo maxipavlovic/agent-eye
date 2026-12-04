@@ -346,6 +346,7 @@ fn the_sentence_says_what_matters_and_leaves_out_what_is_zero() {
         counts: c,
         sub_calls: sub,
         outcomes: ToolOutcome::ALL.to_vec(),
+        caveat: None,
     };
     let c = |calls, errors, blocked, declined, interrupted, unknown| Counts {
         calls,
@@ -395,8 +396,12 @@ fn the_json_has_the_documented_fields() {
         "to",
         "agents",
         "tools",
+        "servers",
+        "totals",
         "programs",
         "filters",
+        "carried",
+        "carried_text",
         "backfill_left",
     ] {
         assert!(j.get(k).is_some(), "{k}");
@@ -500,7 +505,8 @@ fn each_agent_carries_the_outcomes_its_records_show_and_the_sentence_names_the_r
         ["ok", "error", "declined", "interrupted", "unknown"]
     );
     assert_eq!(outcomes("agy"), ["ok", "error", "blocked", "declined"]);
-    assert_eq!(outcomes("opencode"), ["ok", "error", "blocked", "declined"]);
+    // OpenCode 2.x writes neither refusal in a form eye can tell from an error (`R3-1`)
+    assert_eq!(outcomes("opencode"), ["ok", "error"]);
 
     // the JSON field of each agent is the same list, and the sentence says what is not reported
     let j = r.json();
@@ -517,9 +523,14 @@ fn each_agent_carries_the_outcomes_its_records_show_and_the_sentence_names_the_r
         of("agy")["outcomes"],
         serde_json::json!(["ok", "error", "blocked", "declined"])
     );
+    // agy adds what its failed count cannot say, from the adapter
     assert_eq!(
         of("agy")["text"],
-        "4 calls. 25.0% failed. Not reported by the agent: stopped by you, tools that do not exist."
+        "4 calls. 25.0% failed. Not reported by the agent: stopped by you, tools that do not exist. Failed is a lower bound: agy records no exit code, so a command that fails reads as ok."
+    );
+    assert_eq!(
+        of("opencode")["text"],
+        "4 calls. 25.0% failed. Not reported by the agent: blocked, declined, stopped by you, tools that do not exist."
     );
     assert_eq!(
         of("codex")["text"],
@@ -539,4 +550,108 @@ fn an_agent_that_is_not_set_up_any_more_is_taken_to_show_every_outcome() {
         .unwrap();
     let r = build(&db, &cfg(), 7);
     assert_eq!(r.agents[0].outcomes, ToolOutcome::ALL.to_vec());
+}
+
+/// Two MCP servers, one of them in two sessions and in a sub-agent, a built-in tool and a name that
+/// only ever failed to run (it looks like a server's tool and is not one).
+fn with_servers() -> Db {
+    let db = Db::open_memory().unwrap();
+    session(&db, "a", "claude", "/work/a");
+    session(&db, "b", "claude", "/work/b");
+    for (sid, tool, sub, n) in [
+        (
+            "a",
+            "mcp__claude_ai_Slack__slack_search_public",
+            0,
+            [4, 1, 0, 0, 0, 0],
+        ),
+        (
+            "a",
+            "mcp__claude_ai_Slack__slack_send_message",
+            0,
+            [2, 0, 1, 0, 0, 0],
+        ),
+        (
+            "b",
+            "mcp__claude_ai_Slack__slack_search_public",
+            1,
+            [3, 0, 0, 1, 0, 0],
+        ),
+        ("b", "mcp__docs__lookup", 0, [5, 0, 0, 0, 0, 0]),
+        ("b", "Bash", 0, [20, 0, 0, 0, 0, 0]),
+        (
+            "b",
+            "mcp__claude_ai_Gmail-get_thread",
+            0,
+            [1, 0, 0, 0, 0, 1],
+        ),
+    ] {
+        day(&db, sid, "2026-11-20", tool, sub, n);
+    }
+    db
+}
+
+#[test]
+fn an_mcp_server_has_a_row_with_the_counts_of_its_tools_added_up_by_the_server() {
+    // `R2 #1`: the board and the CLI show these rows and add nothing up themselves
+    let r = build(&with_servers(), &cfg(), 7);
+    let servers: Vec<(&str, i64, i64, [i64; 6], i64)> = r
+        .servers
+        .iter()
+        .map(|s| {
+            let c = &s.counts;
+            (
+                s.server.as_str(),
+                s.tools,
+                c.calls,
+                [
+                    c.errors,
+                    c.blocked,
+                    c.declined,
+                    c.interrupted,
+                    c.unknown,
+                    c.out_bytes / 100,
+                ],
+                s.sub_calls,
+            )
+        })
+        .collect();
+    assert_eq!(
+        servers,
+        vec![
+            ("Slack", 2, 9, [1, 1, 1, 0, 0, 9], 3),
+            ("docs", 1, 5, [0, 0, 0, 0, 0, 5], 0),
+        ]
+    );
+    assert_eq!(r.servers[0].mark(), "MCP, 2 tools");
+    assert_eq!(r.servers[1].mark(), "MCP, 1 tool");
+    // a name that never ran is no server's tool, whatever it looks like
+    assert!(r.servers.iter().all(|s| s.server != "Gmail-get_thread"));
+    let j = r.json();
+    assert_eq!(j["servers"][0]["server"], "Slack");
+    assert_eq!(j["servers"][0]["calls"], 9);
+    assert_eq!(j["servers"][0]["mark"], "MCP, 2 tools");
+    assert_eq!(j["servers"][0]["agent"], "claude");
+}
+
+#[test]
+fn the_totals_are_every_agents_calls_added_up_by_the_server() {
+    let r = build(&with_servers(), &cfg(), 7);
+    assert_eq!(r.totals.counts.calls, 35);
+    assert_eq!(r.totals.counts.errors, 1);
+    assert_eq!(r.totals.counts.blocked, 1);
+    assert_eq!(r.totals.counts.unknown, 1);
+    assert_eq!(r.totals.sub_calls, 3);
+    assert_eq!(
+        r.totals.counts.calls,
+        r.tools.iter().map(|t| t.counts.calls).sum::<i64>()
+    );
+    let j = r.json();
+    assert_eq!(
+        (
+            j["totals"]["calls"].as_i64(),
+            j["totals"]["sub_calls"].as_i64()
+        ),
+        (Some(35), Some(3))
+    );
 }

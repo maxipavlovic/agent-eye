@@ -3,15 +3,14 @@
 //! sub-agents, and the programs shell lines used, ranked by how often each starts a command. The
 //! server writes every sentence; nothing here is recomputed by a reader.
 //!
-//! Sessions the user's own lists leave out are left out: hidden ones, those of an agent that is
-//! switched off, a quiet origin (`[board] quiet`) and a folder `[exclude]` leaves out, however
-//! they came to hold rows. Rows of a session that is gone (an older eye forgot it) are in no number.
+//! Sessions the user's own lists leave out are left out (`gates::left_out`), however they came to
+//! hold rows. Rows of a session that is gone (an older eye forgot it) are in no number.
 
 use super::store::Counts;
 use super::ToolOutcome;
 use crate::config::Config;
 use crate::db::Db;
-use crate::quiet::Quiet;
+use crate::gates::{self, Purpose};
 use crate::usage::day_of;
 use anyhow::Result;
 use rusqlite::params;
@@ -38,6 +37,8 @@ pub struct AgentRow {
     /// The ways a call can end that the agent's records show (`Agent::tool_outcomes`). A count of
     /// one outside the list is "not reported", never 0.
     pub outcomes: Vec<ToolOutcome>,
+    /// What else its counts cannot say (`Agent::tool_caveat`).
+    pub caveat: Option<&'static str>,
 }
 
 impl AgentRow {
@@ -101,6 +102,9 @@ impl AgentRow {
         if !missing.is_empty() {
             out += &format!(" Not reported by the agent: {}.", missing.join(", "));
         }
+        if let Some(caveat) = self.caveat {
+            out += &format!(" {caveat}");
+        }
         out
     }
 
@@ -140,6 +144,51 @@ impl ToolRow {
     }
 }
 
+/// The calls of one MCP server of one agent: the counts of every tool of it, added up here so that
+/// no reader has to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerRow {
+    pub agent: String,
+    /// The server's display name (`ToolRow::server`).
+    pub server: String,
+    /// How many of its tools were called.
+    pub tools: i64,
+    pub counts: Counts,
+    pub sub_calls: i64,
+}
+
+impl ServerRow {
+    /// "MCP, 3 tools": the small label after the name.
+    pub fn mark(&self) -> String {
+        format!("MCP, {} tool{}", self.tools, plural(self.tools))
+    }
+
+    fn json(&self) -> Value {
+        let mut v = counts_json(&self.counts);
+        v["agent"] = json!(self.agent);
+        v["server"] = json!(self.server);
+        v["tools"] = json!(self.tools);
+        v["mark"] = json!(self.mark());
+        v["sub_calls"] = json!(self.sub_calls);
+        v
+    }
+}
+
+/// Every call of every agent, added up here so that no reader has to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub counts: Counts,
+    pub sub_calls: i64,
+}
+
+impl Totals {
+    fn json(&self) -> Value {
+        let mut v = counts_json(&self.counts);
+        v["sub_calls"] = json!(self.sub_calls);
+        v
+    }
+}
+
 /// A program, the shell lines in which it started a command and every line that used it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramRow {
@@ -164,12 +213,18 @@ pub struct Report {
     pub agents: Vec<AgentRow>,
     /// Most calls first.
     pub tools: Vec<ToolRow>,
+    /// One row for each MCP server with the counts of its tools, most calls first.
+    pub servers: Vec<ServerRow>,
+    /// The calls of every agent added up.
+    pub totals: Totals,
     /// The programs that start commands, the ones that start most first. The filters are not here.
     pub programs: Vec<ProgramRow>,
     /// The programs used mostly after a pipe, the most piped first.
     pub filters: Vec<FilterRow>,
     /// What each agent carries into a session, carried-but-unused first (`carried`).
     pub carried: Vec<super::carried::Row>,
+    /// What the CARRIED table is, in a sentence or two, for the board and the CLI to print as it is.
+    pub carried_text: String,
     /// Sessions whose tool calls are not counted yet (the background pass is still at it).
     pub backfill_left: usize,
 }
@@ -196,6 +251,8 @@ impl Report {
             "days": self.days, "from": self.from, "to": self.to,
             "agents": self.agents.iter().map(AgentRow::json).collect::<Vec<_>>(),
             "tools": self.tools.iter().map(ToolRow::json).collect::<Vec<_>>(),
+            "servers": self.servers.iter().map(ServerRow::json).collect::<Vec<_>>(),
+            "totals": self.totals.json(),
             "programs": self.programs.iter()
                 .map(|p| json!({"program": p.program, "starts": p.starts, "lines": p.lines}))
                 .collect::<Vec<_>>(),
@@ -205,6 +262,7 @@ impl Report {
                 "text": self.filters_text(),
             },
             "carried": self.carried.iter().map(super::carried::Row::json).collect::<Vec<_>>(),
+            "carried_text": self.carried_text,
             "backfill_left": self.backfill_left,
         })
     }
@@ -219,15 +277,22 @@ fn counts_json(c: &Counts) -> Value {
 /// is "Slack", `mcp__plugin_slack_slack__x` is "slack". None for a tool that is not an MCP one.
 pub fn mcp_server(tool: &str) -> Option<String> {
     let rest = tool.strip_prefix("mcp__")?;
-    let server = rest.rsplit_once("__").map_or(rest, |(s, _)| s);
-    if let Some(name) = server.strip_prefix("claude_ai_") {
-        return Some(name.replace('_', " "));
+    Some(server_display(
+        rest.rsplit_once("__").map_or(rest, |(s, _)| s),
+    ))
+}
+
+/// The display name of the server with this id (the part of its tools' names between `mcp__` and the
+/// last `__`): `claude_ai_Slack` is "Slack", `plugin_slack_slack` is "slack".
+pub fn server_display(id: &str) -> String {
+    if let Some(name) = id.strip_prefix("claude_ai_") {
+        return name.replace('_', " ");
     }
-    if let Some(rest) = server.strip_prefix("plugin_") {
+    if let Some(rest) = id.strip_prefix("plugin_") {
         // `plugin_<plugin>_<server>`: the plugin's name has no underscore
-        return Some(rest.split_once('_').map_or(rest, |(_, s)| s).to_string());
+        return rest.split_once('_').map_or(rest, |(_, s)| s).to_string();
     }
-    Some(server.to_string())
+    id.to_string()
 }
 
 /// Build the report for the last `days` local days ending today (`now`).
@@ -241,7 +306,8 @@ pub fn build(
     let days = days.clamp(1, 366);
     let to = day_of(now, offset);
     let from = day_of(now - (days - 1) * DAY_MS, offset);
-    let left_out = left_out(db, cfg)?;
+    let enabled = crate::agents::enabled(cfg);
+    let left_out = gates::left_out(db, cfg, Purpose::Counts)?;
 
     let mut st = db.conn.prepare(
         "SELECT t.session_id, t.agent, t.tool, t.sub, sum(t.calls), sum(t.errors), sum(t.blocked),
@@ -290,12 +356,17 @@ pub fn build(
     }
     // what each agent's record can show, from the adapter; an agent that is not set up any more
     // (its sessions are left out anyway) is taken to show everything
-    let known = crate::agents::enabled(cfg);
     for a in agents.values_mut() {
+        let known = enabled.get(&a.agent);
         a.outcomes = known
-            .get(&a.agent)
             .map_or(ToolOutcome::ALL.as_slice(), |k| k.tool_outcomes())
             .to_vec();
+        a.caveat = known.and_then(|k| k.tool_caveat());
+    }
+    let mut totals = Totals::default();
+    for a in agents.values() {
+        totals.counts.merge(&a.counts);
+        totals.sub_calls += a.sub_calls;
     }
     let mut tools: Vec<ToolRow> = tools.into_values().collect();
     for t in &mut tools {
@@ -313,19 +384,49 @@ pub fn build(
             .cmp(&a.counts.calls)
             .then_with(|| a.tool.cmp(&b.tool))
     });
-    let carried = super::carried::build(db, cfg, days, (&from, &to), offset, &left_out)?;
+    let carried = super::carried::build(db, &enabled, days, (&from, &to), now, offset, &left_out)?;
     let (programs, filters) = programs(db, &from, &to, &left_out)?;
     Ok(Report {
         days,
         carried,
+        carried_text: super::carried::help(&enabled),
         programs,
         filters,
         from,
         to,
         agents: agents.into_values().collect(),
+        servers: servers_of(&tools),
         tools,
-        backfill_left: super::backfill::waiting(db, &crate::agents::enabled(cfg))?,
+        totals,
+        backfill_left: super::backfill::waiting(db, &enabled)?,
     })
+}
+
+/// One row for each MCP server of each agent, from the rows of its tools, most calls first.
+fn servers_of(tools: &[ToolRow]) -> Vec<ServerRow> {
+    let mut by: BTreeMap<(&str, &str), ServerRow> = BTreeMap::new();
+    for t in tools {
+        // a name that only ever failed to run is no server's tool, whatever its name looks like
+        let (true, Some(server)) = (t.kind == "mcp", &t.server) else {
+            continue;
+        };
+        let row = by.entry((&t.agent, server)).or_insert_with(|| ServerRow {
+            agent: t.agent.clone(),
+            server: server.clone(),
+            ..Default::default()
+        });
+        row.tools += 1;
+        row.counts.merge(&t.counts);
+        row.sub_calls += t.sub_calls;
+    }
+    let mut rows: Vec<ServerRow> = by.into_values().collect();
+    rows.sort_by(|a, b| {
+        b.counts
+            .calls
+            .cmp(&a.counts.calls)
+            .then_with(|| a.server.cmp(&b.server))
+    });
+    rows
 }
 
 /// The programs of the window, split into those that start commands (ranked by how often) and the
@@ -379,20 +480,6 @@ fn programs(
     });
     filters.truncate(MAX_FILTERS);
     Ok((programs, filters))
-}
-
-/// The sessions no number counts: hidden ones (and those of an agent that is off), those of a quiet
-/// origin, and those in a folder `[exclude]` leaves out.
-pub(super) fn left_out(db: &Db, cfg: &Config) -> Result<HashSet<String>> {
-    let mut out = crate::hide::hidden_ids(db, cfg)?;
-    let quiet = Quiet::of(cfg);
-    for s in db.all_sessions()? {
-        if quiet.holds(s.origin.as_deref()) || s.cwd.as_deref().is_some_and(|c| cfg.is_excluded(c))
-        {
-            out.insert(s.id);
-        }
-    }
-    Ok(out)
 }
 
 fn plural(n: i64) -> &'static str {

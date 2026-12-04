@@ -17,6 +17,7 @@ pub fn row(h: &Health, sessions: i64) -> Option<Row> {
         tokens: h.loaded.as_ref().map(|l| l.tokens()),
         // always loaded, never "used": how much of it is opened is in the note
         used: None,
+        used_text: crate::tools::carried::ALWAYS.to_string(),
         sessions,
         note: h.note(),
     })

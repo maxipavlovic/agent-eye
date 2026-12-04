@@ -272,7 +272,10 @@ fn the_report_counts_the_session_in_its_window_and_a_server_nobody_called_is_unu
         .find(|c| c.kind == "mcp" && c.name == "Slack")
         .expect("Slack");
     assert_eq!((slack.sessions, slack.used), (1, Some(0)));
-    assert_eq!(slack.note, "Loaded in 1 session, never used.");
+    assert_eq!(
+        (slack.used_text.as_str(), slack.note.as_str()),
+        ("used in 0 of 1", "")
+    );
     let alpha = r
         .carried
         .iter()

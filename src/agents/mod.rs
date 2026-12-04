@@ -145,6 +145,23 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn tool_outcomes(&self) -> &'static [ToolOutcome] {
         &ToolOutcome::ALL
     }
+    /// Does this agent's reader name an MCP server's calls `mcp__<server>__<tool>`? Without that
+    /// the counts do not say which server a call went to, so the use of a server is not reported
+    /// (never "never used"). The default is no.
+    fn names_mcp_calls(&self) -> bool {
+        false
+    }
+    /// What the counts of this agent's calls cannot say beyond the outcomes it does not report,
+    /// as a sentence for the report to add ("failed is a lower bound"). The default is nothing.
+    fn tool_caveat(&self) -> Option<&'static str> {
+        None
+    }
+    /// Do this agent's sessions list what they loaded (`context_seen`), so that CARRIED can say
+    /// what was loaded and whether it was used? The others say what is configured. The default is
+    /// no.
+    fn lists_context(&self) -> bool {
+        false
+    }
     /// What the session whose transcript is at `path` loaded before its first prompt: the servers,
     /// skills and instruction files the agent listed, with their size, and the skills that ran,
     /// read from the transcript and nothing else. A sub-agent's transcript gives only the skills

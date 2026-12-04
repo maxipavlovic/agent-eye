@@ -43,14 +43,14 @@ Bash   48,520   1,652       52         0       15        0   123 MB
 - **failed** is a call that ran and went wrong (a non-zero exit, an error result). A non-zero exit is not always a mistake: `grep` exits 1 when it finds nothing.
 - **blocked** is a call the agent's permission checker, a rule or a hook refused before it ran. **declined** is a call you said no to while the agent went on; **stopped** is one you interrupted at the prompt. **unknown** is a tool that does not exist.
 - **results** is the size of what the tool put back into the conversation, which is what a tool costs in context.
-- `--json` also has the programs shell lines used, as `--by program` ranks them (below).
+- `--json` also has the programs shell lines used, as `--by program` ranks them (below), a row for each MCP server with the counts of its tools added up (`servers`), and the `totals` the last line of the table prints.
 
 Names only are kept: tool names, MCP server names and bare program names, never a command line, path or argument. Hidden sessions, sessions of a quiet origin (`[board] quiet`), folders `[exclude]` leaves out and agents that are switched off are left out of the numbers. Sessions read before tool calls were kept are counted in the background, a few per daemon tick (`eye usage --by tool` does all of them); a transcript that is still growing waits for the next scan. All four agents report tool calls, but not every outcome. An outcome an agent cannot see is shown as `-` (and named in its sentence, and left out of `agents[].outcomes` in `--json`), which is not the same as none. What each agent reports (why, in `docs/agents.md`):
 
-- Claude Code: ok, failed, blocked, declined, stopped, unknown.
-- Codex: ok, failed, declined, stopped, unknown. A refusal by a rule reads as declined, so blocked is not reported.
-- agy: ok, failed, blocked, declined. It records no exit code, so its failed count is a lower bound; a stopped turn and a missing tool leave no record.
-- OpenCode: ok, failed, blocked, declined, the last two from its 1.x wording only (a refusal in its newer layout reads as failed).
+- Claude Code: ok, failed, blocked, declined, stopped, unknown. Blocked includes the foreground `sleep` that Claude Code's own rule refuses before it runs.
+- Codex: ok, failed, declined, stopped, unknown. A refusal by a rule reads as declined, so blocked is not reported. A command is one tool name, `exec_command`, whichever of Codex's two file layouts it is in.
+- agy: ok, failed, blocked, declined. It records no exit code, so its failed count is a lower bound, and its sentence says so; a stopped turn and a missing tool leave no record.
+- OpenCode: ok and failed. A refusal reads as failed: blocked and declined are not reported, since OpenCode 2.x, the only version seen, writes neither in a form eye can tell from an error. The 1.x wordings ("The user rejected permission", "The user has specified a rule which prevents you") are unconfirmed: no record holds them, so they are not read. OpenCode's own sub-agent sessions are not followed yet, so their calls are not counted.
 
 ### Programs
 
@@ -72,11 +72,11 @@ starts: lines where the program began a command, after && || ; & or a new line. 
 
 ## What each agent carries
 
-`carried` in `eye usage --by tool --json` (and in `GET /api/tools`) is one list for all agents of what they load into a session before you type: instruction files, MCP servers and skills. Each row has the agent, the kind, the name, where it comes from (`global`, `project`, `plugin`, `connector`, `built-in`, `config`), a size in tokens, how many of the window's sessions carried it, in how many of those it was used, and a sentence: "Loaded in 82 sessions, used in 5." or "Configured, never used in 30 days."
+`carried` in `eye usage --by tool --json` (and in `GET /api/tools`) is one list for all agents of what they load into a session before you type: instruction files, MCP servers and skills. Each row has the agent, the kind, the name, where it comes from (`global`, `project`, `plugin`, `connector`, `built-in`, `config`), a size in tokens, how many of the window's sessions carried it, in how many of those it was used, and the server's words for them: the size ("about 1.7k tokens"), the use ("used in 5 of 82") and, when those do not say it all, a note ("Configured.").
 
 - **Carried and never used comes first.** The rest follows, each group by what it took over the window: its size in every session that carried it. A size eye cannot see (an MCP server's tool schemas, for an agent that does not list them) is null and comes last in its group.
 - **The size is an estimate: the characters of the text divided by four.** For Claude Code it is what the session's listing gave the model: a server's tool names and its instructions, a skill's line (its name and description, not the file), an instruction file's text. The ranking is reliable, the totals are rough: a tokenizer would give other numbers, and a server's tool schemas are not in any listing.
-- **Use is not reported where eye cannot see it.** `used` is null, never 0, for a skill of an agent other than Claude Code, and for a server of an agent whose tool calls are not in the window. Claude Code is the only agent whose sessions list what they loaded, so only its rows say "Loaded in N sessions"; the others say "Configured".
+- **Use is not reported where eye cannot see it.** `used` is null, never 0, for a skill of an agent other than Claude Code, for a server of an agent whose tool calls are not in the window, and for a server of an agent whose records never name an MCP call (agy): its rows say "not reported" and why, never "never used". Instructions and memory are "always loaded". Claude Code is the only agent whose sessions list what they loaded, so only its rows say how many sessions loaded a thing; the others say "Configured", and the sentence under the table says so.
 - **Turning something off stays with each agent:** `/doctor` in Claude Code, and the config file of the others.
 
 The window is the same days as the tool calls. A session counts in it by its last activity, and a session whose transcript has no listing (an older Claude Code) is not counted for what it did not list. Hidden sessions, a quiet origin, `[exclude]` folders and agents that are switched off are left out, as for tool calls.
@@ -87,13 +87,13 @@ The window is the same days as the tool calls. A session counts in it by its las
 
 ```
 2026-11-05 to 2026-12-04 (30 days), carried
-agent   kind  name         from       size              used       note
-Claude  mcp   Claude Data  connector  about 900 tokens  0 of 62    Loaded in 62 sessions, never used.
-Codex   mcp   docs         config     unknown           0 of 5     Configured, never used in 30 days.
+agent   kind  name         from       size              used            note
+Claude  mcp   Claude Data  connector  about 900 tokens  used in 0 of 62
+Codex   mcp   docs         config     unknown           used in 0 of 5  Configured.
 ```
 
-- **size** is `unknown` when `tokens` is null, and **used** is `not reported` when `used` is null; neither is ever printed as 0. `0 of 62` means the server was loaded in 62 sessions and used in none.
-- `--days`, `--week`, `--month` and `--json` work as for the other `--by` values, and `--json` is the report `--by tool --json` prints. A help line under the table says where to switch things off.
+- **size** and **used** are the server's `size_text` and `used_text`: `unknown` when `tokens` is null, and `not reported` when `used` is null; neither is ever printed as 0. `used in 0 of 62` means the server was loaded in 62 sessions and used in none.
+- `--days`, `--week`, `--month` and `--json` work as for the other `--by` values, and `--json` is the report `--by tool --json` prints. A help line under the table (`carried_text`) says where to switch things off.
 - The board shows the same list as CARRIED, the first part of the TOOLS view of its USAGE panel (`board.md`).
 
 

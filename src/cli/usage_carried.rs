@@ -1,14 +1,12 @@
 //! `eye usage --by carried`: what each agent loads into a session, as the report lists it. The
-//! rows and their notes are the server's, printed as they are; nothing here works out a sentence.
+//! rows, their cells and their notes are the server's, printed as they are; nothing here works out
+//! a sentence.
 
-use crate::util::{fmt_tokens, printable};
+use crate::util::printable;
 use serde_json::Value;
 
 /// The widest the name column goes.
 const NAME_MAX: usize = 28;
-
-/// Where to switch what is carried off, since eye only reports it.
-pub const HELP: &str = "eye only reports this. Switch things off in Claude Code with /doctor, and in the other agents in their config file.";
 
 /// The table: a header, then a line for each of `rows` (the report's `carried` list, in its order,
 /// carried but unused first). `agent_name` turns an agent id into the name shown.
@@ -22,8 +20,8 @@ pub fn lines(rows: &[Value], agent_name: &dyn Fn(&str) -> String) -> Vec<String>
                 text(r, "kind"),
                 text(r, "name"),
                 text(r, "from"),
-                size(r),
-                used(r),
+                text(r, "size_text"),
+                text(r, "used_text"),
                 text(r, "note"),
             ]
         })
@@ -45,23 +43,6 @@ pub fn lines(rows: &[Value], agent_name: &dyn Fn(&str) -> String) -> Vec<String>
         out.trim_end().to_string()
     };
     std::iter::once(&head).chain(&cells).map(line).collect()
-}
-
-/// "about 1.7k tokens", or "unknown" when eye cannot see the size (never 0).
-fn size(r: &Value) -> String {
-    match (r["tokens"].as_i64(), r["tokens_known"].as_bool()) {
-        (Some(t), Some(true) | None) => format!("about {} tokens", fmt_tokens(t)),
-        _ => "unknown".into(),
-    }
-}
-
-/// "4 of 98": in how many of its sessions it was used. "not reported" when eye cannot see use,
-/// which is not the same as 0.
-fn used(r: &Value) -> String {
-    match r["used"].as_i64() {
-        Some(n) => format!("{n} of {}", r["sessions"].as_i64().unwrap_or(0)),
-        None => "not reported".into(),
-    }
 }
 
 #[cfg(test)]

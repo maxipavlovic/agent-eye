@@ -1,4 +1,6 @@
 use super::*;
+use crate::config::Config;
+use crate::gates::{self, Purpose};
 use rusqlite::params;
 use std::fs;
 use std::path::Path;
@@ -58,10 +60,11 @@ fn call(db: &Db, sid: &str, tool: &str, sub: i64) {
 }
 
 fn rows(db: &Db, cfg: &Config, days: i64) -> Vec<Row> {
-    let left_out = crate::tools::report::left_out(db, cfg).unwrap();
+    let left_out = gates::left_out(db, cfg, Purpose::Counts).unwrap();
     let from = day_of(NOW - (days - 1) * DAY, &offset);
     let to = day_of(NOW, &offset);
-    build(db, cfg, days, (&from, &to), &offset, &left_out).unwrap()
+    let agents = crate::agents::enabled(cfg);
+    build(db, &agents, days, (&from, &to), NOW, &offset, &left_out).unwrap()
 }
 
 fn row<'a>(rows: &'a [Row], agent: &str, kind: &str, name: &str) -> &'a Row {
@@ -100,7 +103,15 @@ fn a_server_is_loaded_in_the_sessions_that_listed_it_and_used_in_those_that_call
     assert_eq!((hibob.used, hibob.sessions), (Some(2), 4));
     // the names and the instructions add up: 7,000 characters, a quarter of them
     assert_eq!(hibob.tokens, Some(1_750));
-    assert_eq!(hibob.note, "Loaded in 4 sessions, used in 2.");
+    // the cells say it all: where it was loaded is the 4 of "used in 2 of 4"
+    assert_eq!(
+        (
+            hibob.size_text().as_str(),
+            hibob.used_text.as_str(),
+            hibob.note.as_str()
+        ),
+        ("about 1.8k tokens", "used in 2 of 4", "")
+    );
 }
 
 #[test]
@@ -117,7 +128,10 @@ fn a_server_never_called_says_so_and_comes_first() {
     let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
     let g2 = row(&r, "claude", "mcp", "G2");
     assert_eq!((g2.used, g2.tokens), (Some(0), Some(500)));
-    assert_eq!(g2.note, "Loaded in 4 sessions, never used.");
+    assert_eq!(
+        (g2.used_text.as_str(), g2.note.as_str()),
+        ("used in 0 of 4", "")
+    );
     // carried but unused first, whatever the others weigh
     assert_eq!(r[0].name, "G2");
 }
@@ -171,10 +185,16 @@ fn a_skill_is_used_when_a_session_ran_it_by_a_call_or_a_slash_command_and_unused
         (eye.used, eye.sessions, eye.from.as_str()),
         (Some(2), 3, "global")
     );
-    assert_eq!(eye.note, "Loaded in 3 sessions, used in 2.");
+    assert_eq!(
+        (eye.used_text.as_str(), eye.note.as_str()),
+        ("used in 2 of 3", "")
+    );
     let beta = row(&r, "claude", "skill", "demo:beta");
     assert_eq!((beta.used, beta.from.as_str()), (Some(0), "plugin"));
-    assert_eq!(beta.note, "Loaded in 3 sessions, never used.");
+    assert_eq!(
+        (beta.used_text.as_str(), beta.note.as_str()),
+        ("used in 0 of 3", "")
+    );
     // not a global skill, not a plugin's: a project's or one that ships with the agent
     assert_eq!(row(&r, "claude", "skill", "git-commit").from, "other");
     // a slash command that is no skill is no row
@@ -214,7 +234,10 @@ fn instructions_are_loaded_by_every_session_and_a_projects_file_is_the_projects(
     let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
     let rtk = row(&r, "claude", "instructions", "RTK.md");
     assert_eq!((rtk.tokens, rtk.used, rtk.sessions), (Some(100), None, 2));
-    assert_eq!(rtk.note, "Loaded in 2 sessions.");
+    assert_eq!(
+        (rtk.used_text.as_str(), rtk.note.as_str()),
+        ("always loaded", "Loaded in 2 sessions.")
+    );
     let global = r
         .iter()
         .find(|x| x.name == "CLAUDE.md" && x.from == "global")
@@ -243,7 +266,11 @@ fn something_configured_but_in_no_listing_of_an_agent_that_lists_says_so() {
     let r = rows(&db, &cfg(&[("claude", home.path())]), 7);
     let new = row(&r, "claude", "skill", "new");
     assert_eq!((new.used, new.sessions), (None, 0));
-    assert_eq!(new.note, "Not listed in any session in the last 7 days.");
+    assert_eq!(new.used_text, "not loaded");
+    assert_eq!(
+        new.note,
+        "Configured, but no session in the last 7 days listed it."
+    );
 }
 
 /// An agent whose sessions list nothing: what its files configure, its sessions as the count, and
@@ -266,7 +293,11 @@ fn a_configured_server_is_unused_used_or_not_reported_by_whether_the_agents_call
     let r = rows(&db, &c, 30);
     let docs = row(&r, "codex", "mcp", "docs");
     assert_eq!((docs.used, docs.tokens, docs.sessions), (None, None, 2));
-    assert_eq!(docs.note, "Configured. Use is not reported for Codex.");
+    assert_eq!(docs.used_text, "not reported");
+    assert_eq!(
+        docs.note,
+        "Configured. No tool call of Codex was counted in the last 30 days."
+    );
     assert_eq!(docs.from, "config");
 
     // its calls are there, and one of them is the docs server's
@@ -274,10 +305,16 @@ fn a_configured_server_is_unused_used_or_not_reported_by_whether_the_agents_call
     let r = rows(&db, &c, 30);
     let docs = row(&r, "codex", "mcp", "docs");
     assert_eq!(docs.used, Some(1));
-    assert_eq!(docs.note, "Configured, used in 1 of 2 sessions.");
+    assert_eq!(
+        (docs.used_text.as_str(), docs.note.as_str()),
+        ("used in 1 of 2", "Configured.")
+    );
     let search = row(&r, "codex", "mcp", "search");
     assert_eq!(search.used, Some(0));
-    assert_eq!(search.note, "Configured, never used in 30 days.");
+    assert_eq!(
+        (search.used_text.as_str(), search.note.as_str()),
+        ("used in 0 of 2", "Configured.")
+    );
     // the unused one is first
     assert_eq!(r[0].name, "search");
 }
@@ -298,10 +335,17 @@ fn an_agents_skills_and_instructions_are_configured_and_their_use_is_not_reporte
     let r = rows(&db, &cfg(&[("codex", codex.path())]), 30);
     let agents = row(&r, "codex", "instructions", "AGENTS.md");
     assert_eq!((agents.tokens, agents.used), (Some(10), None));
-    assert_eq!(agents.note, "Loaded at the start of every session.");
+    assert_eq!(
+        (agents.used_text.as_str(), agents.note.as_str()),
+        ("always loaded", "Configured.")
+    );
     let eye = row(&r, "codex", "skill", "eye");
     assert_eq!(eye.used, None);
-    assert_eq!(eye.note, "Configured. Use is not reported for Codex.");
+    assert_eq!(eye.used_text, "not reported");
+    assert_eq!(
+        eye.note,
+        "Configured. Codex does not report which skills ran."
+    );
 }
 
 #[test]
@@ -359,7 +403,9 @@ fn the_json_has_the_documented_fields_and_a_size_eye_cannot_see_is_null_and_not_
         "from",
         "tokens",
         "tokens_known",
+        "size_text",
         "used",
+        "used_text",
         "sessions",
         "note",
     ] {
@@ -367,7 +413,9 @@ fn the_json_has_the_documented_fields_and_a_size_eye_cannot_see_is_null_and_not_
     }
     assert_eq!(v["tokens"], Value::Null);
     assert_eq!(v["tokens_known"], false);
+    assert_eq!(v["size_text"], "unknown");
     assert_eq!(v["used"], Value::Null);
+    assert_eq!(v["used_text"], "not reported");
 }
 
 #[test]
@@ -391,6 +439,7 @@ fn the_rows_are_sorted_unused_first_then_by_what_they_took_over_the_window() {
         from: "config".into(),
         tokens,
         used,
+        used_text: String::new(),
         sessions,
         note: String::new(),
     })
@@ -502,4 +551,77 @@ fn an_unused_server_comes_before_the_memory_rows() {
     let first_memory = order.iter().position(|k| *k == "memory").unwrap();
     let unused = rows.iter().position(|r| r.used == Some(0)).unwrap();
     assert!(unused < first_memory, "{order:?}");
+}
+
+// ---- who can see use
+
+/// agy's folder and the `~/.gemini` beside it, with one MCP server set up.
+fn agy_home() -> (tempfile::TempDir, std::path::PathBuf) {
+    let gemini = tempfile::tempdir().unwrap();
+    fs::create_dir_all(gemini.path().join("config")).unwrap();
+    fs::write(
+        gemini.path().join("config/mcp_config.json"),
+        r#"{"mcpServers":{"docs":{"command":"x"}}}"#,
+    )
+    .unwrap();
+    let dir = gemini.path().join("antigravity-cli");
+    fs::create_dir_all(&dir).unwrap();
+    (gemini, dir)
+}
+
+#[test]
+fn an_agent_whose_reader_never_names_mcp_calls_says_not_reported_and_never_never_used() {
+    // `R3-2` of the v0.6 review: agy has tool calls in the window, none of them can name a server
+    let (_keep, dir) = agy_home();
+    let db = Db::open_memory().unwrap();
+    session(&db, "x", "agy", "/work/x", 1);
+    call(&db, "x", "run_command", 0);
+    let r = rows(&db, &cfg(&[("agy", &dir)]), 30);
+    let docs = row(&r, "agy", "mcp", "docs");
+    assert_eq!((docs.used, docs.used_text.as_str()), (None, "not reported"));
+    assert_eq!(
+        docs.note,
+        format!(
+            "Configured. {} does not name MCP calls, so use cannot be seen.",
+            crate::agents::agy::SHORT
+        )
+    );
+}
+
+#[test]
+fn help_says_which_agents_list_what_a_session_loaded() {
+    let claude = empty_home();
+    let codex = empty_home();
+    let both = crate::agents::enabled(&cfg(&[("claude", claude.path()), ("codex", codex.path())]));
+    assert!(
+        help(&both).ends_with(
+            "Loaded and used are seen for Claude Code; the other agents say configured."
+        ),
+        "{}",
+        help(&both)
+    );
+    // no agent lists what it loaded: nothing to say about it
+    let only_codex = crate::agents::enabled(&cfg(&[("codex", codex.path())]));
+    assert_eq!(help(&only_codex), HELP);
+}
+
+#[test]
+fn the_memory_rows_are_worked_out_as_of_the_windows_now_not_the_clock_on_the_wall() {
+    // `R2 #10`: seven readings of a growing index, from 3 to 9 days before NOW, are inside the
+    // fortnight the pace is read from at NOW and outside it by the time of the real clock
+    let db = Db::open_memory().unwrap();
+    let (claude, _) = claude_with_memory(12);
+    session_in(&db, "a", "-work-app", 1);
+    for i in 0..7i64 {
+        let day = day_of(NOW - (9 - i) * DAY, &offset);
+        db.conn
+            .execute(
+                "INSERT INTO memory_day(day, agent, store, lines, bytes, files) VALUES(?1,'claude','memory index',?2,?3,12)",
+                params![day, 10 + i, 1_000 + 100 * i],
+            )
+            .unwrap();
+    }
+    let rows = rows(&db, &cfg(&[("claude", claude.path())]), 30);
+    let r = row(&rows, "claude", "memory", "memory index");
+    assert!(r.note.contains("left"), "{}", r.note);
 }

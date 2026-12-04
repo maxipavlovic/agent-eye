@@ -50,6 +50,37 @@ export interface ToolsTool {
   sub_calls: number;
 }
 
+/** One MCP server of one agent, with the counts of its tools added up by the server. */
+export interface ToolsServer {
+  agent: string;
+  /** The server's display name (`ToolsTool.server`). */
+  server: string;
+  /** How many of its tools were called. */
+  tools: number;
+  /** "MCP, 3 tools". */
+  mark: string;
+  calls: number;
+  errors: number;
+  blocked: number;
+  declined: number;
+  interrupted: number;
+  unknown: number;
+  out_bytes: number;
+  sub_calls: number;
+}
+
+/** Every call of every agent, added up by the server. */
+export interface ToolsTotals {
+  calls: number;
+  errors: number;
+  blocked: number;
+  declined: number;
+  interrupted: number;
+  unknown: number;
+  out_bytes: number;
+  sub_calls: number;
+}
+
 /** A shell program: the lines where it started a command, and every line that used it. */
 export interface ToolsProgram {
   program: string;
@@ -76,11 +107,15 @@ export interface ToolsCarried {
   /** About how many tokens it takes in a session; null when eye cannot see its size. */
   tokens: number | null;
   tokens_known: boolean;
+  /** The Size cell, as the server words it: "about 1.7k tokens", or "unknown". */
+  size_text: string;
   /** In how many of its `sessions` it was used; null when eye cannot see use ("not reported", never 0). */
   used: number | null;
+  /** The Used cell, as the server words it: "used in 4 of 98", "not reported", "always loaded". */
+  used_text: string;
   /** The sessions of the window that carried it. */
   sessions: number;
-  /** The server's sentence about the row. */
+  /** What the two cells do not say, in the server's words; empty when they say it all. */
   note: string;
 }
 
@@ -92,11 +127,17 @@ export interface ToolsReport {
   agents: ToolsAgent[];
   /** Most calls first. */
   tools: ToolsTool[];
+  /** One row for each MCP server, with the counts of its tools, most calls first. */
+  servers: ToolsServer[];
+  /** The calls of every agent added up. */
+  totals: ToolsTotals;
   /** The programs that start commands, the ones that start most first. */
   programs: ToolsProgram[];
   filters: ToolsFilters;
   /** All agents in one list, carried but unused first. */
   carried: ToolsCarried[];
+  /** What the CARRIED table is and which agents say what a session loaded, in the server's words. */
+  carried_text: string;
   /** Sessions whose tool calls are not counted yet. */
   backfill_left: number;
 }

@@ -267,10 +267,6 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
         "{:<width$}  {:>8}  {:>7}  {:>7}  {:>8}  {:>7}  {:>7}  {:>9}",
         "tool", "calls", "failed", "blocked", "declined", "stopped", "unknown", "results"
     );
-    let mut total = tools::store::Counts::default();
-    for t in &r.tools {
-        total.merge(&t.counts);
-    }
     for t in r.tools.iter().take(TOOL_ROWS) {
         let of: Vec<&tools::report::AgentRow> =
             r.agents.iter().filter(|a| a.agent == t.agent).collect();
@@ -282,7 +278,11 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
             r.tools.len() - TOOL_ROWS
         );
     }
-    line("total", &total, &r.agents.iter().collect::<Vec<_>>());
+    line(
+        "total",
+        &r.totals.counts,
+        &r.agents.iter().collect::<Vec<_>>(),
+    );
     println!("failed: the call ran and went wrong. stopped: you interrupted it at the prompt. unknown: a tool that does not exist.");
     if r.agents
         .iter()
@@ -401,7 +401,7 @@ fn run_carried(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
             rows.len() - CARRIED_ROWS
         );
     }
-    println!("{}", usage_carried::HELP);
+    println!("{}", r.carried_text);
     if r.backfill_left > 0 {
         println!(
             "{} sessions are still being counted in the background",

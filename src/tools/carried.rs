@@ -14,18 +14,46 @@
 //! much of it is never opened (`memory::carried`). Memory is loaded in every session, so its use is
 //! not a count of sessions and `used` stays null.
 //!
-//! Where eye cannot see use, a row says so (`used` is null, "not reported"), never 0. A size is the
+//! Where eye cannot see use, a row says so (`used` is null, "not reported"), never 0: an agent whose
+//! reader does not name MCP calls (`Agent::names_mcp_calls`) never reads "never used". A size is the
 //! characters of the text on disk or in the listing divided by four; it is null for what eye cannot
 //! see (an MCP server's tool schemas). The ranking is reliable; the totals are rough.
+//!
+//! Each fact is said once, and by the server: `size_text` and `used_text` are the cells, and `note`
+//! says only what they do not (where the row comes from, why use is not reported). The board and
+//! the CLI print them as they are.
 
-use super::report::{commas, mcp_server};
-use crate::agents::{Carried, CarriedKind};
-use crate::config::Config;
+use super::report::{commas, server_display};
+use crate::agents::{Agents, Carried, CarriedKind};
 use crate::db::Db;
 use crate::usage::day_of;
+use crate::util::fmt_tokens;
 use anyhow::Result;
+use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+const DAY_MS: i64 = 86_400_000;
+
+/// The sentence under the table's title that says what it is and where to switch things off.
+const HELP: &str = "What each agent loads into a session before you type. eye only reports it: switch things off in Claude Code with /doctor, and in the other agents in their config file.";
+
+/// What the CARRIED table is, as the board and the CLI print it: [`HELP`], and which agents say what
+/// a session loaded and whether it was used (the others say what is configured).
+pub fn help(agents: &Agents) -> String {
+    let names: Vec<&str> = agents
+        .iter()
+        .filter(|a| a.lists_context())
+        .map(|a| a.name())
+        .collect();
+    if names.is_empty() {
+        return HELP.to_string();
+    }
+    format!(
+        "{HELP} Loaded and used are seen for {}; the other agents say configured.",
+        names.join(" and ")
+    )
+}
 
 /// One thing an agent carries into every session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,16 +69,33 @@ pub struct Row {
     pub tokens: Option<i64>,
     /// In how many of its sessions it was used; None when eye cannot see use.
     pub used: Option<i64>,
+    /// The Used cell: "used in 4 of 98", "not reported", "always loaded".
+    pub used_text: String,
     /// The sessions of the window that carried it.
     pub sessions: i64,
+    /// What the cells do not say: where the row comes from, or why use is not reported. Empty when
+    /// they say it all.
     pub note: String,
 }
 
+/// What the Used cell says of something that is loaded in every session it belongs to: nothing is
+/// counted.
+pub const ALWAYS: &str = "always loaded";
+
 impl Row {
+    /// The Size cell: "about 1.7k tokens", or "unknown" for a size eye cannot see (never a 0).
+    pub fn size_text(&self) -> String {
+        self.tokens.map_or_else(
+            || "unknown".to_string(),
+            |t| format!("about {} tokens", fmt_tokens(t)),
+        )
+    }
+
     /// The JSON of one item of the `carried` list.
     pub fn json(&self) -> Value {
         json!({"agent": self.agent, "kind": self.kind, "name": self.name, "from": self.from,
-            "tokens": self.tokens, "tokens_known": self.tokens.is_some(), "used": self.used,
+            "tokens": self.tokens, "tokens_known": self.tokens.is_some(),
+            "size_text": self.size_text(), "used": self.used, "used_text": self.used_text,
             "sessions": self.sessions, "note": self.note})
     }
 
@@ -89,10 +134,22 @@ struct Window {
     per_project: BTreeMap<(String, String), i64>,
 }
 
+/// The sessions that could be in a window starting on `from`, as an SQL condition on `session`
+/// (`?1` is the earliest time to read, a day before the window's first day so that every time zone
+/// is covered): the other scans of this table read only these. The window itself is decided by
+/// local day, in [`Window::new`].
+const NEAR: &str = "COALESCE(last_activity_at, started_at) >= ?1";
+
+/// The earliest time that can fall on the local day `from` or later: a day before `now - days`.
+fn earliest(now: i64, days: i64) -> i64 {
+    now - (days + 1) * DAY_MS
+}
+
 impl Window {
     fn new(
         db: &Db,
         (from, to): (&str, &str),
+        near: i64,
         offset: &dyn Fn(i64) -> i64,
         left_out: &HashSet<String>,
     ) -> Result<Window> {
@@ -101,10 +158,11 @@ impl Window {
             per_agent: BTreeMap::new(),
             per_project: BTreeMap::new(),
         };
-        let mut st = db.conn.prepare(
-            "SELECT id, agent, COALESCE(last_activity_at, started_at), project_dir FROM session",
-        )?;
-        let mut rows = st.query([])?;
+        let mut st = db.conn.prepare(&format!(
+            "SELECT id, agent, COALESCE(last_activity_at, started_at), project_dir FROM session
+             WHERE {NEAR}"
+        ))?;
+        let mut rows = st.query([near])?;
         while let Some(r) = rows.next()? {
             let (id, agent, at): (String, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
             let project: Option<String> = r.get(3)?;
@@ -136,17 +194,50 @@ struct Facts {
     ran: BTreeMap<(String, String), BTreeSet<String>>,
     /// The sessions that called a server's tools, by `(agent, server id)`.
     called: BTreeMap<(String, String), BTreeSet<String>>,
-    /// The agents whose tool calls are in the window: for the others, use is not reported.
-    reports_calls: BTreeSet<String>,
+    /// The agents whose reader names MCP calls (`Agent::names_mcp_calls`): for the others, use is
+    /// not reported, whatever else they did.
+    names_calls: BTreeSet<String>,
+    /// The agents with a tool call in the window.
+    has_calls: BTreeSet<String>,
+}
+
+/// What the window says about the use of an MCP server.
+enum Use {
+    /// In how many sessions its tools were called.
+    Seen(i64),
+    /// The agent's reader does not name MCP calls.
+    NotNamed,
+    /// No tool call of the agent is counted in the window (yet).
+    NoCalls,
+}
+
+impl Use {
+    /// The count, None where eye cannot see use.
+    fn count(&self) -> Option<i64> {
+        match self {
+            Use::Seen(n) => Some(*n),
+            Use::NotNamed | Use::NoCalls => None,
+        }
+    }
 }
 
 impl Facts {
-    fn read(db: &Db, w: &Window) -> Result<Facts> {
-        let mut f = Facts::default();
-        let mut st = db
-            .conn
-            .prepare("SELECT session_id, kind, name, items, chars FROM context_seen")?;
-        let mut rows = st.query([])?;
+    /// Read what the sessions of `w` listed and called. Only the sessions that can be in the window
+    /// are read (`near`), not every row ever kept.
+    fn read(db: &Db, w: &Window, agents: &Agents, near: i64) -> Result<Facts> {
+        let mut f = Facts {
+            names_calls: agents
+                .iter()
+                .filter(|a| a.names_mcp_calls())
+                .map(|a| a.id().to_string())
+                .collect(),
+            ..Facts::default()
+        };
+        let mut st = db.conn.prepare(&format!(
+            "SELECT c.session_id, c.kind, c.name, c.items, c.chars FROM context_seen c
+             WHERE c.session_id IN (SELECT id FROM session WHERE {NEAR})"
+        ))?;
+        let mut rows = st.query(params![near])?;
         while let Some(r) = rows.next()? {
             let sid: String = r.get(0)?;
             let Some(agent) = w.agent_of.get(&sid) else {
@@ -170,16 +261,17 @@ impl Facts {
                 .entry(sid)
                 .or_default() += chars;
         }
-        let mut st = db
-            .conn
-            .prepare("SELECT DISTINCT session_id, agent, tool FROM tool_day")?;
-        let mut rows = st.query([])?;
+        let mut st = db.conn.prepare(&format!(
+            "SELECT DISTINCT session_id, agent, tool FROM tool_day
+             WHERE session_id IN (SELECT id FROM session WHERE {NEAR})"
+        ))?;
+        let mut rows = st.query(params![near])?;
         while let Some(r) = rows.next()? {
             let (sid, agent, tool): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
             if !w.agent_of.contains_key(&sid) {
                 continue;
             }
-            f.reports_calls.insert(agent.clone());
+            f.has_calls.insert(agent.clone());
             if let Some(server) = server_id(&tool) {
                 f.called
                     .entry((agent, server.to_string()))
@@ -190,19 +282,16 @@ impl Facts {
         Ok(f)
     }
 
-    /// In how many sessions a server was called (of those in `among`, when given), when the
-    /// agent's calls are reported.
-    fn server_used(
-        &self,
-        agent: &str,
-        id: &str,
-        among: Option<&BTreeMap<String, i64>>,
-    ) -> Option<i64> {
-        if !self.reports_calls.contains(agent) {
-            return None;
+    /// What the window says of the use of a server (of the sessions in `among`, when given).
+    fn server_used(&self, agent: &str, id: &str, among: Option<&BTreeMap<String, i64>>) -> Use {
+        if !self.names_calls.contains(agent) {
+            return Use::NotNamed;
+        }
+        if !self.has_calls.contains(agent) {
+            return Use::NoCalls;
         }
         let called = self.called.get(&(agent.to_string(), id.to_string()));
-        Some(called.map_or(0, |s| {
+        Use::Seen(called.map_or(0, |s| {
             s.iter()
                 .filter(|sid| among.is_none_or(|m| m.contains_key(*sid)))
                 .count() as i64
@@ -252,17 +341,52 @@ fn sessions_text(n: i64) -> String {
     format!("{} session{}", commas(n), if n == 1 { "" } else { "s" })
 }
 
+/// The Used cell of something whose use is counted: "used in 4 of 98".
+fn used_in(n: i64, of: i64) -> String {
+    format!("used in {} of {}", commas(n), commas(of))
+}
+
+/// The Used cell where use cannot be seen.
+const NOT_REPORTED: &str = "not reported";
+
 /// `(agent, kind, name or server id)`.
 type Key = (String, &'static str, String);
 
+/// The Used cell and the note of something a session listed, in `sessions` of the window.
+fn loaded_texts(kind: &str, used: &Use, sessions: i64, days: i64, short: &str) -> (String, String) {
+    let loaded = format!("Loaded in {}.", sessions_text(sessions));
+    match (kind, used) {
+        ("instructions", _) => (ALWAYS.to_string(), loaded),
+        (_, Use::Seen(n)) => (used_in(*n, sessions), String::new()),
+        (_, other) => (
+            NOT_REPORTED.to_string(),
+            format!("{loaded} {}", why(other, days, short)),
+        ),
+    }
+}
+
+/// Why use cannot be seen.
+fn why(used: &Use, days: i64, short: &str) -> String {
+    match used {
+        Use::NotNamed => format!("{short} does not name MCP calls, so use cannot be seen."),
+        _ => format!("No tool call of {short} was counted in the last {days} days."),
+    }
+}
+
 /// The rows for what the sessions of the window listed.
-fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row> {
+fn loaded_rows(
+    f: &Facts,
+    configured: &[(String, Carried)],
+    agents: &Agents,
+    days: i64,
+) -> BTreeMap<Key, Row> {
     let mut rows = BTreeMap::new();
     for ((agent, kind, key), chars) in &f.loaded {
         let sessions = chars.len() as i64;
+        let short = agents.short_name(agent).to_string();
         let (name, from, used) = match *kind {
             "mcp" => (
-                mcp_server(&format!("mcp__{key}__x")).unwrap_or_else(|| key.clone()),
+                server_display(key),
                 server_from(key).to_string(),
                 f.server_used(agent, key, Some(chars)),
             ),
@@ -274,20 +398,18 @@ fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row
                         || if key.contains(':') { "plugin" } else { "other" }.to_string(),
                         |(_, c)| c.from.clone(),
                     );
-                (key.clone(), from, Some(f.skill_used(agent, key, chars)))
+                (
+                    key.clone(),
+                    from,
+                    Use::Seen(f.skill_used(agent, key, chars)),
+                )
             }
             _ => match key.strip_suffix(" (project)") {
-                Some(file) => (file.to_string(), "project".to_string(), None),
-                None => (key.clone(), "global".to_string(), None),
+                Some(file) => (file.to_string(), "project".to_string(), Use::NotNamed),
+                None => (key.clone(), "global".to_string(), Use::NotNamed),
             },
         };
-        let loaded = format!("Loaded in {}", sessions_text(sessions));
-        let note = match (*kind, used) {
-            ("instructions", _) => format!("{loaded}."),
-            (_, Some(0)) => format!("{loaded}, never used."),
-            (_, Some(n)) => format!("{loaded}, used in {n}."),
-            (_, None) => format!("{loaded}. Use is not reported."),
-        };
+        let (used_text, note) = loaded_texts(kind, &used, sessions, days, &short);
         rows.insert(
             (agent.clone(), *kind, key.clone()),
             Row {
@@ -296,7 +418,8 @@ fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row
                 name,
                 from,
                 tokens: tokens(median(chars.values().copied())),
-                used,
+                used: used.count(),
+                used_text,
                 sessions,
                 note,
             },
@@ -305,23 +428,61 @@ fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row
     rows
 }
 
-/// Build the rows for the sessions of the window `from` to `to` (local days, `days` of them).
+/// The row of something configured that no session listed, for an agent whose sessions do not
+/// list what they loaded: what is known is that it is set up.
+fn configured_row(
+    agent: &str,
+    kind: &'static str,
+    c: &Carried,
+    used: &Use,
+    sessions: i64,
+    days: i64,
+    short: &str,
+) -> Row {
+    let (used_text, note) = match (kind, used) {
+        ("instructions", _) => (ALWAYS.to_string(), "Configured.".to_string()),
+        ("mcp", Use::Seen(n)) => (used_in(*n, sessions), "Configured.".to_string()),
+        ("mcp", other) => (
+            NOT_REPORTED.to_string(),
+            format!("Configured. {}", why(other, days, short)),
+        ),
+        _ => (
+            NOT_REPORTED.to_string(),
+            format!("Configured. {short} does not report which skills ran."),
+        ),
+    };
+    Row {
+        agent: agent.to_string(),
+        kind,
+        name: c.name.clone(),
+        from: c.from.clone(),
+        tokens: c.chars.and_then(tokens),
+        used: used.count().filter(|_| kind == "mcp"),
+        used_text,
+        sessions,
+        note,
+    }
+}
+
+/// Build the rows for the sessions of the window `from` to `to` (local days, `days` of them, the
+/// last one the day of `now`).
 pub fn build(
     db: &Db,
-    cfg: &Config,
+    agents: &Agents,
     days: i64,
     window: (&str, &str),
+    now: i64,
     offset: &dyn Fn(i64) -> i64,
     left_out: &HashSet<String>,
 ) -> Result<Vec<Row>> {
-    let agents = crate::agents::enabled(cfg);
-    let w = Window::new(db, window, offset, left_out)?;
-    let f = Facts::read(db, &w)?;
+    let near = earliest(now, days);
+    let w = Window::new(db, window, near, offset, left_out)?;
+    let f = Facts::read(db, &w, agents, near)?;
     let configured: Vec<(String, Carried)> = agents
         .iter()
         .flat_map(|a| a.carried().into_iter().map(|c| (a.id().to_string(), c)))
         .collect();
-    let mut rows = loaded_rows(&f, &configured);
+    let mut rows = loaded_rows(&f, &configured, agents, days);
     // an agent whose sessions list what they loaded says whether a configured thing was there
     let lists: BTreeSet<&String> = f.loaded.keys().map(|(a, _, _)| a).collect();
     for (agent, c) in &configured {
@@ -338,50 +499,32 @@ pub fn build(
             row.tokens = c.chars.and_then(tokens).or(row.tokens);
             continue;
         }
-        let sessions = w.per_agent.get(agent).copied().unwrap_or(0);
-        let short = agents
-            .iter()
-            .find(|a| a.id() == agent)
-            .map_or(agent.as_str(), |a| a.short_name());
-        let (sessions, used, note) = if lists.contains(agent) {
-            (
-                0,
-                None,
-                format!("Not listed in any session in the last {days} days."),
-            )
-        } else {
-            let used = (kind == "mcp")
-                .then(|| f.server_used(agent, &c.name, None))
-                .flatten();
-            let note = match (kind, used) {
-                ("instructions", _) => "Loaded at the start of every session.".to_string(),
-                (_, Some(0)) => format!("Configured, never used in {days} days."),
-                (_, Some(n)) => format!("Configured, used in {n} of {}.", sessions_text(sessions)),
-                (_, None) => format!("Configured. Use is not reported for {short}."),
-            };
-            (sessions, used, note)
-        };
-        rows.insert(
-            key,
+        let short = agents.short_name(agent);
+        let row = if lists.contains(agent) {
             Row {
                 agent: agent.clone(),
                 kind,
                 name: c.name.clone(),
                 from: c.from.clone(),
                 tokens: c.chars.and_then(tokens),
-                used,
-                sessions,
-                note,
-            },
-        );
+                used: None,
+                used_text: "not loaded".to_string(),
+                sessions: 0,
+                note: format!("Configured, but no session in the last {days} days listed it."),
+            }
+        } else {
+            let sessions = w.per_agent.get(agent).copied().unwrap_or(0);
+            let used = if kind == "mcp" {
+                f.server_used(agent, &c.name, None)
+            } else {
+                Use::NotNamed
+            };
+            configured_row(agent, kind, c, &used, sessions, days, &short)
+        };
+        rows.insert(key, row);
     }
     // what the agents' memory loads: the health of each store says what to tell
-    let memory = crate::memory::build(
-        db,
-        &agents,
-        crate::util::now_ms(),
-        crate::memory::Options { refresh: false },
-    )?;
+    let memory = crate::memory::build(db, agents, now, crate::memory::Options { refresh: false })?;
     let sessions = |h: &crate::memory::Health| match &h.project_dir {
         None => w.per_agent.get(&h.agent).copied().unwrap_or(0),
         Some(p) => w

@@ -85,9 +85,12 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const { root } = await open();
       const r = demoTools(7);
       expect(rows(root).slice(0, 4).map((c) => c.slice(0, 3))).toEqual(r.carried.slice(0, 4).map((c) => [expect.any(String), expect.any(String), c.name]));
-      expect(rows(root)[0]).toEqual(['Claude', 'MCP', 'Claude Data', 'connector', 'about 900 tokens', 'used in 0 of 62', 'Loaded in 62 sessions, never used.']);
+      // each fact once: the cells say the size and the use, and the note is left out when they say it all
+      expect(rows(root)[0]).toEqual(['Claude', 'MCP', 'Claude Data', 'connector', 'about 900 tokens', 'used in 0 of 62']);
+      expect(rows(root).find((c) => c[2] === 'docs')).toEqual(['Codex', 'MCP', 'docs', 'config', 'unknown', 'used in 0 of 5', 'Configured.']);
+      expect(root.querySelector('.tvhelp')!.textContent).toBe(r.carried_text);
       expect(root.querySelector('.tvhelp')!.textContent).toContain('/doctor');
-      expect(root.querySelector('.tvhelp')!.textContent).toContain('config file');
+      expect(root.querySelector('.tvhelp')!.textContent).toContain('Loaded and used are seen for Claude Code');
       expect(root.querySelector<HTMLElement>('.usage .sec h4 b')!.textContent).toBe(String(r.carried.length));
     });
 
@@ -95,7 +98,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const { root } = await open();
       const all = rows(root);
       const memory = all.find((c) => c[1] === 'memory')!;
-      expect(memory.slice(4, 6)).toEqual(['about 4.6k tokens', 'not reported']);
+      expect(memory.slice(4, 6)).toEqual(['about 4.6k tokens', 'always loaded']);
       const codex = all.find((c) => c[0] === 'Codex' && c[1] === 'MCP')!;
       expect(codex.slice(4, 6)).toEqual(['unknown', 'used in 0 of 5']);
       const skill = all.find((c) => c[0] === 'Codex' && c[1] === 'skill')!;
@@ -119,7 +122,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const tidy = [...detail.querySelectorAll('button')].map((x) => x.textContent);
       expect(tidy).toEqual(['TIDY MEMORY TONIGHT']);
       // the detail does not turn into a row of the table's own cells
-      expect(rows(root).every((c) => c.length === 7)).toBe(true);
+      expect(rows(root).every((c) => c.length === 6 || c.length === 7)).toBe(true);
       b.click();
       await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')).toBeNull());
     });
@@ -181,9 +184,10 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       await vi.waitFor(() => expect(claude.textContent).toContain('slack_search_public'));
       expect(slack.getAttribute('aria-expanded')).toBe('true');
       expect(claude.querySelectorAll('.tvrow.kid')).toHaveLength(3);
-      // the server's row adds its tools up: 402 + 180 + 80
+      // the server's row is the server's: it shows the counts of that row, not a sum of the tools under it
       const row = slack.closest('.tvrow')!;
-      expect(row.querySelector('.tvnum')!.textContent).toBe('662');
+      const sent = demoTools(7).servers.find((s) => s.server === 'Slack')!;
+      expect(row.querySelector('.tvnum')!.textContent).toBe(sent.calls.toLocaleString('en-GB'));
     });
 
     it('marks a tool that does not exist as not a real tool', async () => {
@@ -299,7 +303,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       ...emptyTools(7),
       agents: [{ agent: 'claude', outcomes: ['ok', 'error', 'blocked', 'declined', 'interrupted', 'unknown'], calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100, sub_share: 1, text: 'A quiet week.' }],
       tools: [{ agent: 'claude', tool: 'Bash', kind: 'builtin', server: null, calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100 }],
-      carried: [{ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, used: 7, sessions: 98, note: 'Nobody uses this.' }],
+      carried: [{ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, size_text: 'a good deal', used: 7, used_text: 'in constant use', sessions: 98, note: 'Nobody uses this.' }],
       filters: { programs: [{ program: 'head', piped: 5 }], text: 'Nothing is piped.' },
     };
 
@@ -314,7 +318,10 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       expect(text).not.toContain('inside sub-agents');
       expect(text).not.toContain('Loaded in 98 sessions, used in 7');
       // the numbers beside the sentence are the numbers sent
-      expect(rows(root)[0]!.slice(4, 6)).toEqual(['about 1.7k tokens', 'used in 7 of 98']);
+      // and the cells are the server's words, not ones worked out from the numbers
+      expect(rows(root)[0]!.slice(4, 6)).toEqual(['a good deal', 'in constant use']);
+      expect(text).not.toContain('about 1.7k tokens');
+      expect(text).not.toContain('used in 7 of 98');
     });
   });
 });

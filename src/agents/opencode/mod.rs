@@ -285,6 +285,11 @@ impl Agent for OpenCode {
         &calls::OUTCOMES
     }
 
+    /// A tool named after a server that is set up is `mcp__<server>__<tool>`.
+    fn names_mcp_calls(&self) -> bool {
+        true
+    }
+
     /// The finished tool calls of the session. A copy in eye's archive from before eye kept them,
     /// without OpenCode's own export to read them from, has none to report.
     fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {

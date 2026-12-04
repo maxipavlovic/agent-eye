@@ -224,6 +224,11 @@ impl Agent for Codex {
         &tools::OUTCOMES
     }
 
+    /// An MCP call is `mcp__<server>__<tool>`, from its namespace or its item.
+    fn names_mcp_calls(&self) -> bool {
+        true
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         let name = path.file_name()?.to_str()?;
         let (_, thread) = files::parse_file_name(name)?;

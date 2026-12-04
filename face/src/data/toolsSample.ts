@@ -1,8 +1,10 @@
-import type { ToolOutcomeName, ToolsAgent, ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
+import type { ToolOutcomeName, ToolsAgent, ToolsCarried, ToolsReport, ToolsServer, ToolsTool, ToolsTotals } from '../api/types';
+import { tok } from '../format';
 
 // The demo board's TOOLS data, shaped like GET /api/tools. The counts are the order of magnitude of a real month of
 // Claude Code use, with a little Codex beside it (the demo board lists these two agents). The face draws every number and sentence as given, so each
-// `text` and `note` here is written out, as the server would write it.
+// `text`, `note`, `size_text` and `used_text` here is written out, as the server would write it, and the server rows
+// and totals are added up here, as the server does.
 
 const ZERO = { errors: 0, blocked: 0, declined: 0, interrupted: 0, unknown: 0 };
 
@@ -53,29 +55,51 @@ function agentOf(agent: string, tools: ToolsTool[], outcomes: ToolOutcomeName[],
   };
 }
 
-const row = (agent: string, kind: ToolsCarried['kind'], name: string, from: string, tokens: number | null, used: number | null, sessions: number, note: string): ToolsCarried =>
-  ({ agent, kind, name, from, tokens, tokens_known: tokens !== null, used, sessions, note });
+/** A row of CARRIED: `used_text` and `note` as the server words them, so that each fact is said once. */
+const row = (agent: string, kind: ToolsCarried['kind'], name: string, from: string, tokens: number | null, used: number | null, sessions: number, used_text: string, note = ''): ToolsCarried =>
+  ({ agent, kind, name, from, tokens, tokens_known: tokens !== null, size_text: tokens === null ? 'unknown' : `about ${tok(tokens)} tokens`, used, used_text, sessions, note });
 
 /** The server lists what is carried but unused first, then the rest by what it takes. */
 const CARRIED: ToolsCarried[] = [
-  row('claude', 'mcp', 'Claude Data', 'connector', 900, 0, 62, 'Loaded in 62 sessions, never used.'),
-  row('claude', 'mcp', 'connect', 'config', 2_400, 0, 19, 'Loaded in 19 sessions, never used.'),
-  row('claude', 'skill', 'artifact-emulator', 'plugin', 130, 0, 98, 'Loaded in 98 sessions, never used.'),
-  row('codex', 'mcp', 'docs', 'config', null, 0, 5, 'Configured, never used in 30 days.'),
-  row('claude', 'mcp', 'G2', 'connector', 1_800, 2, 98, 'Loaded in 98 sessions, used in 2.'),
-  row('claude', 'mcp', 'HiBob', 'connector', 1_700, 4, 98, 'Loaded in 98 sessions, used in 4.'),
-  row('claude', 'memory', 'memory index', 'global', 4_600, null, 122, '77% of its limit · about 5 weeks left · 28 never opened'),
-  row('claude', 'instructions', 'CLAUDE.md', 'global', 1_900, null, 122, 'Loaded in 122 sessions.'),
-  row('claude', 'mcp', 'Slack', 'connector', 1_100, 38, 98, 'Loaded in 98 sessions, used in 38.'),
-  row('claude', 'skill', 'frontend-design', 'plugin', 210, 6, 98, 'Loaded in 98 sessions, used in 6.'),
-  row('claude', 'instructions', 'AGENTS.md', 'project', 800, null, 41, 'Loaded in 41 sessions.'),
-  row('codex', 'instructions', 'AGENTS.md', 'global', 620, null, 5, 'Loaded at the start of every session.'),
-  row('codex', 'skill', 'review', 'global', 180, null, 5, 'Configured. Use is not reported for Codex.'),
+  row('claude', 'mcp', 'Claude Data', 'connector', 900, 0, 62, 'used in 0 of 62'),
+  row('claude', 'mcp', 'connect', 'config', 2_400, 0, 19, 'used in 0 of 19'),
+  row('claude', 'skill', 'artifact-emulator', 'plugin', 130, 0, 98, 'used in 0 of 98'),
+  row('codex', 'mcp', 'docs', 'config', null, 0, 5, 'used in 0 of 5', 'Configured.'),
+  row('claude', 'mcp', 'G2', 'connector', 1_800, 2, 98, 'used in 2 of 98'),
+  row('claude', 'mcp', 'HiBob', 'connector', 1_700, 4, 98, 'used in 4 of 98'),
+  row('claude', 'memory', 'memory index', 'global', 4_600, null, 122, 'always loaded', '77% of its limit · about 5 weeks left · 28 never opened'),
+  row('claude', 'instructions', 'CLAUDE.md', 'global', 1_900, null, 122, 'always loaded', 'Loaded in 122 sessions.'),
+  row('claude', 'mcp', 'Slack', 'connector', 1_100, 38, 98, 'used in 38 of 98'),
+  row('claude', 'skill', 'frontend-design', 'plugin', 210, 6, 98, 'used in 6 of 98'),
+  row('claude', 'instructions', 'AGENTS.md', 'project', 800, null, 41, 'always loaded', 'Loaded in 41 sessions.'),
+  row('codex', 'instructions', 'AGENTS.md', 'global', 620, null, 5, 'always loaded', 'Configured.'),
+  row('codex', 'skill', 'review', 'global', 180, null, 5, 'not reported', 'Configured. Codex does not report which skills ran.'),
 ];
+
+/** The sentence under CARRIED's title, as the server words it. */
+const CARRIED_TEXT = 'What each agent loads into a session before you type. eye only reports it: switch things off in Claude Code with /doctor, and in the other agents in their config file. Loaded and used are seen for Claude Code; the other agents say configured.';
+
+/** One row for each MCP server with its tools added up, as the server does it. */
+function serversOf(tools: ToolsTool[]): ToolsServer[] {
+  const by = new Map<string, ToolsServer>();
+  for (const t of tools.filter((x) => x.kind === 'mcp' && x.server)) {
+    const key = `${t.agent}|${t.server}`;
+    const s = by.get(key) ?? { agent: t.agent, server: t.server!, tools: 0, mark: '', calls: 0, errors: 0, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 0 };
+    s.tools += 1;
+    for (const k of ['calls', 'errors', 'blocked', 'declined', 'interrupted', 'unknown', 'out_bytes', 'sub_calls'] as const) s[k] += t[k];
+    by.set(key, s);
+  }
+  return [...by.values()].map((s) => ({ ...s, mark: `MCP, ${s.tools} tool${s.tools === 1 ? '' : 's'}` })).sort((a, b) => b.calls - a.calls || a.server.localeCompare(b.server));
+}
+
+const totalsOf = (tools: ToolsTool[]): ToolsTotals => ({
+  calls: sum(tools, 'calls'), errors: sum(tools, 'errors'), blocked: sum(tools, 'blocked'), declined: sum(tools, 'declined'), interrupted: sum(tools, 'interrupted'),
+  unknown: sum(tools, 'unknown'), out_bytes: sum(tools, 'out_bytes'), sub_calls: sum(tools, 'sub_calls'),
+});
 
 /** No tool calls yet: a new install, or the plain sample. */
 export function emptyTools(days: number): ToolsReport {
-  return { days, from: '2026-11-15', to: '2026-11-21', agents: [], tools: [], programs: [], filters: { programs: [], text: '' }, carried: [], backfill_left: 0 };
+  return { days, from: '2026-11-15', to: '2026-11-21', agents: [], tools: [], servers: [], totals: totalsOf([]), programs: [], filters: { programs: [], text: '' }, carried: [], carried_text: CARRIED_TEXT, backfill_left: 0 };
 }
 
 /** The demo board's TOOLS: Claude with sub-agents and MCP servers, a little Codex, and what each agent carries. */
@@ -86,6 +110,8 @@ export function demoTools(days: number): ToolsReport {
     days, from: days === 7 ? '2026-11-23' : '2026-10-31', to: '2026-11-29',
     agents: [claude, codex],
     tools: [...CLAUDE, ...CODEX].sort((a, b) => b.calls - a.calls),
+    servers: serversOf([...CLAUDE, ...CODEX]),
+    totals: totalsOf([...CLAUDE, ...CODEX]),
     programs: [
       { program: 'python3', starts: 8_100, lines: 13_700 },
       { program: 'git', starts: 4_770, lines: 4_770 },
@@ -102,6 +128,7 @@ export function demoTools(days: number): ToolsReport {
     ],
     filters: { programs: [{ program: 'head', piped: 20_058 }, { program: 'tail', piped: 5_940 }, { program: 'cut', piped: 4_952 }, { program: 'sort', piped: 1_169 }], text: 'Used as filters after a pipe: head (20,058), tail (5,940), cut (4,952), sort (1,169).' },
     carried: CARRIED,
+    carried_text: CARRIED_TEXT,
     backfill_left: 0,
   };
 }

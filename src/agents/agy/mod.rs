@@ -264,6 +264,10 @@ impl Agent for Agy {
         &tools::OUTCOMES
     }
 
+    fn tool_caveat(&self) -> Option<&'static str> {
+        Some("Failed is a lower bound: agy records no exit code, so a command that fails reads as ok.")
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         self.origin_of(path.file_name()?.to_str()?)
     }

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { ToolsCarried, ToolsTool } from '../api/types';
-import { barPercent, callItems, carriedAgents, countOf, kindText, mcpToolName, NOT_REPORTED, OUTCOMES, programItems, sizeText, usedText } from './toolsModel';
+import type { ToolsCarried, ToolsServer, ToolsTool } from '../api/types';
+import { barPercent, callItems, carriedAgents, countOf, kindText, mcpToolName, NOT_REPORTED, OUTCOMES, programItems } from './toolsModel';
 
 const ALL = ['ok', 'error', 'blocked', 'declined', 'interrupted', 'unknown'] as const;
 
 const tool = (over: Partial<ToolsTool>): ToolsTool => ({ agent: 'claude', tool: 'Bash', kind: 'builtin', server: null, calls: 0, errors: 0, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 0, ...over });
-const row = (over: Partial<ToolsCarried>): ToolsCarried => ({ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, used: 4, sessions: 98, note: '', ...over });
+const row = (over: Partial<ToolsCarried>): ToolsCarried => ({ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, size_text: 'about 1.7k tokens', used: 4, used_text: 'used in 4 of 98', sessions: 98, note: '', ...over });
+const server = (over: Partial<ToolsServer>): ToolsServer => ({ agent: 'claude', server: 'Slack', tools: 2, mark: 'MCP, 2 tools', calls: 0, errors: 0, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 0, ...over });
+
+// the server's rows, as the server sends them: the counts are NOT the sum of the tools below (a made-up 999 shows it)
+const servers = [server({ calls: 999, errors: 4, blocked: 1, tools: 2, mark: 'MCP, 2 tools' })];
 
 describe('the names of tools', () => {
   it('lose the server front of an MCP tool and leave every other name alone', () => {
@@ -32,10 +36,11 @@ describe('the rows of the calls', () => {
     tool({ agent: 'codex', tool: 'shell', calls: 9 }),
   ];
 
-  it('put the tools of one MCP server under a row that adds up their counts, most calls first', () => {
-    const items = callItems(tools, 'claude', [...ALL]);
+
+  it('put the tools of one MCP server under the server\'s own row, most calls first', () => {
+    const items = callItems(tools, servers, 'claude', [...ALL]);
     expect(items.map((i) => [i.name, i.cells])).toEqual([
-      ['Slack', ['110', '4', '1']],
+      ['Slack', ['999', '4', '1']],
       ['Bash', ['100', '7', '2']],
       ['bash', ['3', '3', '0']],
     ]);
@@ -45,14 +50,14 @@ describe('the rows of the calls', () => {
   });
 
   it('keep the agents apart, and mark a name that never ran as not a real tool', () => {
-    expect(callItems(tools, 'codex', ['ok', 'error', 'declined']).map((i) => i.name)).toEqual(['shell']);
-    const fake = callItems(tools, 'claude', [...ALL]).find((i) => i.name === 'bash')!;
+    expect(callItems(tools, servers, 'codex', ['ok', 'error', 'declined']).map((i) => i.name)).toEqual(['shell']);
+    const fake = callItems(tools, servers, 'claude', [...ALL]).find((i) => i.name === 'bash')!;
     expect(fake.mark).toBe('not a real tool');
     expect(fake.tip.title).toContain('not a real tool');
   });
 
   it('say declined and unknown in the tooltip, with every other way a call ends', () => {
-    const bash = callItems(tools, 'claude', [...ALL]).find((i) => i.name === 'Bash')!;
+    const bash = callItems(tools, servers, 'claude', [...ALL]).find((i) => i.name === 'Bash')!;
     expect(bash.tip.lines.map((l) => `${l.strong} ${l.text}`)).toEqual([
       '100 calls', '7 failed', '2 blocked', '1 declined', '0 stopped by you', '0 to a tool that does not exist',
     ]);
@@ -65,13 +70,14 @@ describe('an outcome the agent cannot report', () => {
   const outcomes = ['ok', 'error', 'declined'] as const;
 
   it('is not reported in a cell, a tooltip line and a group row, and is never 0', () => {
-    const [shell] = callItems([t], 'codex', [...outcomes]);
+    const [shell] = callItems([t], [], 'codex', [...outcomes]);
     expect(shell!.cells).toEqual(['20', '3', null]);
     expect(shell!.tip.lines.map((l) => (l.strong ? `${l.strong} ${l.text}` : l.text))).toEqual([
       '20 calls', '3 failed', `blocked: ${NOT_REPORTED}`, '2 declined', `stopped by you: ${NOT_REPORTED}`, `to a tool that does not exist: ${NOT_REPORTED}`,
     ]);
     const mcp = tool({ agent: 'codex', tool: 'mcp__docs__search', kind: 'mcp', server: 'docs', calls: 5, errors: 1 });
-    expect(callItems([mcp], 'codex', [...outcomes])[0]!.cells).toEqual(['5', '1', null]);
+    const docs = server({ agent: 'codex', server: 'docs', tools: 1, mark: 'MCP, 1 tool', calls: 5, errors: 1 });
+    expect(callItems([mcp], [docs], 'codex', [...outcomes])[0]!.cells).toEqual(['5', '1', null]);
   });
 
   it('is a count where the agent does report it, even when the count is 0', () => {
@@ -90,19 +96,6 @@ describe('the rows of the programs', () => {
 });
 
 describe('what is carried', () => {
-  it('says a size eye cannot see is unknown, never 0', () => {
-    expect(sizeText(row({ tokens: 1700 }))).toBe('about 1.7k tokens');
-    expect(sizeText(row({ tokens: null, tokens_known: false }))).toBe('unknown');
-    expect(sizeText(row({ tokens: 0, tokens_known: false }))).toBe('unknown');
-    expect(sizeText(row({ tokens: 420 }))).toBe('about 420 tokens');
-  });
-
-  it('says use eye cannot see is not reported, never 0', () => {
-    expect(usedText(row({ used: 4, sessions: 98 }))).toBe('used in 4 of 98');
-    expect(usedText(row({ used: 0, sessions: 5 }))).toBe('used in 0 of 5');
-    expect(usedText(row({ used: null }))).toBe('not reported');
-  });
-
   it('names the kinds, and lists the agents in the order the server gave them', () => {
     expect(['instructions', 'memory', 'mcp', 'skill', 'other'].map(kindText)).toEqual(['instructions', 'memory', 'MCP', 'skill', 'other']);
     expect(carriedAgents([row({ agent: 'codex' }), row({ agent: 'claude' }), row({ agent: 'codex' })])).toEqual(['codex', 'claude']);

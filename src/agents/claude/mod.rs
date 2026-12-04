@@ -220,6 +220,16 @@ impl Agent for Claude {
         tools::read_calls(path)
     }
 
+    /// `mcp__<server>__<tool>`, as Claude Code writes the name.
+    fn names_mcp_calls(&self) -> bool {
+        true
+    }
+
+    /// The transcript lists the servers, skills and instruction files a session loaded.
+    fn lists_context(&self) -> bool {
+        true
+    }
+
     fn asked(&self, path: &Path) -> Result<Vec<Asked>> {
         asked::read(path)
     }

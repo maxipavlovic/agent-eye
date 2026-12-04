@@ -6,7 +6,7 @@ import type { Store } from '../store';
 import { ChartFrame, Tip, useTip } from './chartParts';
 import { Sec } from './Sections';
 import { MemoryDetail } from './Tidy';
-import { barPercent, callItems, carriedAgents, count, countOf, kindText, NOT_REPORTED, OUTCOMES, programItems, sizeText, usedText, type BarItem } from './toolsModel';
+import { barPercent, callItems, carriedAgents, count, countOf, kindText, NOT_REPORTED, OUTCOMES, programItems, type BarItem } from './toolsModel';
 
 // The TOOLS view of USAGE: what each agent carries, what it calls, and the shell programs. The server writes every
 // sentence and every number; this only lays them out. Bars are HTML rows on one axis, with a tooltip on every row
@@ -124,7 +124,7 @@ function ProgramsTable({ r }: { r: ToolsReport }) {
 }
 
 /** What each agent loads before you type, one table for every agent, carried but unused first (the server's order). */
-function Carried({ rows, agentName, store }: { rows: ToolsCarried[]; agentName: (id: string) => string; store: Store }) {
+function Carried({ rows, help, agentName, store }: { rows: ToolsCarried[]; help: string; agentName: (id: string) => string; store: Store }) {
   const picked = useSignal<string | null>(null);
   /** The memory row whose detail is open (its key). */
   const opened = useSignal<string | null>(null);
@@ -135,7 +135,7 @@ function Carried({ rows, agentName, store }: { rows: ToolsCarried[]; agentName: 
   const shown = all.value ? list : list.slice(0, CARRIED_SHOWN);
   return (
     <Sec t="CARRIED" n={list.length}>
-      <p class="tvhelp">What each agent loads into a session before you type. eye only reports it: switch things off in Claude Code with /doctor, and in the other agents in their config file.</p>
+      <p class="tvhelp">{help}</p>
       {rows.length === 0 && <p class="uempty">No agent reports anything carried yet.</p>}
       {agents.length > 1 && (
         <div class="acts tvfilter" role="group" aria-label="Agent">
@@ -166,9 +166,9 @@ function Carried({ rows, agentName, store }: { rows: ToolsCarried[]; agentName: 
                       : r.name}
                   </span>
                   <span role="cell" class="tvf">{r.from}</span>
-                  <span role="cell" class="tvs">{sizeText(r)}</span>
-                  <span role="cell" class="tvu">{usedText(r)}</span>
-                  <span role="cell" class="tvt">{r.note}</span>
+                  <span role="cell" class="tvs">{r.size_text}</span>
+                  <span role="cell" class="tvu">{r.used_text}</span>
+                  {r.note && <span role="cell" class="tvt">{r.note}</span>}
                 </div>
                 {open && <div class="tvdetail" role="row"><div role="cell"><MemoryDetail store={store} agent={r.agent} name={r.name} /></div></div>}
               </Fragment>
@@ -196,7 +196,7 @@ function Calls({ r, agentName }: { r: ToolsReport; agentName: (id: string) => st
             {a.text && <p class="tvline">{a.text}</p>}
             {table.value
               ? <CallsTable tools={r.tools} agent={a.agent} name={agentName(a.agent)} outcomes={a.outcomes} />
-              : <BarList items={callItems(r.tools, a.agent, a.outcomes)} heads={['TOOL', 'CALLS', 'FAILED', 'BLOCKED']} label={`Calls by tool, ${agentName(a.agent)}`} />}
+              : <BarList items={callItems(r.tools, r.servers, a.agent, a.outcomes)} heads={['TOOL', 'CALLS', 'FAILED', 'BLOCKED']} label={`Calls by tool, ${agentName(a.agent)}`} />}
           </div>
         ))}
       </ChartFrame>
@@ -231,7 +231,7 @@ export function ToolsView({ r, store }: { r: ToolsReport; store: Store }) {
   }
   return (
     <>
-      <Carried rows={r.carried} agentName={agentName} store={store} />
+      <Carried rows={r.carried} help={r.carried_text} agentName={agentName} store={store} />
       <Calls r={r} agentName={agentName} />
       <Programs r={r} />
       {r.backfill_left > 0 && <p class="unote">{r.backfill_left} older sessions are still being counted.</p>}
