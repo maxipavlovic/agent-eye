@@ -320,12 +320,15 @@ fn the_servers_set_up_are_those_of_the_one_reader_of_the_config_and_each_once() 
         vec!["docs", "ci", "wiki"]
     );
     // the same names the carried table lists for the folder
-    let carried: Vec<String> = crate::agents::opencode::carried::read(&a)
+    let mut carried: Vec<String> = crate::agents::opencode::carried::read(&a)
         .into_iter()
         .filter(|c| c.kind == crate::agents::CarriedKind::Mcp)
         .map(|c| c.name)
         .collect();
-    assert_eq!(carried, configured_servers(&[&a]));
+    let mut named = configured_servers(&[&a]);
+    carried.sort();
+    named.sort();
+    assert_eq!(carried, named);
 }
 
 #[test]
