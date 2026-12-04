@@ -79,8 +79,9 @@ fn a_session_of_the_older_layout_reports_each_finished_part_once() {
             // `make` exited with 2 and OpenCode still says `completed`
             ("bash", Error),
             ("bash", Error),
-            ("edit", Declined),
-            ("write", Blocked),
+            // the 1.x sentences of a refusal are not read: OpenCode 2.x does not write them
+            ("edit", Error),
+            ("write", Error),
             ("docs_search", Ok),
             ("read", Ok),
             // a tool that said it lacks permission is an error of the tool
@@ -106,7 +107,7 @@ fn a_session_of_the_newer_layout_reports_the_content_of_a_message_inline_or_in_i
             ("shell", Ok),
             ("shell", Error),
             ("read", Error),
-            ("edit", Declined),
+            ("edit", Error),
             // the third message keeps its content in `session_part` rows
             ("task", Ok),
         ]
@@ -204,45 +205,38 @@ fn part_with_error(error: Value) -> Vec<Call> {
 }
 
 #[test]
-fn only_the_wording_of_a_permission_decision_is_a_refusal_not_an_error_that_mentions_permission() {
-    for (said, want) in [
-        (
-            "The user rejected permission to use this specific tool call.",
-            Declined,
-        ),
-        (
-            "The user rejected permission to use this specific tool call. You may try again with the following guidance: use rg",
-            Declined,
-        ),
-        (
-            "The user has specified a rule which prevents you from using this specific tool call.",
-            Blocked,
-        ),
-        ("exit 1", Error),
-        (
-            "Error: The user rejected permission is what a script printed",
-            Error,
-        ),
-    ] {
-        assert_eq!(part_with_error(json!(said))[0].outcome, want, "{said}");
+fn a_failed_part_is_an_error_whatever_its_message_says_about_permission() {
+    // OpenCode 1.x's two sentences (unconfirmed: no record holds them), 2.x's own message for a
+    // rule's block, and the words commands print: the refusals are not told apart, so they are not
+    // reported (`R3-1` of the v0.6 review)
+    for said in [
+        "The user rejected permission to use this specific tool call.",
+        "The user has specified a rule which prevents you from using this specific tool call.",
+        "Permission denied: bash",
+        "exit 1",
+    ]
+    .iter()
+    .chain(&NOT_BLOCKED)
+    {
+        assert_eq!(part_with_error(json!(said))[0].outcome, Error, "{said}");
         // the newer layout's error is an object with the same text
         assert_eq!(
             part_with_error(json!({"type": "unknown", "message": said}))[0].outcome,
-            want,
-            "{said}"
-        );
-    }
-    for failed in NOT_BLOCKED {
-        assert_eq!(part_with_error(json!(failed))[0].outcome, Error, "{failed}");
-        assert_eq!(
-            part_with_error(json!({"message": failed}))[0].outcome,
             Error,
-            "{failed}"
+            "{said}"
         );
     }
     // an error with no text at all is still a failed call
     assert_eq!(part_with_error(Value::Null)[0].outcome, Error);
     assert_eq!(part_with_error(json!({"type": "x"}))[0].outcome, Error);
+}
+
+#[test]
+fn opencode_reports_ok_and_error_and_says_not_reported_for_the_rest() {
+    assert_eq!(OUTCOMES, [Ok, Error]);
+    assert!(![Blocked, Declined, Interrupted, Unknown]
+        .iter()
+        .any(|o| OUTCOMES.contains(o)));
 }
 
 #[test]

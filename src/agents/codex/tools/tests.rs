@@ -81,15 +81,15 @@ fn a_legacy_rollout_pairs_calls_with_their_outputs_in_the_order_they_came() {
             ("exec_command", Ok),
             ("exec_command", Error),
             // two calls at once, answered in the other order
-            ("shell", Ok),
-            ("shell", Ok),
+            ("exec_command", Ok),
+            ("exec_command", Ok),
             ("apply_patch", Ok),
             ("exec_command", Declined),
-            ("exec", Ok),
+            ("exec_command", Ok),
             ("frobnicate", Unknown),
-            ("local_shell", Interrupted),
+            ("exec_command", Interrupted),
             ("mcp__docs__search", Ok),
-            ("exec", Error),
+            ("exec_command", Error),
             ("web_search", Ok),
         ]
     );
@@ -97,6 +97,29 @@ fn a_legacy_rollout_pairs_calls_with_their_outputs_in_the_order_they_came() {
     let open = carry.unwrap();
     assert_eq!(open["open"].as_array().unwrap().len(), 1);
     assert_eq!(open["open"][0][0], "c12");
+}
+
+#[test]
+fn one_tool_has_one_name_in_both_dialects() {
+    // `R3-6` of the v0.6 review: a legacy file's `exec`, `shell`, `container.exec` and
+    // `local_shell` are the paginated file's `exec_command`
+    let names = |text: &str| -> std::collections::BTreeSet<String> {
+        whole(text).0.into_iter().map(|c| c.tool).collect()
+    };
+    let (legacy, paginated) = (names(LEGACY), names(PAGINATED));
+    for raw in COMMAND_CALLS {
+        assert!(!legacy.contains(raw) && !paginated.contains(raw), "{raw}");
+    }
+    // everything a legacy file calls, a paginated one names the same, but the made-up tool
+    let known: Vec<&String> = legacy.iter().filter(|n| *n != "frobnicate").collect();
+    assert!(
+        known.iter().all(|n| paginated.contains(*n)),
+        "{legacy:?} / {paginated:?}"
+    );
+    // and a namespaced call keeps its server, whatever it is called
+    let namespaced =
+        json!({"payload": {"type": "function_call", "name": "exec", "namespace": "mcp__docs__"}});
+    assert_eq!(call_name(&namespaced).as_deref(), Some("mcp__docs__exec"));
 }
 
 #[test]
@@ -108,7 +131,12 @@ fn a_call_has_the_time_it_was_made_and_the_size_of_its_output() {
         "Chunk ID: a1b2c3\nWall time: 0.1 seconds\nProcess exited with code 0\nOriginal token count: 9\nOutput:\nserver/retry.py:3: def retry():\n".len() as i64
     );
     // a code mode output is a list of text blocks
-    let script = calls.iter().find(|c| c.tool == "exec").unwrap();
+    let script = calls
+        .iter()
+        .find(|c| {
+            c.out_bytes == "Script completed\nWall time 0.1 seconds\nOutput:\n\n12\n".len() as i64
+        })
+        .unwrap();
     assert_eq!(
         script.out_bytes,
         "Script completed\nWall time 0.1 seconds\nOutput:\n\n12\n".len() as i64

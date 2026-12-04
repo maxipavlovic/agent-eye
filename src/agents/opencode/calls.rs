@@ -6,14 +6,14 @@
 //!
 //! How a part ends its call (`docs/agents.md`, "Tool calls by agent"):
 //! - `completed`: `ok`, or `error` when the command's `metadata.exit` is not 0;
-//! - `error` whose error begins "The user rejected permission": `declined`; "The user has specified
-//!   a rule which prevents you": `blocked`; any other: `error`.
+//! - `error`: `error`, whatever the message says.
 //!
-//! Those two wordings are OpenCode 1.x's own, as the turn events read them, and no session on the
-//! build machine holds either. OpenCode 2.3.2 keeps the error of a part as an object with a
-//! `message`, and its permission errors have other messages (a `Permission.BlockedError` says
-//! "Permission denied: <permission>" or its reason; a declined one says nothing of its own), which
-//! no record shows: a refusal in the newer layout reads as an `error`.
+//! A refusal (`blocked`, `declined`) is not reported. OpenCode 1.x wrote two sentences for them
+//! ("The user rejected permission ...", "The user has specified a rule which prevents you ...", the
+//! ones the turn events read), but no record on the build machine holds either, and the only
+//! OpenCode there, 2.3.2, writes neither: its binary builds "Permission denied: <permission>" or a
+//! rule's own reason for a block, and nothing for a decline. So a refusal reads as an `error` and
+//! the reports say "not reported" for the two, never a 0 where eye cannot see.
 
 use super::events::{n, s};
 use crate::tools::programs::programs;
@@ -23,20 +23,11 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The outcomes OpenCode can report. `interrupted` is not one: a stopped message is an abort of the
-/// message, not a result of its tool part. `unknown` is not either: a call to a tool that does not
-/// exist becomes a call to OpenCode's `invalid` tool, which is also what bad arguments become.
-pub(super) const OUTCOMES: [ToolOutcome; 4] = [
-    ToolOutcome::Ok,
-    ToolOutcome::Error,
-    ToolOutcome::Blocked,
-    ToolOutcome::Declined,
-];
-
-/// What OpenCode's message for a refusal by you begins with.
-const REJECTED: &str = "The user rejected permission";
-/// What its message for a refusal by a rule begins with.
-const RULE: &str = "The user has specified a rule which prevents you";
+/// The outcomes OpenCode can report. `blocked` and `declined` are not: no record shows either (see
+/// above). `interrupted` is not one: a stopped message is an abort of the message, not a result of
+/// its tool part. `unknown` is not either: a call to a tool that does not exist becomes a call to
+/// OpenCode's `invalid` tool, which is also what bad arguments become.
+pub(super) const OUTCOMES: [ToolOutcome; 2] = [ToolOutcome::Ok, ToolOutcome::Error];
 
 /// One finished tool call, as the archive keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,15 +39,6 @@ pub struct Call {
     pub programs: Vec<String>,
     pub starts: Vec<String>,
     pub out_bytes: i64,
-}
-
-/// The text of an error: the string older layouts keep, or the `message` of the newer object.
-fn error_text(state: &Value) -> &str {
-    match state.get("error") {
-        Some(Value::String(t)) => t,
-        Some(e @ Value::Object(_)) => s(e, "message"),
-        _ => "",
-    }
 }
 
 /// The size of the result a part put back into the context: the output of the older layout, the
@@ -80,16 +62,7 @@ fn outcome(state: &Value) -> Option<ToolOutcome> {
                 ToolOutcome::Ok
             })
         }
-        "error" => {
-            let said = error_text(state).trim_start();
-            Some(if said.starts_with(REJECTED) {
-                ToolOutcome::Declined
-            } else if said.starts_with(RULE) {
-                ToolOutcome::Blocked
-            } else {
-                ToolOutcome::Error
-            })
-        }
+        "error" => Some(ToolOutcome::Error),
         _ => None,
     }
 }

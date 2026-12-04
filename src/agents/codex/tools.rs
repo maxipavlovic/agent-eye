@@ -204,20 +204,29 @@ fn output_outcome(text: &str) -> ToolOutcome {
     }
 }
 
+/// The names a legacy rollout's raw calls give to what a paginated rollout names by its items: the
+/// code mode program, the older shell tools and the local shell all ran commands, which is
+/// `CommandExecution`, `exec_command`. One tool has one name, whichever dialect a file is in.
+const COMMAND_CALLS: [&str; 4] = ["exec", "shell", "container.exec", "local_shell"];
+
 /// The name a raw call has: its own, behind its namespace when it has one (an MCP tool is
-/// `mcp__<server>__<tool>`, as for Claude Code).
+/// `mcp__<server>__<tool>`, as for Claude Code), and an item's name for a call of the kinds an item
+/// stands for ([`COMMAND_CALLS`]).
 fn call_name(v: &Value) -> Option<String> {
     let p = v.get("payload")?;
     let s = |k: &str| p.get(k).and_then(Value::as_str);
+    let command = || "exec_command".to_string();
     match s("type")? {
         "function_call" | "custom_tool_call" => {
             let name = s("name")?;
-            Some(match s("namespace").filter(|n| !n.is_empty()) {
+            let namespace = s("namespace").filter(|n| !n.is_empty());
+            Some(match namespace {
                 Some(ns) => format!("{}__{name}", ns.trim_end_matches('_')),
+                None if COMMAND_CALLS.contains(&name) => command(),
                 None => name.to_string(),
             })
         }
-        "local_shell_call" => Some("local_shell".into()),
+        "local_shell_call" => Some(command()),
         "web_search_call" => Some("web_search".into()),
         _ => None,
     }

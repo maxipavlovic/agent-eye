@@ -42,12 +42,10 @@ fn rows(list: &[(&str, [i64; 6])]) -> Vec<Row> {
 fn codex_legacy_rows() -> Vec<Row> {
     rows(&[
         ("apply_patch", [1, 0, 0, 0, 0, 0]),
-        ("exec", [2, 1, 0, 0, 0, 0]),
-        ("exec_command", [3, 1, 0, 1, 0, 0]),
+        // the raw `exec`, `shell` and `local_shell` calls are `exec_command`, as the items are
+        ("exec_command", [8, 2, 0, 1, 1, 0]),
         ("frobnicate", [1, 0, 0, 0, 0, 1]),
-        ("local_shell", [1, 0, 0, 0, 1, 0]),
         ("mcp__docs__search", [1, 0, 0, 0, 0, 0]),
-        ("shell", [2, 0, 0, 0, 0, 0]),
         ("web_search", [1, 0, 0, 0, 0, 0]),
     ])
 }
@@ -76,10 +74,10 @@ fn opencode_rows() -> Vec<Row> {
     rows(&[
         ("bash", [3, 2, 0, 0, 0, 0]),
         ("docs_search", [1, 0, 0, 0, 0, 0]),
-        ("edit", [1, 0, 0, 1, 0, 0]),
+        ("edit", [1, 1, 0, 0, 0, 0]),
         ("grep", [1, 1, 0, 0, 0, 0]),
         ("read", [1, 0, 0, 0, 0, 0]),
-        ("write", [1, 0, 1, 0, 0, 0]),
+        ("write", [1, 1, 0, 0, 0, 0]),
     ])
 }
 
