@@ -172,7 +172,7 @@ function Calls({ r, agentName }: { r: ToolsReport; agentName: (id: string) => st
     <Sec t="CALLS">
       <ChartFrame title="Calls by tool" table={table.value} onTable={(t) => { table.value = t; }}>
         {r.agents.map((a) => (
-          <div class="og tvagent" key={a.agent}>
+          <div class="tvagent" key={a.agent}>
             <h5>{agentName(a.agent)}</h5>
             {a.text && <p class="tvline">{a.text}</p>}
             {table.value

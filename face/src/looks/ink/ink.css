@@ -247,7 +247,7 @@ a.btn { display: inline-block; text-decoration: none; }
 .kids li { gap: 8px; align-items: center; font: 400 16px/1.7 var(--f-body); }
 .kids + .kids { margin-top: 0; }
 .lnk { background: none; border: 0; border-bottom: var(--line); padding: 2px 0 1px; font: 400 16px/1.2 var(--f-label); letter-spacing: 1px; cursor: pointer; }
-.og h5 { font: 400 16px/1 var(--f-label); }
+.og h5, .tvagent h5 { font: 400 16px/1 var(--f-label); }
 .og h5 b { color: var(--mute); font-weight: 400; }
 .og li { display: flex; gap: 10px; align-items: baseline; font: 400 16px/1.7 var(--f-body); min-width: 0; overflow-wrap: anywhere; }
 .ot { font: 400 16px/1 var(--f-label); border: var(--line); padding: 2px 4px 1px; min-width: 52px; }

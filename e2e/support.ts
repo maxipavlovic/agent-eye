@@ -25,6 +25,10 @@ export const sid = (n: number) => `e2e00000-0000-4000-8000-${String(n).padStart(
 export const answerClock = (board: Page, body: unknown, status = 200) =>
   board.route('**/api/clock*', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }));
 
+/** Answer the tools route from the face's synthetic data, so a flow can draw what the fixture home does not hold (what each agent carries). */
+export const answerTools = (board: Page, body: unknown, status = 200) =>
+  board.route('**/api/tools*', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }));
+
 const FAKE_AGENT = '#!/bin/sh\necho "fake agent: not run" >&2\nexit 1\n';
 
 export interface Eye {

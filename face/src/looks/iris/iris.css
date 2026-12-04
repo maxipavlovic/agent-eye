@@ -351,7 +351,7 @@ a { text-decoration-thickness: var(--hair); }
 .kids li { gap: 10px; align-items: center; font: 400 16px/1.7 var(--f-body); }
 .lnk { border-bottom: var(--line); padding: 2px 0; font-size: 12.5px; line-height: 1.2; }
 .earlier .lnk:disabled { border-bottom-color: var(--rule-2); }
-.og h5 { font: 600 12.5px/1 var(--f-disp); font-stretch: 125%; letter-spacing: .08em; text-transform: uppercase; }
+.og h5, .tvagent h5 { font: 600 12.5px/1 var(--f-disp); font-stretch: 125%; letter-spacing: .08em; text-transform: uppercase; }
 .og h5 b { color: var(--mute); font-weight: 600; }
 .og li { display: flex; gap: 10px; align-items: baseline; font: 400 16px/1.7 var(--f-body); min-width: 0; overflow-wrap: anywhere; }
 .ot { font-size: 12px; line-height: 1; border: var(--line); padding: 4px 5px; min-width: 52px; }

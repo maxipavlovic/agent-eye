@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test';
 import { hintClock } from '../../face/src/data/clockStates';
 import { demoClock } from '../../face/src/data/clockSample';
+import { demoTools } from '../../face/src/data/toolsSample';
 import { card, expect, settled, test } from '../support';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -91,6 +92,20 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await p.getByRole('button', { name: 'USAGE' }).click();
     await expect(p.getByRole('heading', { name: /LAST 4 WEEKS/ })).toBeVisible();
   },
+  // the TOOLS view, answered from the face's sample: CARRIED at the top
+  tools: async (p) => {
+    await p.route('**/api/tools*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(demoTools(7)) }));
+    await p.getByRole('button', { name: 'USAGE' }).click();
+    await p.getByRole('complementary', { name: 'Usage' }).getByRole('button', { name: 'TOOLS' }).click();
+    await expect(p.getByRole('heading', { name: /^CARRIED/ })).toBeVisible();
+  },
+  // the same view scrolled to CALLS, with the Slack server opened
+  'tools-calls': async (p) => {
+    await VIEWS.tools!(p);
+    const panel = p.getByRole('complementary', { name: 'Usage' });
+    await panel.locator('.tvagent').first().getByRole('button', { name: /Slack/ }).click();
+    await panel.getByRole('heading', { name: /^CALLS/ }).evaluate((h) => h.scrollIntoView({ block: 'start' }));
+  },
 };
 
 // The page is made at its width and scheme (not resized afterwards), so nothing re-lays out under
@@ -121,7 +136,7 @@ for (const scheme of SCHEMES) {
 for (const scheme of SCHEMES) {
   test.describe(`${scheme} 360`, () => {
     test.use({ colorScheme: scheme, viewport: { width: 360, height: 800 } });
-    for (const name of ['hours', 'usage', 'settings', 'settings-model', 'settings-quiet']) {
+    for (const name of ['hours', 'usage', 'tools', 'tools-calls', 'settings', 'settings-model', 'settings-quiet']) {
       test(name, async ({ board }) => {
         await VIEWS[name]!(board);
         await settled(board);
