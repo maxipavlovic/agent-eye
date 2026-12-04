@@ -323,6 +323,36 @@ fn a_session_that_grew_before_the_backfill_got_to_it_is_counted_once_whichever_c
 }
 
 #[test]
+fn a_big_session_that_is_still_being_written_does_not_hold_the_backfill_back() {
+    let mut e = env(MAIN, SUB);
+    // a newer session, bigger than the bytes a pass reads, whose transcript grew after the scan
+    let id = "cccccccc-0000-4000-8000-000000000008";
+    let line = |at: &str, text: &str| {
+        format!(
+            "{{\"type\":\"user\",\"isSidechain\":false,\"timestamp\":\"2026-11-03T10:00:{at}.000Z\",\"cwd\":\"/tmp/demo\",\"sessionId\":\"{id}\",\"message\":{{\"role\":\"user\",\"content\":\"{text}\"}}}}\n"
+        )
+    };
+    let big = e.dir.join("projects/-tmp-demo").join(format!("{id}.jsonl"));
+    let mut text = line("00", "start");
+    for _ in 0..33 {
+        text += &line("01", &"x".repeat(1 << 20));
+    }
+    std::fs::write(&big, text).unwrap();
+    e.scan();
+    append(&big, &line("02", "more"));
+    let pass = e.backfill();
+    assert_eq!(
+        (pass.counted, pass.left),
+        (1, 1),
+        "the session that waits for its scan is passed over, and the other is counted"
+    );
+    assert_eq!(matching(&e.calls()), the_fixtures());
+    // once the scan has caught up with it, it is counted too
+    e.scan();
+    assert_eq!(e.backfill().counted, 1);
+}
+
+#[test]
 fn a_session_in_a_folder_excluded_after_it_was_indexed_gets_no_calls_from_the_backfill() {
     let mut e = env(MAIN, SUB);
     e.scan();

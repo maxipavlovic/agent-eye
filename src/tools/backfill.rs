@@ -74,11 +74,6 @@ pub fn run_batch(db: &mut Db, paths: &Paths, cfg: &Config, limit: usize) -> Resu
         let Some(s) = db.session_by_id(id)? else {
             continue;
         };
-        read_bytes += s
-            .transcript_path
-            .as_deref()
-            .and_then(|p| std::fs::metadata(p).ok())
-            .map_or(0, |m| m.len());
         // The files are read while the write lock is held: a scan in another process that appends
         // between this read and the store would otherwise be counted twice.
         let tx = db
@@ -90,6 +85,13 @@ pub fn run_batch(db: &mut Db, paths: &Paths, cfg: &Config, limit: usize) -> Resu
                 store::replace(&tx, &s.agent, id, &[], &[])?;
                 pass.counted += 1;
             } else if caught_up(&tx, &s, agents)? {
+                // A session that waits for its scan is passed over without using up the pass, so
+                // a big transcript that is still being written does not hold the others back.
+                read_bytes += s
+                    .transcript_path
+                    .as_deref()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map_or(0, |m| m.len());
                 match read(&s, paths, agents) {
                     Ok((main, sub)) if caught_up(&tx, &s, agents)? => {
                         store::replace(&tx, &s.agent, id, &main, &sub)?;
