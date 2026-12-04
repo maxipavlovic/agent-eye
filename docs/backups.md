@@ -23,6 +23,10 @@ eye names them are ever deleted. See [config.md](config.md).
 Snapshots are made through SQLite, not by copying the file, so one is consistent while the daemon
 writes.
 
+### Memory backups
+
+Applying a tidy of a memory folder (`night.md`, "Tidy memory tonight") first copies the folder to `~/.agent-eye/backups/memory/<UTC time>Z-run<id>-<agent>-<store>/files/` with a `manifest.json` (the hash of what it holds). The snapshots' rotation and the mirror do not look into that folder, and eye never deletes anything in it: delete a backup by hand when you no longer want it. `eye memory tidy undo <run>` puts the backup of that run back.
+
 ## Commands
 
 ```sh

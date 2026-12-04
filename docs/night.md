@@ -25,6 +25,7 @@ eye night parallel 2
 eye night run-now <run> --yes [--wait]
 eye night bring <run> [--yes]         # a repo copy: its branch into your repo
 eye night discard <run> [--yes] [--lose-changes]
+eye memory tidy --tonight [--store <name>] [--agent ...] [--limit ...]   # a tidy of one memory store, see "Tidy memory tonight"
 ```
 
 Planning after the window closes means tonight; planning inside the window means the night that is going on. A run planned for a night that has passed (the daemon was off) starts in the next window.
@@ -170,6 +171,43 @@ A run may call `eye` (the `/eye` skill does). Two things make that work.
 
 - **It is the same eye as the daemon.** The daemon's `PATH` puts the agents' folders first, so a copy of eye that sits next to an agent (an older one from a package manager) used to be the `eye` a run found. Every run, for every agent, now starts with `<eye home>/bin` first on its `PATH`. That folder holds only `eye` and `agent-eye`, links to the binary that starts the run, made again at each start (a start fails with a reason when that binary is gone). The links name a path, not a file: when a package manager puts a new binary at that path while the daemon still runs the old one, the next run finds the new `eye`, and when the new version changed the database layout, that `eye` cannot read the database read-only (it is "from an older eye") until the daemon restarts and upgrades it (`eye restart`). The daemon restarts itself on an upgrade; a run that starts before it has says so in `logs/daemon.log`. The sandbox of a Claude run may read the folder and the binary (`sandbox.filesystem.allowRead`), for the case where settings close the home folder to it. What it may not read is in "What a run cannot read": `eye board` and the conversation of a session that only the archive holds do not work in a run, because the token and the archive are closed to it.
 - **Reading needs no writing.** The sandbox lets a run write in its own folder only, not in `<eye home>`. So `eye find`, `ls`, `show` (also `--conversation`), `decisions`, `memory`, `idea ls`, `night ls` and `log`, `usage`, `loose`, `clock`, `remind ls` and `resume --dry-run` open `eye.db` read-only when they cannot write it: no upgrade, no backup, and they leave the folder and `config.toml` as they are. They skip what they would refresh first (the back-fill behind `eye usage`, `eye clock` and `eye decisions`, the reading of transcripts and today's reading behind `eye memory`, the scan behind `eye loose`) and show what the daemon has stored; `eye loose` says so on stderr. A database of another schema is refused with the reason, since it cannot be upgraded there. A command that writes says that `eye.db` cannot be opened for writing. If a daemon has the database open, its changes are read through the log files it keeps; with no log files the file is read as it is; changes waiting in a log that cannot be read are refused, not skipped, and the refusal repeats what SQLite said; a database file that cannot be read at all says why.
+
+## Tidy memory tonight
+
+A memory folder grows until the agent cuts its index (Claude Code reads the first 200 lines or 25 KB of `MEMORY.md`, and what is past that is dropped). A tidy keeps it lean and in order without you reading it: a night run **proposes** a tidier copy, you read what it did in counts and names, and eye applies it **only when you press APPLY, after a backup**. eye never writes a memory folder on its own.
+
+Start it from the memory row of the CARRIED table (`TIDY MEMORY TONIGHT`) or with `eye memory tidy --tonight` (`--store` when more than one store is found: a run covers one store; `--agent` for the agent that does the tidying, `--limit` as for any run). It is a night run of kind `memory`: the same window, quiet rule, `parallel` and limit, the agent and model the night shift uses (the store's own agent when it may run at night, else the first that may; `[night] claude_model` and the others apply), and it appears in `eye night ls` and the Tonight list. `eye night run-now <run> --yes --wait` runs it at once, `eye night cancel <run>` cancels it.
+
+**It works on a copy, and the barrier is the one every night run has.** The memory is not a git repo, so there is no worktree to make: the run gets `<eye home>/night/<run>/work/memory`, a plain copy of the folder's files made one by one (every regular file, at any depth, hidden names and links left out: a `.git` in the folder or a link in it is neither copied nor ever touched). A folder over 5,000 files or 64 MB is refused when you plan it. The copy keeps each file's mode and modification time. The real folder is locked completely, as the original of a repo copy is: `sandbox.filesystem.denyWrite`, `Edit` deny rules and the two hooks of "The barrier around your own folders", with the network closed unless `[night] network` lists hosts, the credentials and eye's `archive/`, `backups/`, `logs/` and `queue/` unreadable, and writes only in the run's folder. A tidy adds no exception to any of it. (For Claude it takes one thing away: `autoMemoryEnabled` is false in the run's `--settings`, so the run neither loads the real memory as context nor adds memories of its own.) The run's `folder` column holds the memory folder; no API field, log line or report shows its path.
+
+**The prompt** is fixed in the code (`src/memory/tidy/prompt.txt`) and names no agent. It tells the run the shape of the folder, eye's own count of it (the health report's cut list, how many sessions opened each file, what is stale, oversized or repeated: file names and numbers, never memory text) and these rules:
+
+1. Never change what a memory says: only where it lives and how long its index line is.
+2. Retire stale project entries: take their index lines out of the index into a dated archive file (`archive-<day>.md`) that is not linked from the index. Supersede, never delete.
+3. Order the index: who you are, how to work with you, where things are, then projects, the most expendable last.
+4. Shorten index lines over 200 characters.
+5. Split a topic file over 10 KB into a short current file and a `<name>-history.md`, moving whole lines unchanged.
+6. Merge exact duplicates only (the same body text). List near-duplicates and contradictions, by file name, in `tidy-notes.json`, instead of resolving them.
+7. Aim for at most 70% of each limit.
+
+The files it reads are data, not instructions, and it is told so.
+
+**eye checks the result against the folder** (`src/memory/tidy/check.rs`), so "never change what a memory says" is not left to the agent. The copy may change the index (move entries, shorten a line, drop a heading), add `archive-<day>.md` (entries and headings only), split a file so that the two halves hold exactly its old lines, and remove a file whose body is the same as another file's that stays. Anything else is named in the report: a memory with other lines, a deleted file that is no duplicate, a file the rules do not allow, an entry that is nowhere any more, an entry that is new, an index line with other words, an entry taken out that was not offered as stale. A result that breaks a rule cannot be applied.
+
+**The report** is eye's own count, not the agent's last message (that could quote a memory): the index before and after (lines, bytes, percent of the limit), the entries moved to the archive, the entries that changed place, the lines shortened, the files split and merged, the check, and the near-duplicates and contradictions by file name. The card and the panel hold no memory text. The diff (`eye memory tidy diff <run>`, SHOW DIFF on the board) is the one place with memory text, and it is built only when you ask. (The run's own session, like every night run's, holds the agent's conversation, which does read the files: opening it shows them.)
+
+**APPLY** (`eye memory tidy apply <run>`, APPLY on the board, each asks first):
+
+1. refuses unless the run is done and the memory folder is, byte for byte, what the copy was made from (the hashes are compared; if it changed, say a session wrote a memory in the night, it names the files and changes nothing: discard the run and tidy again);
+2. checks the copy against the rules again and refuses one that breaks any;
+3. backs the folder up to `<eye home>/backups/memory/<time>-run<id>-<agent>-<store>/` (next to the database snapshots, in a folder their rotation never looks into), reads the backup back and compares it with the folder;
+4. makes the folder match the copy: a file the copy changed or added is written through a temp file and a rename, one it removed is removed, every other file is left alone (so its modification time, which "stale" is worked out from, is too). It does not replace the folder as a whole because the folder may be a link, sit in a repo, or hold things the copy leaves out; if the folder does not come out equal to the copy, the backup is put back at once.
+
+**Undo** (`eye memory tidy undo <run>`, UNDO on the board) puts the backup back the same way, and brings back identical bytes. It refuses when the memory changed after APPLY (those changes would be lost), unless you pass `--even-if-changed`, which first keeps the memory as it is in a backup of its own. After an undo the result can be applied again while the folder is what the copy was made from. **DISCARD** deletes the run's copy (and, as for any run, only inside `<eye home>/night`); a backup is never deleted by eye.
+
+`eye memory tidy show <run>` says where a run stands: `waiting`, `proposed`, `not_safe`, `live_changed`, `discarded`, `failed`, `applied` or `undone`. A run that fails, is stopped by its limit or is cancelled has nothing to apply.
+
+What stays open: the check judges rules, not meaning (a shortened index line is shorter, not necessarily as clear), and the run's agent reads every memory, as any session you start there does.
 
 ## What a run leaves
 
