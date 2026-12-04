@@ -24,7 +24,7 @@ test.describe('tools', () => {
     // an MCP server is the server's own row: its two tools, and the counts of five days of both (30 calls)
     const slack = claude.getByRole('button', { name: /Slack/ });
     await expect(slack).toContainText('MCP, 2 tools');
-    await expect(claude.locator('.tvrow', { has: slack }).locator('.tvnum').first()).toHaveText('30');
+    await expect(claude.locator('.tvrow', { has: board.getByRole('button', { name: /Slack/ }) }).locator('.tvnum').first()).toHaveText('30');
     await expect(panel.getByRole('heading', { name: /^PROGRAMS/ })).toBeVisible();
     await expect(panel.locator('.tvrow', { hasText: 'git' }).first()).toContainText('50');
     await expect(panel).toContainText('Used as filters after a pipe: head (90), grep (40).');
