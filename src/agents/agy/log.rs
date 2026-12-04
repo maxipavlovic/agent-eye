@@ -5,12 +5,14 @@
 //! the model call (`input_tokens` without the cache, `cache_read_tokens`, `output_tokens` with the
 //! thinking). The prompt is wrapped in `<USER_REQUEST>`.
 
+use super::tools::Tools;
 use super::turns::Turns;
 use crate::agents::append_only::for_each_line;
 use crate::agents::outputs::{cap_str, scan_jira, scan_jira_urls, scan_pr, Seen, RESULT_SCAN_CAP};
 use crate::agents::{Delta, TailItem, UsageMsg, PROMPTS_CAP, REPLIES_CAP};
 use crate::conversation::Message;
 use crate::model::Tokens;
+use crate::tools::ToolCall;
 use crate::turns::TurnEvent;
 use crate::util::{head_chars, iso_to_ms, tail_chars, trim_front_bytes};
 use crate::worked::WorkEvent;
@@ -150,18 +152,22 @@ pub struct Parsed {
     pub model_calls: usize,
     /// The open turn at the end of the read, to carry to the next one.
     pub turn_carry: Option<Value>,
+    /// The calls still waiting for their result, to carry to the next read.
+    pub tools_carry: Option<Value>,
 }
 
 /// Read the log from byte `from`. `calls_before` is the number of model calls read earlier
-/// (`models[i]` is the model of the i-th call) and `turn_carry` the open turn the read before left.
+/// (`models[i]` is the model of the i-th call) and `carry` what the read before left: the open turn
+/// and the tool calls that had no result yet.
 pub fn parse(
     path: &Path,
     from: u64,
     calls_before: usize,
-    turn_carry: Option<&Value>,
+    carry: Option<&Value>,
     models: &dyn Fn() -> Vec<String>,
 ) -> Result<Parsed> {
-    let mut turns = Turns::resume(turn_carry);
+    let mut turns = Turns::resume(carry);
+    let mut tools = Tools::resume(carry);
     let mut d = Delta::default();
     let mut seen = Seen::new();
     let mut calls = calls_before;
@@ -169,6 +175,7 @@ pub fn parse(
     let end = each_step(path, from, |s| {
         d.lines += 1;
         turns.step(&s);
+        tools.step(&s);
         if let Some(ts) = s.ts {
             d.first_ts = Some(d.first_ts.map_or(ts, |t| t.min(ts)));
             d.last_ts = Some(d.last_ts.map_or(ts, |t| t.max(ts)));
@@ -264,10 +271,13 @@ pub fn parse(
     trim_front_bytes(&mut d.replies_text, REPLIES_CAP);
     let (turn_events, turn_carry) = turns.finish();
     d.turns = turn_events;
+    let (tool_calls, tools_carry) = tools.finish();
+    d.tool_calls = tool_calls;
     Ok(Parsed {
         delta: d,
         model_calls: calls,
         turn_carry,
+        tools_carry,
     })
 }
 
@@ -397,6 +407,14 @@ pub fn turn_events(path: &Path) -> Result<Vec<TurnEvent>> {
     let mut turns = Turns::resume(None);
     each_step(path, 0, |s| turns.step(&s))?;
     Ok(turns.finish().0)
+}
+
+/// The tool calls of the whole log. Those with no result in it are left out: the read that goes on
+/// from the log's end pairs them.
+pub fn tool_calls(path: &Path) -> Result<Vec<ToolCall>> {
+    let mut tools = Tools::resume(None);
+    each_step(path, 0, |s| tools.step(&s))?;
+    Ok(tools.finish().0)
 }
 
 pub fn usage_msgs(path: &Path, models: &dyn Fn() -> Vec<String>) -> Result<Vec<UsageMsg>> {

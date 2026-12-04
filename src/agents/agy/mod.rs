@@ -17,6 +17,7 @@ mod hooks;
 mod install;
 mod live;
 mod log;
+mod tools;
 mod turns;
 mod wire;
 
@@ -215,7 +216,9 @@ impl Agent for Agy {
         let s = self.summary(&t.session_id);
         d.cwd = s.folder;
         d.ai_title = s.title;
-        d.carry = Some(serde_json::json!({ "calls": p.model_calls, "turn": p.turn_carry }));
+        d.carry = Some(serde_json::json!({
+            "calls": p.model_calls, "turn": p.turn_carry, "tools": p.tools_carry
+        }));
         if resumed.is_none() {
             // asked on a whole read only: it looks through agy's process logs
             d.origin_raw = self.origin_of(&t.session_id);
@@ -251,6 +254,10 @@ impl Agent for Agy {
 
     fn usage_msgs(&self, path: &Path) -> Result<Vec<UsageMsg>> {
         log::usage_msgs(&files::log_of(path), &|| models_of(path))
+    }
+
+    fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {
+        log::tool_calls(&files::log_of(path))
     }
 
     fn origin_raw(&self, path: &Path) -> Option<String> {
@@ -311,6 +318,7 @@ impl Agent for Agy {
         Ok(UsageRead {
             tokens,
             msgs,
+            tool_calls: log::tool_calls(&files::log_of(&source.path))?,
             last_id,
             marker: source.stamp.size.to_string(),
             replaces: true,
