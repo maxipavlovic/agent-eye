@@ -301,7 +301,7 @@ pub enum Cmd {
         /// The last 30 days
         #[arg(long)]
         month: bool,
-        /// Group rows by project, folder, agent, model or session; or count tool calls by tool, shell programs by program
+        /// Group rows by project, folder, agent, model or session; or count tool calls by tool, shell programs by program, what agents load by carried
         #[arg(long, default_value = "project")]
         by: String,
         /// One row per day instead of per group

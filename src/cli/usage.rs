@@ -1,5 +1,6 @@
 //! `eye usage`: what the sessions of the last days used and cost, and where the plan limits stand.
 
+use super::usage_carried;
 use super::Global;
 use crate::tools;
 use crate::usage::{backfill, prices, report, series};
@@ -10,10 +11,11 @@ pub fn run(g: &Global, days: i64, by: &str, by_day: bool, json: bool) -> Result<
     match by {
         "tool" => return run_tools(g, days, by_day, json),
         "program" => return run_programs(g, days, by_day, json),
+        "carried" => return run_carried(g, days, by_day, json),
         _ => {}
     }
     let Some(by) = report::By::parse(by) else {
-        bail!("--by takes project, folder, agent, model or session, or tool for tool calls, or program for the programs shell lines ran, not '{by}'");
+        bail!("--by takes project, folder, agent, model or session, or tool for tool calls, program for the programs shell lines ran, or carried for what each agent loads, not '{by}'");
     };
     if days < 1 {
         bail!("--days takes a number of days from 1");
@@ -166,9 +168,11 @@ fn display_name(by: report::By, row: &report::Row) -> String {
 const TOOL_ROWS: usize = 25;
 /// The program rows `--by program` prints.
 const PROGRAM_ROWS: usize = 25;
+/// The rows `--by carried` prints, the ones carried but unused first.
+const CARRIED_ROWS: usize = 40;
 
 /// Open the index and count the tool calls of the sessions that are not counted yet, then build
-/// the report `--by tool` and `--by program` read.
+/// the report `--by tool`, `--by program` and `--by carried` read.
 fn tool_report(
     g: &Global,
     days: i64,
@@ -286,6 +290,18 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
     {
         println!("-: the agent's records do not show that outcome (not reported, which is not 0; docs/agents.md).");
     }
+    let fake: Vec<String> = r
+        .tools
+        .iter()
+        .filter(|t| t.kind == "unknown")
+        .map(|t| printable(&t.tool).replace('\n', " "))
+        .collect();
+    if !fake.is_empty() {
+        println!(
+            "not a real tool: {} (the agent asked for a name that does not exist)",
+            fake.join(", ")
+        );
+    }
     if r.backfill_left > 0 {
         println!(
             "{} sessions are still being counted in the background",
@@ -345,6 +361,47 @@ fn run_programs(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
     if !r.programs.is_empty() {
         println!("{}", tools::report::PROGRAMS_NOTE);
     }
+    if r.backfill_left > 0 {
+        println!(
+            "{} sessions are still being counted in the background",
+            r.backfill_left
+        );
+    }
+    Ok(())
+}
+
+/// `eye usage --by carried`: what each agent loads into a session, carried but unused first, with
+/// the server's note for every row.
+fn run_carried(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
+    let (env, r) = tool_report(g, days, by_day, "carried")?;
+    let v = r.json();
+    if json {
+        println!("{v}");
+        return Ok(());
+    }
+    println!(
+        "{} to {} ({} day{}), carried",
+        r.from,
+        r.to,
+        r.days,
+        if r.days == 1 { "" } else { "s" }
+    );
+    let rows = v["carried"].as_array().map_or(&[][..], Vec::as_slice);
+    if rows.is_empty() {
+        println!("nothing carried is reported for this window");
+        return Ok(());
+    }
+    let name = |id: &str| env.agents.short_name(id).to_string();
+    for l in usage_carried::lines(&rows[..rows.len().min(CARRIED_ROWS)], &name) {
+        println!("{l}");
+    }
+    if rows.len() > CARRIED_ROWS {
+        println!(
+            "and {} more (--json lists them all)",
+            rows.len() - CARRIED_ROWS
+        );
+    }
+    println!("{}", usage_carried::HELP);
     if r.backfill_left > 0 {
         println!(
             "{} sessions are still being counted in the background",

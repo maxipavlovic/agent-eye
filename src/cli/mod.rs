@@ -19,6 +19,7 @@ mod remind;
 mod setup;
 mod show;
 mod usage;
+mod usage_carried;
 
 pub use args::{Cli, Cmd};
 

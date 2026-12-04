@@ -199,6 +199,11 @@ fn tool_world() -> World {
 fn usage_by_tool_prints_calls_and_how_they_ended_with_the_sub_agent_share_in_the_header() {
     let w = tool_world();
     let out = w.ok(&["usage", "--by", "tool", "--days", "7"]);
+    // a name the agent made up is said not to be a real tool
+    assert!(
+        out.contains("not a real tool: bash (the agent asked for a name that does not exist)"),
+        "{out}"
+    );
     // 47 calls, 34 of them inside sub-agents
     assert!(
         out.contains("Claude: 47 calls, 72% inside sub-agents. 6.4% failed, 1 blocked, 1 declined, 3 to tools that do not exist."),
@@ -449,4 +454,28 @@ fn usage_by_program_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing
     assert!(w
         .err(&["usage", "--by", "program", "--by-day"])
         .contains("--by-day splits the days by project or model, not by 'program'"));
+}
+
+#[test]
+fn usage_by_carried_says_so_when_nothing_is_reported_and_follows_the_other_by_values_flags() {
+    let w = tool_world();
+    let out = w.ok(&["usage", "--by", "carried", "--days", "30"]);
+    assert!(out.contains("(30 days), carried"), "{out}");
+    assert!(
+        out.contains("nothing carried is reported for this window"),
+        "{out}"
+    );
+    // the report is the same one `--by tool --json` prints, and `--days` is checked
+    let j = w.json(&["usage", "--by", "carried", "--json", "--days", "7"]);
+    assert_eq!(j["days"], 7);
+    assert_eq!(j["agents"][0]["calls"], 47);
+    assert!(w
+        .err(&["usage", "--by", "carried", "--days", "0"])
+        .contains("from 1"));
+    assert!(w
+        .err(&["usage", "--by", "carried", "--by-day"])
+        .contains("--by-day splits the days by project or model, not by 'carried'"));
+    assert!(w
+        .err(&["usage", "--by", "nonsense"])
+        .contains("or carried for what each agent loads"));
 }
