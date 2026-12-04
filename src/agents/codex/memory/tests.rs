@@ -44,7 +44,10 @@ fn a_memories_folder_is_a_store_that_loads_the_summary_and_names_no_limit() {
     folder_with(t.path(), "memories", &["memory_summary.md", "MEMORY.md"]);
     let s = stores(t.path());
     assert_eq!(s.len(), 1);
-    assert_eq!((s[0].store.as_str(), s[0].from.as_str()), ("memories", "global"));
+    assert_eq!(
+        (s[0].store.as_str(), s[0].from.as_str()),
+        ("memories", "global")
+    );
     assert_eq!(s[0].dir, t.path().join("memories"));
     assert_eq!(s[0].loaded.as_deref(), Some("memory_summary.md"));
     assert!(!s[0].indexed && !s[0].opens);

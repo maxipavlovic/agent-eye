@@ -108,6 +108,8 @@ fn a_planted_copy_among_random_notes_is_the_only_pair() {
 
 #[test]
 fn too_many_files_are_not_compared() {
-    let many: Vec<File> = (0..=MAX_FILES).map(|i| file(&format!("{i}.md"), 0, 40)).collect();
+    let many: Vec<File> = (0..=MAX_FILES)
+        .map(|i| file(&format!("{i}.md"), 0, 40))
+        .collect();
     assert!(pairs(&many).is_none());
 }

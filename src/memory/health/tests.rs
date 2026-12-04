@@ -22,7 +22,13 @@ fn plain(w: &World) -> Health {
 
 /// The files of the made-up store: `n` memories, named `n001.md`.
 fn many(w: &World, n: usize, kinds: &[(usize, &str)]) {
-    let kind = |i: usize| kinds.iter().rev().find(|(from, _)| i >= *from).map_or("project", |k| k.1);
+    let kind = |i: usize| {
+        kinds
+            .iter()
+            .rev()
+            .find(|(from, _)| i >= *from)
+            .map_or("project", |k| k.1)
+    };
     let notes: Vec<(String, &str)> = (1..=n).map(|i| (format!("n{i:03}.md"), kind(i))).collect();
     let refs: Vec<(&str, &str)> = notes.iter().map(|(f, k)| (f.as_str(), *k)).collect();
     write_store(&w.mem, &[("Notes", &refs)]);
@@ -95,11 +101,17 @@ fn the_kinds_the_index_ends_with_are_counted_over_its_last_ten_entries() {
     // 3 user, then 10 feedback, then 12 reference at the end: the last ten are all reference
     many(&w, 25, &[(1, "user"), (4, "feedback"), (14, "reference")]);
     let l = plain(&w).loaded.unwrap();
-    assert_eq!((l.tail_entries, l.tail), (10, vec![("reference".to_string(), 10)]));
+    assert_eq!(
+        (l.tail_entries, l.tail),
+        (10, vec![("reference".to_string(), 10)])
+    );
     // with the last section mixed
     many(&w, 25, &[(1, "feedback"), (20, "reference")]);
     let l = plain(&w).loaded.unwrap();
-    assert_eq!(l.tail, [("reference".to_string(), 6), ("feedback".to_string(), 4)]);
+    assert_eq!(
+        l.tail,
+        [("reference".to_string(), 6), ("feedback".to_string(), 4)]
+    );
 }
 
 #[test]
@@ -155,7 +167,13 @@ fn files_nobody_opened_are_listed_and_the_index_is_not_one_of_them() {
     assert_eq!((u.opened, u.covered_days), (2, 30));
     assert_eq!(u.never, ["n003.md", "n004.md"]);
     assert_eq!(u.last, Some(NOW - 3 * DAY_MS));
-    assert_eq!(u.used, [("n001.md".into(), 1, NOW - 3 * DAY_MS), ("n002.md".into(), 1, NOW - 20 * DAY_MS)]);
+    assert_eq!(
+        u.used,
+        [
+            ("n001.md".into(), 1, NOW - 3 * DAY_MS),
+            ("n002.md".into(), 1, NOW - 20 * DAY_MS)
+        ]
+    );
 }
 
 #[test]
@@ -163,7 +181,15 @@ fn a_file_is_stale_only_when_it_is_neither_changed_nor_opened_for_30_days() {
     let w = World::new();
     write_store(
         &w.mem,
-        &[("A", &[("old-unused.md", "project"), ("old-used.md", "project"), ("new-unused.md", "project"), ("copied.md", "project")])],
+        &[(
+            "A",
+            &[
+                ("old-unused.md", "project"),
+                ("old-used.md", "project"),
+                ("new-unused.md", "project"),
+                ("copied.md", "project"),
+            ],
+        )],
     );
     let old = NOW - 100 * DAY_MS;
     for f in ["old-unused.md", "old-used.md", "new-unused.md", "copied.md"] {
@@ -211,24 +237,54 @@ fn use_that_was_not_read_or_cannot_be_seen_says_so() {
 #[test]
 fn a_topic_file_over_10_kb_is_oversized_and_one_of_exactly_10_kb_is_not() {
     let w = World::new();
-    write_store(&w.mem, &[("A", &[("big.md", "project"), ("edge.md", "project"), ("huge.md", "project"), ("small.md", "project")])]);
+    write_store(
+        &w.mem,
+        &[(
+            "A",
+            &[
+                ("big.md", "project"),
+                ("edge.md", "project"),
+                ("huge.md", "project"),
+                ("small.md", "project"),
+            ],
+        )],
+    );
     let pad = |n: usize| format!("{}\n", "x".repeat(n));
     std::fs::write(w.mem.join("big.md"), pad(12_000)).unwrap();
     std::fs::write(w.mem.join("edge.md"), pad(10_239)).unwrap();
     std::fs::write(w.mem.join("huge.md"), pad(60_000)).unwrap();
     let h = plain(&w);
-    assert_eq!(h.oversized, [("huge.md".to_string(), 60_001), ("big.md".to_string(), 12_001)]);
+    assert_eq!(
+        h.oversized,
+        [
+            ("huge.md".to_string(), 60_001),
+            ("big.md".to_string(), 12_001)
+        ]
+    );
 }
 
 #[test]
 fn two_files_that_say_the_same_are_a_pair_and_the_rest_are_not() {
     let w = World::new();
-    write_store(&w.mem, &[("A", &[("a.md", "project"), ("b.md", "project"), ("c.md", "project")])]);
+    write_store(
+        &w.mem,
+        &[(
+            "A",
+            &[
+                ("a.md", "project"),
+                ("b.md", "project"),
+                ("c.md", "project"),
+            ],
+        )],
+    );
     let same = topic("project", None, "same", 60);
     std::fs::write(w.mem.join("a.md"), &same).unwrap();
     std::fs::write(w.mem.join("b.md"), same.replace("same3 ", "other ")).unwrap();
     let h = plain(&w);
-    assert_eq!(h.similar, Some(vec![("a.md".to_string(), "b.md".to_string())]));
+    assert_eq!(
+        h.similar,
+        Some(vec![("a.md".to_string(), "b.md".to_string())])
+    );
 }
 
 #[test]

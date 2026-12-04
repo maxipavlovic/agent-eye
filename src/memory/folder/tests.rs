@@ -40,8 +40,16 @@ fn a_file_with_no_front_matter_is_all_body() {
 #[test]
 fn a_file_changes_when_the_front_matter_says_so_later_than_the_file_system() {
     let t = tempfile::tempdir().unwrap();
-    write(t.path(), "a.md", &topic("project", Some("2026-11-20T10:00:00Z"), "a", 5));
-    write(t.path(), "b.md", &topic("project", Some("2026-11-20T10:00:00Z"), "b", 5));
+    write(
+        t.path(),
+        "a.md",
+        &topic("project", Some("2026-11-20T10:00:00Z"), "a", 5),
+    );
+    write(
+        t.path(),
+        "b.md",
+        &topic("project", Some("2026-11-20T10:00:00Z"), "b", 5),
+    );
     write(t.path(), "c.md", &topic("project", None, "c", 5));
     let old = iso_to_ms("2026-01-01T00:00:00Z").unwrap();
     for f in ["a.md", "b.md", "c.md"] {
@@ -87,7 +95,11 @@ fn a_link_is_not_followed() {
 #[test]
 fn the_words_are_the_distinct_words_of_the_body_and_not_of_the_front_matter() {
     let t = tempfile::tempdir().unwrap();
-    write(t.path(), "a.md", "---\nname: onlyfront\n---\nAlpha alpha BETA go to\n");
+    write(
+        t.path(),
+        "a.md",
+        "---\nname: onlyfront\n---\nAlpha alpha BETA go to\n",
+    );
     let (files, _) = read(t.path(), None);
     // `alpha` and `beta`: lower-cased, once each; `go` and `to` are too short
     assert_eq!(files[0].words.len(), 2);

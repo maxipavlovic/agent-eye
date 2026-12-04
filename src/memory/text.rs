@@ -234,7 +234,10 @@ impl Health {
                     bytes_text(bytes_per_day.round() as i64)
                 );
                 match weeks_left {
-                    Some(w) => format!("{pace}; at that pace it reaches its limit in {}.", weeks(*w)),
+                    Some(w) => format!(
+                        "{pace}; at that pace it reaches its limit in {}.",
+                        weeks(*w)
+                    ),
                     None => format!("{pace}."),
                 }
             }

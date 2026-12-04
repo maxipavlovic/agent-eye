@@ -41,14 +41,18 @@ fn seven_readings_give_the_pace_and_the_weeks_left() {
     // 200 bytes a day up to 19,200: 5,800 bytes of room is 29 days
     let r = run(&(0..7).map(|i| (100, 18_000 + 200 * i)).collect::<Vec<_>>());
     let t = trend(&r, Some(LIMIT));
-    assert!(matches!(t, Trend::Growing { days: 7, bytes_per_day, .. } if (bytes_per_day - 200.0).abs() < 0.5));
+    assert!(
+        matches!(t, Trend::Growing { days: 7, bytes_per_day, .. } if (bytes_per_day - 200.0).abs() < 0.5)
+    );
     assert!((weeks(&t) - 29.0 / 7.0).abs() < 0.01);
 }
 
 #[test]
 fn the_line_limit_counts_when_it_comes_first() {
     // lines grow by 5 a day to 130: 14 days to 200; the bytes have months
-    let r = run(&(0..7).map(|i| (100 + 5 * i, 10_000 + 10 * i)).collect::<Vec<_>>());
+    let r = run(&(0..7)
+        .map(|i| (100 + 5 * i, 10_000 + 10 * i))
+        .collect::<Vec<_>>());
     assert!((weeks(&trend(&r, Some(LIMIT))) - 2.0).abs() < 0.01);
 }
 
@@ -58,7 +62,9 @@ fn a_trim_starts_the_pace_over() {
     let mut v: Vec<(i64, i64)> = (0..4).map(|i| (150, 20_000 + 1_500 * i)).collect();
     v.extend((0..8).map(|i| (120, 17_000 + 100 * i)));
     let t = trend(&run(&v), Some(LIMIT));
-    assert!(matches!(t, Trend::Growing { days: 8, bytes_per_day, .. } if (bytes_per_day - 100.0).abs() < 0.5));
+    assert!(
+        matches!(t, Trend::Growing { days: 8, bytes_per_day, .. } if (bytes_per_day - 100.0).abs() < 0.5)
+    );
 }
 
 #[test]
@@ -73,14 +79,19 @@ fn a_small_dip_is_not_a_trim() {
     // an entry made shorter: 2% less on one day
     let mut v: Vec<(i64, i64)> = (0..10).map(|i| (100, 18_000 + 200 * i)).collect();
     v[5].1 -= 400;
-    assert!(matches!(trend(&run(&v), Some(LIMIT)), Trend::Growing { days: 10, .. }));
+    assert!(matches!(
+        trend(&run(&v), Some(LIMIT)),
+        Trend::Growing { days: 10, .. }
+    ));
 }
 
 #[test]
 fn an_index_that_does_not_grow_is_flat() {
     let r = run(&[(100, 18_000); 9]);
     assert_eq!(trend(&r, Some(LIMIT)), Trend::Flat { days: 9 });
-    let shrinking = run(&(0..8).map(|i| (100 - i, 18_000 - 50 * i)).collect::<Vec<_>>());
+    let shrinking = run(&(0..8)
+        .map(|i| (100 - i, 18_000 - 50 * i))
+        .collect::<Vec<_>>());
     assert_eq!(trend(&shrinking, Some(LIMIT)), Trend::Flat { days: 8 });
 }
 
@@ -117,7 +128,12 @@ fn readings_are_stored_once_a_day_per_store_and_read_back_from_a_day_on() {
     assert_eq!((all[1].lines, all[1].bytes), (102, 18_200));
     let later = readings(&db, "claude", "memory index", &day(1)).unwrap();
     assert_eq!(later.len(), 1);
-    assert_eq!(readings(&db, "claude", "memory of app", &day(0)).unwrap().len(), 1);
+    assert_eq!(
+        readings(&db, "claude", "memory of app", &day(0))
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

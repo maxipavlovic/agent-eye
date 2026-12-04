@@ -43,7 +43,9 @@ fn front_matter(text: &str) -> (Option<String>, Option<i64>, &str) {
             return (kind, modified, &text[used..]);
         }
         // `type` and `modified` sit at the top or, as Claude Code writes them, under `metadata:`
-        match l.split_once(':').map(|(k, v)| (k.trim(), v.trim().trim_matches(['"', '\''])))
+        match l
+            .split_once(':')
+            .map(|(k, v)| (k.trim(), v.trim().trim_matches(['"', '\''])))
         {
             Some(("type", v)) => kind = Some(v.to_string()),
             Some(("modified", v)) => modified = timestamp(v),
@@ -108,7 +110,14 @@ fn walk(
         }
         if md.is_dir() {
             if depth < MAX_DEPTH {
-                walk(&e.path(), &format!("{rel}/"), depth + 1, skip, out, complete);
+                walk(
+                    &e.path(),
+                    &format!("{rel}/"),
+                    depth + 1,
+                    skip,
+                    out,
+                    complete,
+                );
             }
             continue;
         }

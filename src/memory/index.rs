@@ -57,9 +57,8 @@ fn loading_lines(raw: &str) -> Vec<&str> {
     let mut out = vec![];
     let mut in_comment = false;
     for l in &all[start..] {
-        if in_comment {
-            in_comment = !l.contains("-->");
-        } else if l.trim_start().starts_with("<!--") {
+        if in_comment || l.trim_start().starts_with("<!--") {
+            // a comment ends on the line that closes it, which may be the line that opens it
             in_comment = !l.contains("-->");
         } else {
             out.push(*l);
@@ -97,7 +96,8 @@ pub fn parse(raw: &str, limit: Option<MemoryLimit>) -> Index {
     let mut dropping = false;
     for (i, l) in lines.iter().enumerate() {
         let n = i as i64 + 1;
-        let fits = limit.is_none_or(|lim| n <= lim.lines && idx.loaded_bytes + l.len() as i64 <= lim.bytes);
+        let fits = limit
+            .is_none_or(|lim| n <= lim.lines && idx.loaded_bytes + l.len() as i64 <= lim.bytes);
         if !fits {
             dropping = true;
         }

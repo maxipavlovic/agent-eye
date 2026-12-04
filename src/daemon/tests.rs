@@ -1,5 +1,5 @@
 use super::events::{refresh_waits, rotate_queue, QUEUE_ROTATE};
-use super::rounds::{loose_due, loose_round, notify_reminders};
+use super::rounds::{loose_due, loose_round, memory_round, notify_reminders};
 use super::worker::wait_until_idle;
 use super::*;
 use crate::agents::claude::Claude;
@@ -522,6 +522,59 @@ fn a_loose_round_with_no_sessions_stores_nothing() {
     let cfg = Config::default();
     loose_round(&p, &cfg);
     assert!(crate::loose::list(&db, None, true).unwrap().is_empty());
+}
+
+/// A Claude Code folder whose settings name a memory folder with two made-up notes.
+fn claude_with_memory(t: &tempfile::TempDir) -> Config {
+    let mem = t.path().join("memory");
+    crate::memory::testing::write_store(
+        &mem,
+        &[("Notes", &[("a.md", "user"), ("b.md", "project")])],
+    );
+    let claude = t.path().join("claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::write(
+        claude.join("settings.json"),
+        serde_json::json!({"autoMemoryDirectory": mem}).to_string(),
+    )
+    .unwrap();
+    Config::with_claude_dir(&claude)
+}
+
+#[test]
+fn a_memory_round_stores_todays_reading_of_each_index_and_what_the_transcripts_opened() {
+    let (t, p, db) = env();
+    let cfg = claude_with_memory(&t);
+    memory_round(&p, &cfg);
+    memory_round(&p, &cfg);
+    let (n, lines, files): (i64, i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT count(*), max(lines), max(files) FROM memory_day",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (n, lines, files),
+        (1, 4, 2),
+        "one reading a day, however often it looks"
+    );
+    assert!(db.meta_get("memory_opens:claude").unwrap().is_some());
+}
+
+#[test]
+fn a_memory_round_follows_the_config_file_as_it_is_now() {
+    let (t, p, db) = env();
+    let cfg = claude_with_memory(&t);
+    // the file says no agent is followed any more, whatever the config in memory says
+    std::fs::write(p.config_path(), "[agents]\nenabled = []\n").unwrap();
+    memory_round(&p, &cfg);
+    let n: i64 = db
+        .conn
+        .query_row("SELECT count(*) FROM memory_day", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
 }
 
 #[test]

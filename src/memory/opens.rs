@@ -130,7 +130,12 @@ pub fn refresh(db: &Db, agent: &dyn Agent, stores: &[MemoryStore], now: i64) -> 
         .map(|(s, f, who, ts)| ((s, f, who), ts))
         .collect();
     let listing = agent.transcripts();
-    cache.since = listing.files.iter().map(|t| t.stamp.mtime).min().unwrap_or(0);
+    cache.since = listing
+        .files
+        .iter()
+        .map(|t| t.stamp.mtime)
+        .min()
+        .unwrap_or(0);
     if !seen.is_empty() {
         for t in listing.files.iter().filter(|t| t.stamp.mtime >= from) {
             let who = hash(agent.id(), &t.session_id);

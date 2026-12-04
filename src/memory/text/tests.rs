@@ -77,8 +77,14 @@ fn the_note_leads_with_what_a_cut_would_drop() {
     let l = h.loaded.as_mut().unwrap();
     l.lines = 203;
     l.cut = vec![
-        CutEntry { file: "a.md".into(), kind: None },
-        CutEntry { file: "b.md".into(), kind: None },
+        CutEntry {
+            file: "a.md".into(),
+            kind: None,
+        },
+        CutEntry {
+            file: "b.md".into(),
+            kind: None,
+        },
     ];
     assert_eq!(
         h.note(),
@@ -94,7 +100,11 @@ fn a_store_with_no_limit_says_so_and_a_codex_store_says_what_codex_recorded() {
     h.loaded.as_mut().unwrap().limit = None;
     h.uses = Use::NotReported;
     h.trend = Trend::TooShort { days: 1 };
-    h.recorded = Some(RecordedUse { memories: 12, never_used: 7, last_used: None });
+    h.recorded = Some(RecordedUse {
+        memories: 12,
+        never_used: 7,
+        last_used: None,
+    });
     assert_eq!(h.note(), "no limit documented · 7 never used");
 }
 
@@ -153,13 +163,24 @@ fn a_cut_names_the_entries_and_their_kinds() {
     l.lines = 203;
     l.read_lines = 200;
     l.cut = vec![
-        CutEntry { file: "a.md".into(), kind: Some("reference".into()) },
-        CutEntry { file: "b.md".into(), kind: Some("reference".into()) },
-        CutEntry { file: "c.md".into(), kind: Some("project".into()) },
+        CutEntry {
+            file: "a.md".into(),
+            kind: Some("reference".into()),
+        },
+        CutEntry {
+            file: "b.md".into(),
+            kind: Some("reference".into()),
+        },
+        CutEntry {
+            file: "c.md".into(),
+            kind: Some("project".into()),
+        },
     ];
     let text = h.lines(&say()).join("\n");
     assert!(
-        text.contains("3 entries are past the cut and not loaded (2 reference, 1 project): a.md, b.md, c.md."),
+        text.contains(
+            "3 entries are past the cut and not loaded (2 reference, 1 project): a.md, b.md, c.md."
+        ),
         "{text}"
     );
 }
@@ -175,7 +196,10 @@ fn a_long_list_of_names_stops_and_says_how_many_more() {
         .into_iter()
         .find(|l| l.contains("never opened"))
         .unwrap();
-    assert!(line.starts_with("60 files were never opened: n00.md"), "{line}");
+    assert!(
+        line.starts_with("60 files were never opened: n00.md"),
+        "{line}"
+    );
     assert!(line.ends_with("n39.md and 20 more."), "{line}");
 }
 
@@ -183,13 +207,22 @@ fn a_long_list_of_names_stops_and_says_how_many_more() {
 fn growth_is_explained_for_every_state() {
     let mut h = health();
     h.trend = Trend::TooShort { days: 1 };
-    assert!(h.growth_line().starts_with("Growth shows after 7 days of readings; there is 1 so far."));
+    assert!(h
+        .growth_line()
+        .starts_with("Growth shows after 7 days of readings; there is 1 so far."));
     h.trend = Trend::TooShort { days: 3 };
     assert!(h.growth_line().contains("there are 3 so far"));
     h.trend = Trend::Flat { days: 9 };
     assert_eq!(h.growth_line(), "It did not grow over the last 9 days.");
-    h.trend = Trend::Growing { days: 9, bytes_per_day: 2048.0, weeks_left: None };
-    assert_eq!(h.growth_line(), "It grows by about 2 KB a day (9 days of readings).");
+    h.trend = Trend::Growing {
+        days: 9,
+        bytes_per_day: 2048.0,
+        weeks_left: None,
+    };
+    assert_eq!(
+        h.growth_line(),
+        "It grows by about 2 KB a day (9 days of readings)."
+    );
 }
 
 #[test]
@@ -198,7 +231,10 @@ fn what_eye_cannot_see_is_said_and_not_shown_as_zero() {
     h.uses = Use::NotReported;
     h.stale = None;
     let text = h.lines(&say()).join("\n");
-    assert!(text.contains("eye cannot see which of its files Claude opens."), "{text}");
+    assert!(
+        text.contains("eye cannot see which of its files Claude opens."),
+        "{text}"
+    );
     assert!(!text.contains("never opened") && !text.contains("stale"));
     h.uses = Use::NotRead;
     assert!(h.lines(&say()).join("\n").contains("is not read yet"));
@@ -212,8 +248,14 @@ fn few_days_of_transcripts_say_that_stale_cannot_be_told() {
     }
     h.stale = None;
     let text = h.lines(&say()).join("\n");
-    assert!(text.contains("opened in the 12 days of transcripts there are"), "{text}");
-    assert!(text.contains("Stale files need 30 days of transcripts; there are 12."), "{text}");
+    assert!(
+        text.contains("opened in the 12 days of transcripts there are"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Stale files need 30 days of transcripts; there are 12."),
+        "{text}"
+    );
 }
 
 #[test]
@@ -239,9 +281,16 @@ fn codex_use_is_said_as_codex_counts_it() {
     let mut h = health();
     h.uses = Use::NotReported;
     h.agent_name = "Codex".into();
-    h.recorded = Some(RecordedUse { memories: 12, never_used: 7, last_used: Some(NOW) });
+    h.recorded = Some(RecordedUse {
+        memories: 12,
+        never_used: 7,
+        last_used: Some(NOW),
+    });
     let text = h.lines(&say()).join("\n");
-    assert!(text.contains("Codex counts use itself: 12 kept, 7 never used, the last on "), "{text}");
+    assert!(
+        text.contains("Codex counts use itself: 12 kept, 7 never used, the last on "),
+        "{text}"
+    );
     assert!(!text.contains("cannot see"));
 }
 
@@ -249,14 +298,39 @@ fn codex_use_is_said_as_codex_counts_it() {
 fn the_json_has_the_documented_fields() {
     let v = health().json(&say());
     for key in [
-        "agent", "store", "from", "title", "note", "index", "files", "bytes", "use", "recorded",
-        "stale", "oversized", "similar", "links", "trend", "text",
+        "agent",
+        "store",
+        "from",
+        "title",
+        "note",
+        "index",
+        "files",
+        "bytes",
+        "use",
+        "recorded",
+        "stale",
+        "oversized",
+        "similar",
+        "links",
+        "trend",
+        "text",
     ] {
         assert!(v.get(key).is_some(), "{key}");
     }
     for key in [
-        "file", "lines", "bytes", "line_limit", "byte_limit", "percent", "tokens", "tokens_known",
-        "entries", "read_lines", "read_bytes", "cut", "tail",
+        "file",
+        "lines",
+        "bytes",
+        "line_limit",
+        "byte_limit",
+        "percent",
+        "tokens",
+        "tokens_known",
+        "entries",
+        "read_lines",
+        "read_bytes",
+        "cut",
+        "tail",
     ] {
         assert!(v["index"].get(key).is_some(), "index.{key}");
     }
@@ -277,7 +351,10 @@ fn the_json_says_when_something_is_not_reported() {
     h.similar = None;
     h.loaded = None;
     let v = h.json(&say());
-    assert_eq!(v["use"], serde_json::json!({"reported": false, "state": "not_read"}));
+    assert_eq!(
+        v["use"],
+        serde_json::json!({"reported": false, "state": "not_read"})
+    );
     assert!(v["stale"].is_null() && v["similar"].is_null() && v["index"].is_null());
 }
 

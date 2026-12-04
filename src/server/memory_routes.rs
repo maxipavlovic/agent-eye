@@ -19,3 +19,77 @@ pub(super) async fn api_memory(State(st): State<Shared>) -> ApiResult {
     })
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use crate::memory::testing::{write_store, CANARY};
+    use axum::http::StatusCode;
+
+    /// A memory folder the settings of the test's Claude folder name, with three made-up notes.
+    fn with_memory(e: &Env) -> std::path::PathBuf {
+        let mem = e._tmp.path().join("memory");
+        write_store(
+            &mem,
+            &[(
+                "Notes",
+                &[("a.md", "user"), ("b.md", "feedback"), ("c.md", "project")],
+            )],
+        );
+        let claude = e._tmp.path().join("claude");
+        std::fs::create_dir_all(&claude).unwrap();
+        std::fs::write(
+            claude.join("settings.json"),
+            serde_json::json!({"autoMemoryDirectory": mem}).to_string(),
+        )
+        .unwrap();
+        mem
+    }
+
+    #[tokio::test]
+    async fn an_agent_with_no_memory_is_named_and_no_store_is_listed() {
+        let e = env();
+        let (s, v) = call(&e, req("GET", "/api/memory", None)).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["stores"], serde_json::json!([]));
+        assert_eq!(v["window_days"], 30);
+        assert_eq!(v["none"], serde_json::json!(["Claude"]));
+        assert_eq!(v["text"], "No memory found for Claude.");
+    }
+
+    #[tokio::test]
+    async fn a_store_is_reported_with_its_sentences_and_use_not_read_yet() {
+        let e = env();
+        let mem = with_memory(&e);
+        let (s, v) = call(&e, req("GET", "/api/memory", None)).await;
+        assert_eq!(s, StatusCode::OK);
+        let store = &v["stores"][0];
+        assert_eq!(store["title"], "Claude · memory index (global)");
+        assert_eq!(store["index"]["lines"], 5);
+        assert_eq!(store["files"], 3);
+        // the board reads what the daemon stored: nothing yet, and that is not 0
+        assert_eq!(
+            store["use"],
+            serde_json::json!({"reported": false, "state": "not_read"})
+        );
+        assert!(store["stale"].is_null());
+        let all = v.to_string();
+        assert!(
+            !all.contains(CANARY) && !all.contains(&mem.display().to_string()),
+            "{all}"
+        );
+    }
+
+    #[tokio::test]
+    async fn asking_for_the_report_writes_nothing() {
+        let e = env();
+        with_memory(&e);
+        call(&e, req("GET", "/api/memory", None)).await;
+        let n: i64 =
+            e.db.conn
+                .query_row("SELECT count(*) FROM memory_day", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(n, 0);
+        assert!(e.db.meta_get("memory_opens:claude").unwrap().is_none());
+    }
+}

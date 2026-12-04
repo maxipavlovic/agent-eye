@@ -142,7 +142,8 @@ fn tail(kinds: &[Option<&str>]) -> Vec<(String, usize)> {
     for k in kinds.iter().rev().take(TAIL_ENTRIES).flatten() {
         *count.entry(k).or_default() += 1;
     }
-    let mut out: Vec<(String, usize)> = count.into_iter().map(|(k, n)| (k.to_string(), n)).collect();
+    let mut out: Vec<(String, usize)> =
+        count.into_iter().map(|(k, n)| (k.to_string(), n)).collect();
     out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     out
 }
@@ -253,7 +254,8 @@ pub fn build(i: Inputs) -> Health {
         from: s.from.clone(),
         project_dir: s.project_dir.clone(),
         files: files.len() as i64,
-        bytes: files.iter().map(|f| f.bytes).sum::<i64>() + raw.as_ref().map_or(0, |t| t.len() as i64),
+        bytes: files.iter().map(|f| f.bytes).sum::<i64>()
+            + raw.as_ref().map_or(0, |t| t.len() as i64),
         loaded,
         uses,
         recorded: s.recorded,

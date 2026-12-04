@@ -115,7 +115,12 @@ pub fn trend(readings: &[Reading], limit: Option<MemoryLimit>) -> Trend {
         };
     }
     let by = |f: fn(&Reading) -> i64| -> f64 {
-        slope(&numbered.iter().map(|(x, r)| (*x, f(r) as f64)).collect::<Vec<_>>())
+        slope(
+            &numbered
+                .iter()
+                .map(|(x, r)| (*x, f(r) as f64))
+                .collect::<Vec<_>>(),
+        )
     };
     let (per_day, lines_per_day) = (by(|r| r.bytes), by(|r| r.lines));
     if per_day <= 0.0 && lines_per_day <= 0.0 {
@@ -123,7 +128,10 @@ pub fn trend(readings: &[Reading], limit: Option<MemoryLimit>) -> Trend {
             days: numbered.len(),
         };
     }
-    let last = numbered.last().map(|(_, r)| *r).expect("at least 7 readings");
+    let last = numbered
+        .last()
+        .map(|(_, r)| *r)
+        .expect("at least 7 readings");
     let weeks_left = limit.map(|lim| {
         let left = |room: i64, pace: f64| (pace > 0.0).then(|| room.max(0) as f64 / pace / 7.0);
         [

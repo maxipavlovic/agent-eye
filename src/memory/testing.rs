@@ -132,8 +132,18 @@ impl World {
     }
 
     /// A session's transcript of these lines, last written at `mtime`.
-    pub fn transcript(&self, project: &str, session: &str, lines: &[String], mtime: i64) -> std::path::PathBuf {
-        let p = self.dir.join("projects").join(project).join(format!("{session}.jsonl"));
+    pub fn transcript(
+        &self,
+        project: &str,
+        session: &str,
+        lines: &[String],
+        mtime: i64,
+    ) -> std::path::PathBuf {
+        let p = self
+            .dir
+            .join("projects")
+            .join(project)
+            .join(format!("{session}.jsonl"));
         write_lines(&p, lines, mtime);
         p
     }
@@ -153,7 +163,11 @@ impl World {
 
 fn write_lines(p: &Path, lines: &[String], mtime: i64) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(p, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    std::fs::write(
+        p,
+        lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+    )
+    .unwrap();
     touch(p, mtime);
 }
 

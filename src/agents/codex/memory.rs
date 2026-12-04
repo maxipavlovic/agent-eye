@@ -49,13 +49,21 @@ fn recorded(db: &Path) -> Option<RecordedUse> {
             "SELECT count(*), COALESCE(SUM(COALESCE(usage_count, 0) = 0), 0), MAX(last_usage)
              FROM stage1_outputs",
             [],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                ))
+            },
         )
     })?;
     (memories > 0).then_some(RecordedUse {
         memories,
         never_used: never,
-        last_used: last.filter(|t| *t > 0).map(|t| if t < 100_000_000_000 { t * 1000 } else { t }),
+        last_used: last
+            .filter(|t| *t > 0)
+            .map(|t| if t < 100_000_000_000 { t * 1000 } else { t }),
     })
 }
 

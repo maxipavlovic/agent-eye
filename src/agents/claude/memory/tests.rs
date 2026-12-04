@@ -36,7 +36,10 @@ fn the_folder_in_the_settings_is_one_store_for_every_project() {
     let t = claude_dir(json!({"autoMemoryDirectory": mem.path()}));
     let s = stores(t.path(), Path::new(HOME));
     assert_eq!(s.len(), 1);
-    assert_eq!((s[0].store.as_str(), s[0].from.as_str()), ("memory index", "global"));
+    assert_eq!(
+        (s[0].store.as_str(), s[0].from.as_str()),
+        ("memory index", "global")
+    );
     assert_eq!(s[0].dir, mem.path());
     assert_eq!(s[0].loaded.as_deref(), Some("MEMORY.md"));
     assert_eq!(s[0].limit, Some(LIMIT));
@@ -110,8 +113,10 @@ fn memory_that_is_switched_off_is_no_store() {
         let t = claude_dir(off);
         assert!(stores(t.path(), Path::new(HOME)).is_empty());
     }
-    let t = claude_dir(json!({"autoMemoryDirectory": mem.path(), "autoMemoryEnabled": true,
-        "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"}}));
+    let t = claude_dir(
+        json!({"autoMemoryDirectory": mem.path(), "autoMemoryEnabled": true,
+        "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"}}),
+    );
     assert_eq!(stores(t.path(), Path::new(HOME)).len(), 1);
 }
 
@@ -138,9 +143,15 @@ fn a_program_that_reads_its_arguments_opens_the_files_it_is_given() {
         ("sed -n '1,40p' \"$HOME/.claude/memory/a.md\"", vec!["a.md"]),
         ("grep -n foo ${HOME}/.claude/memory/a.md", vec!["a.md"]),
         ("rg foo /home/me/.claude/memory/a.md | head", vec!["a.md"]),
-        ("wc -l ~/.claude/memory/a.md ~/.claude/memory/b.md", vec!["a.md", "b.md"]),
+        (
+            "wc -l ~/.claude/memory/a.md ~/.claude/memory/b.md",
+            vec!["a.md", "b.md"],
+        ),
         ("cat ~/.claude/memory/a.md > /tmp/copy", vec!["a.md"]),
-        ("cd /tmp && tail -5 /home/me/.claude/memory/sub/c.md", vec!["sub/c.md"]),
+        (
+            "cd /tmp && tail -5 /home/me/.claude/memory/sub/c.md",
+            vec!["sub/c.md"],
+        ),
         ("grep -i foo ~/.claude/memory/a.md", vec!["a.md"]),
         ("sed -n 1p ~/.claude/memory/a.md | grep -i x", vec!["a.md"]),
     ] {
@@ -215,13 +226,22 @@ fn opened(line: &[u8]) -> Vec<(i64, usize, String)> {
 
 #[test]
 fn a_read_opens_the_file_with_the_time_of_the_line() {
-    let line = assistant(tool_use("Read", json!({"file_path": format!("{DIR}/a.md")})));
-    assert_eq!(opened(&line), [(iso_to_ms(TS).unwrap(), 1, "a.md".to_string())]);
+    let line = assistant(tool_use(
+        "Read",
+        json!({"file_path": format!("{DIR}/a.md")}),
+    ));
+    assert_eq!(
+        opened(&line),
+        [(iso_to_ms(TS).unwrap(), 1, "a.md".to_string())]
+    );
 }
 
 #[test]
 fn a_shell_read_opens_the_file() {
-    let line = assistant(tool_use("Bash", json!({"command": "cat ~/.claude/memory/a.md"})));
+    let line = assistant(tool_use(
+        "Bash",
+        json!({"command": "cat ~/.claude/memory/a.md"}),
+    ));
     assert_eq!(opened(&line).len(), 1);
 }
 
@@ -254,10 +274,18 @@ fn other_attachments_and_other_records_are_not_opens() {
         "content": [{"type": "tool_result", "tool_use_id": "t", "content": format!("{DIR}/a.md")}]},
         "timestamp": TS});
     let text = assistant(json!([{"type": "text", "text": format!("I read {DIR}/a.md")}]));
-    for line in [edited.to_string().into_bytes(), instructions.to_string().into_bytes(),
-        blob.to_string().into_bytes(), result.to_string().into_bytes(), text]
-    {
-        assert!(opened(&line).is_empty(), "{}", String::from_utf8_lossy(&line));
+    for line in [
+        edited.to_string().into_bytes(),
+        instructions.to_string().into_bytes(),
+        blob.to_string().into_bytes(),
+        result.to_string().into_bytes(),
+        text,
+    ] {
+        assert!(
+            opened(&line).is_empty(),
+            "{}",
+            String::from_utf8_lossy(&line)
+        );
     }
 }
 
@@ -278,15 +306,25 @@ fn a_transcript_is_read_for_the_lines_that_mention_a_store() {
     let p = t.path().join("s.jsonl");
     let mut text = String::new();
     for line in [
-        assistant(tool_use("Read", json!({"file_path": format!("{DIR}/a.md")}))),
+        assistant(tool_use(
+            "Read",
+            json!({"file_path": format!("{DIR}/a.md")}),
+        )),
         assistant(tool_use("Read", json!({"file_path": "/home/me/code/b.md"}))),
-        assistant(tool_use("Bash", json!({"command": "cat ~/.claude/memory/c.md"}))),
+        assistant(tool_use(
+            "Bash",
+            json!({"command": "cat ~/.claude/memory/c.md"}),
+        )),
     ] {
         text += &String::from_utf8(line).unwrap();
         text.push('\n');
     }
     // a line that is still being written has no end yet
-    text += &String::from_utf8(assistant(tool_use("Read", json!({"file_path": format!("{DIR}/d.md")})))).unwrap();
+    text += &String::from_utf8(assistant(tool_use(
+        "Read",
+        json!({"file_path": format!("{DIR}/d.md")}),
+    )))
+    .unwrap();
     std::fs::write(&p, text).unwrap();
     let got = opens(&p, &stores_of(&[DIR]), Path::new(HOME)).unwrap();
     let files: Vec<&str> = got.iter().map(|o| o.file.as_str()).collect();
@@ -306,9 +344,15 @@ fn a_folder_in_the_home_is_looked_for_by_the_part_after_it() {
     let home = Path::new(HOME);
     // however the path is written: `~/notes/x.md`, `$HOME/notes/x.md` or the whole path
     assert_eq!(needle(Path::new("/home/me/notes"), home), "notes/");
-    assert_eq!(needle(Path::new("/home/me/.claude/memory"), home), ".claude/memory/");
+    assert_eq!(
+        needle(Path::new("/home/me/.claude/memory"), home),
+        ".claude/memory/"
+    );
     // outside the home it can only be written one way
-    assert_eq!(needle(Path::new("/srv/shared/memory"), home), "/srv/shared/memory/");
+    assert_eq!(
+        needle(Path::new("/srv/shared/memory"), home),
+        "/srv/shared/memory/"
+    );
 }
 
 #[test]

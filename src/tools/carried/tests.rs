@@ -432,7 +432,10 @@ fn claude_with_memory(n: usize) -> (tempfile::TempDir, std::path::PathBuf) {
 fn session_in(db: &Db, id: &str, project_dir: &str, days_ago: i64) {
     session(db, id, "claude", "/work/app", days_ago);
     db.conn
-        .execute("UPDATE session SET project_dir=?2 WHERE id=?1", params![id, project_dir])
+        .execute(
+            "UPDATE session SET project_dir=?2 WHERE id=?1",
+            params![id, project_dir],
+        )
         .unwrap();
 }
 
@@ -448,7 +451,11 @@ fn a_memory_store_is_a_row_with_its_note_and_the_sessions_that_loaded_it() {
     assert_eq!((r.from.as_str(), r.sessions, r.used), ("global", 2, None));
     assert!(r.tokens.is_some_and(|t| t > 0));
     // 14 lines of 200 and a few hundred bytes of 25,000
-    assert!(r.note.starts_with("7% of its limit") || r.note.starts_with("6% of its limit"), "{}", r.note);
+    assert!(
+        r.note.starts_with("7% of its limit") || r.note.starts_with("6% of its limit"),
+        "{}",
+        r.note
+    );
     // use was not read, and the row does not say "never opened" for what nobody looked at
     assert!(!r.note.contains("never opened"), "{}", r.note);
 }
