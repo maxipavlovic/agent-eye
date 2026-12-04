@@ -102,6 +102,39 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       expect(skill.slice(4, 6)).toEqual(['about 180 tokens', 'not reported']);
     });
 
+    it('the memory row opens its detail: what eye found in the memory, and TIDY MEMORY TONIGHT; no other row does', async () => {
+      const { root } = await open();
+      const buttons = [...root.querySelectorAll('.usage .tvtab .tvc button')];
+      expect(buttons.map((b) => b.textContent)).toEqual(['memory index']);
+      expect(root.querySelector('.usage .tvdetail')).toBeNull();
+      const b = buttons[0] as HTMLButtonElement;
+      expect(b.getAttribute('aria-expanded')).toBe('false');
+      b.click();
+      await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')).not.toBeNull());
+      expect(b.getAttribute('aria-expanded')).toBe('true');
+      const detail = root.querySelector('.usage .tvdetail')!;
+      expect(detail.getAttribute('role')).toBe('row');
+      // the engine's findings are shown as written, then the tidy
+      expect([...detail.querySelectorAll('.nreport li')].map((l) => l.textContent)[0]).toContain('77% of the limit');
+      const tidy = [...detail.querySelectorAll('button')].map((x) => x.textContent);
+      expect(tidy).toEqual(['TIDY MEMORY TONIGHT']);
+      // the detail does not turn into a row of the table's own cells
+      expect(rows(root).every((c) => c.length === 7)).toBe(true);
+      b.click();
+      await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')).toBeNull());
+    });
+
+    it('TIDY MEMORY TONIGHT in the memory row plans the store, and the row then says it is planned', async () => {
+      const plans: unknown[] = [];
+      const base = fixtureSource();
+      const { root } = await open(demoTools, { tidyStores: base.tidyStores, tidyDiff: base.tidyDiff, tidyApply: base.tidyApply, tidyUndo: base.tidyUndo, tidyPlan: (i) => { plans.push(i); return base.tidyPlan(i); } });
+      (root.querySelector('.usage .tvtab .tvc button') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')).not.toBeNull());
+      ([...root.querySelectorAll('.usage .tvdetail button')].find((x) => x.textContent === 'TIDY MEMORY TONIGHT') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(plans).toEqual([{ store: 'claude:memory index' }]));
+      await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')!.textContent).toContain('A tidy is planned for the night of'));
+    });
+
     it('filters by agent, and ALL brings every row back', async () => {
       const { root } = await open();
       const filter = root.querySelector('.tvfilter')!;

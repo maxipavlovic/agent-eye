@@ -1,10 +1,10 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
-import type { Source, TidyPlanInput, TidyStore } from '../api/types';
+import type { MemoryStore, Source, TidyPlanInput } from '../api/types';
 import { failure, type Notify, type State } from './state';
 
 /** Tidying memory: the stores and where their latest tidy stands, planning one for tonight, its diff, APPLY and UNDO. */
 export function tidyActions(src: Source, state: State, toast: Notify) {
-  const stores = signal<TidyStore[] | null>(null);
+  const stores = signal<MemoryStore[] | null>(null);
   const fail = failure(toast);
 
   /** Reads the stores; an engine without them leaves `stores` null, quietly. */
@@ -42,5 +42,5 @@ export function tidyActions(src: Source, state: State, toast: Notify) {
   const tidyUndo = (id: number, evenIfChanged: boolean) =>
     call(() => src.tidyUndo(id, evenIfChanged), (r) => (r.kept ? `Undone. Your memory as it was just before is kept as ${r.kept}` : 'Undone: your memory is as it was before APPLY'));
 
-  return { tidyStores: stores as ReadonlySignal<TidyStore[] | null>, loadTidyStores, tidyPlan, tidyDiff, tidyApply, tidyUndo };
+  return { tidyStores: stores as ReadonlySignal<MemoryStore[] | null>, loadTidyStores, tidyPlan, tidyDiff, tidyApply, tidyUndo };
 }

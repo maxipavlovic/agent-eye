@@ -2,6 +2,8 @@
 // repeated. Names and numbers only: no memory text is in any field. The sentences (`title`, `note`, `text`) are the
 // server's, and a client shows them as they are.
 
+import type { TidyRef } from './tidy';
+
 /** The index file an agent loads, against its limit. */
 export interface MemoryIndex {
   file: string;
@@ -74,6 +76,8 @@ export interface MemoryStore {
   trend: MemoryTrend;
   /** The findings, one sentence each. */
   text: string[];
+  /** Where the store's latest tidy stands (a night run that proposes a tidier copy, `tidy.ts`); null when there is none. */
+  tidy: TidyRef | null;
 }
 
 /** GET /api/memory. */

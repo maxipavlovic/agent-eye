@@ -137,10 +137,12 @@ pub fn run(
 /// The sessions that grew since they were last read, newest first: those of an agent that is on,
 /// with a transcript or a copy, not busy and quiet for `[summary] quiet_minutes`, active in the
 /// last [`MAX_WEEKS`] weeks. Left out: a folder `[exclude]` keeps out (and temp folders), hidden
-/// sessions, and those a program started (a script, the night shift, `[board] quiet`), whose
-/// words are not yours.
+/// sessions, those a program started (a script, the night shift, `[board] quiet`), whose words are
+/// not yours, and the sessions that tidied memory (a night run of kind `memory`).
 fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Session>> {
     let hidden = crate::hide::hidden_ids(db, cfg)?;
+    // a session that tidied memory read every memory: what it quotes is not a decision of yours
+    let tidies = crate::memory::tidy::session_ids(db)?;
     let not_yours = left_out(cfg);
     let mut st = db.conn.prepare(
         "SELECT s.id FROM session s LEFT JOIN decision_state d ON d.session_id=s.id
@@ -163,6 +165,7 @@ fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Se
             continue;
         };
         let left_out = hidden.contains(&s.id)
+            || tidies.contains(&s.id)
             || s.cwd.as_deref().is_some_and(|c| cfg.is_excluded(c))
             || s.origin.as_deref().is_some_and(|o| not_yours.contains(&o))
             || agents.of_session(&s).is_none();

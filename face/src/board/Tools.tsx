@@ -1,9 +1,11 @@
+import { Fragment } from 'preact';
 import { useRef } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import type { ToolOutcomeName, ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
 import type { Store } from '../store';
 import { ChartFrame, Tip, useTip } from './chartParts';
 import { Sec } from './Sections';
+import { MemoryDetail } from './Tidy';
 import { barPercent, callItems, carriedAgents, count, countOf, kindText, NOT_REPORTED, OUTCOMES, programItems, sizeText, usedText, type BarItem } from './toolsModel';
 
 // The TOOLS view of USAGE: what each agent carries, what it calls, and the shell programs. The server writes every
@@ -122,8 +124,10 @@ function ProgramsTable({ r }: { r: ToolsReport }) {
 }
 
 /** What each agent loads before you type, one table for every agent, carried but unused first (the server's order). */
-function Carried({ rows, agentName }: { rows: ToolsCarried[]; agentName: (id: string) => string }) {
+function Carried({ rows, agentName, store }: { rows: ToolsCarried[]; agentName: (id: string) => string; store: Store }) {
   const picked = useSignal<string | null>(null);
+  /** The memory row whose detail is open (its key). */
+  const opened = useSignal<string | null>(null);
   const all = useSignal(false);
   const agents = carriedAgents(rows);
   const agent = picked.value && agents.includes(picked.value) ? picked.value : null;
@@ -146,17 +150,30 @@ function Carried({ rows, agentName }: { rows: ToolsCarried[]; agentName: (id: st
             {['Agent', 'Kind', 'Name', 'From', 'Size', 'Used'].map((h) => <span key={h} role="columnheader">{h}</span>)}
             <span role="columnheader" class="tvhid">Note</span>
           </div>
-          {shown.map((r) => (
-            <div class="tvc" role="row" key={`${r.agent}|${r.kind}|${r.name}|${r.from}`}>
-              <span role="cell" class="tva">{agentName(r.agent)}</span>
-              <span role="cell" class="tvk">{kindText(r.kind)}</span>
-              <span role="cell" class="tvn" title={r.name}>{r.name}</span>
-              <span role="cell" class="tvf">{r.from}</span>
-              <span role="cell" class="tvs">{sizeText(r)}</span>
-              <span role="cell" class="tvu">{usedText(r)}</span>
-              <span role="cell" class="tvt">{r.note}</span>
-            </div>
-          ))}
+          {shown.map((r) => {
+            const key = `${r.agent}|${r.kind}|${r.name}|${r.from}`;
+            // the memory row opens its detail; every other row is plain
+            const memory = r.kind === 'memory';
+            const open = memory && opened.value === key;
+            return (
+              <Fragment key={key}>
+                <div class="tvc" role="row">
+                  <span role="cell" class="tva">{agentName(r.agent)}</span>
+                  <span role="cell" class="tvk">{kindText(r.kind)}</span>
+                  <span role="cell" class="tvn" title={r.name}>
+                    {memory
+                      ? <button type="button" class="lnk tvopen" aria-expanded={open} title="What eye found in this memory, and a tidy for tonight" onClick={() => { if (!open) store.loadTidyStores(); opened.value = open ? null : key; }}>{r.name}</button>
+                      : r.name}
+                  </span>
+                  <span role="cell" class="tvf">{r.from}</span>
+                  <span role="cell" class="tvs">{sizeText(r)}</span>
+                  <span role="cell" class="tvu">{usedText(r)}</span>
+                  <span role="cell" class="tvt">{r.note}</span>
+                </div>
+                {open && <div class="tvdetail" role="row"><div role="cell"><MemoryDetail store={store} agent={r.agent} name={r.name} /></div></div>}
+              </Fragment>
+            );
+          })}
         </div>
       )}
       {list.length > CARRIED_SHOWN && (
@@ -214,7 +231,7 @@ export function ToolsView({ r, store }: { r: ToolsReport; store: Store }) {
   }
   return (
     <>
-      <Carried rows={r.carried} agentName={agentName} />
+      <Carried rows={r.carried} agentName={agentName} store={store} />
       <Calls r={r} agentName={agentName} />
       <Programs r={r} />
       {r.backfill_left > 0 && <p class="unote">{r.backfill_left} older sessions are still being counted.</p>}

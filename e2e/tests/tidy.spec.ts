@@ -2,7 +2,8 @@
 // counts and names, shows the diff only when asked, and applies it (after a backup) or puts it back only when told.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { card, done, expect, test } from '../support';
+import { demoTools } from '../../face/src/data/toolsSample';
+import { answerTools, card, done, expect, test } from '../support';
 
 const TITLE = /Summarise the audit log export/;
 
@@ -101,5 +102,33 @@ test.describe('tidy memory', () => {
     expect(night.open.find((r: any) => r.kind === 'memory').prompt).toBe('Tidy memory: Claude · memory index (global)');
     // nothing starts: the night shift is off
     expect(night.enabled).toBe(false);
+  });
+
+  test('the memory row of CARRIED opens its detail, with what eye found and TIDY MEMORY TONIGHT', async ({ board, eye }) => {
+    // the carried list is the face's sample (the fixture home has no configs for it); the memory detail is the engine's
+    await answerTools(board, demoTools(7));
+    await board.getByRole('button', { name: 'USAGE' }).click();
+    const panel = board.getByRole('complementary', { name: 'Usage' });
+    await panel.getByRole('button', { name: 'TOOLS' }).click();
+    await expect(panel.getByRole('heading', { name: /^CARRIED/ })).toBeVisible();
+    // only the memory row opens
+    await expect(panel.locator('.tvtab .tvc button')).toHaveCount(1);
+    await panel.getByRole('button', { name: 'memory index' }).click();
+    const detail = panel.locator('.tvdetail');
+    await expect(detail.getByLabel('What eye found in this memory')).toContainText('MEMORY.md loads');
+    await expect(detail).toContainText('A tidy has a result to review.');
+    await expect(detail.getByRole('button', { name: 'TIDY MEMORY TONIGHT' })).toHaveCount(0);
+    // the fixture's tidy is applied, so the store can be planned again from here
+    const run = (await eye.api('/api/night')).recent.find((r: any) => r.kind === 'memory');
+    await eye.api(`/api/night/${run.id}/apply`, { confirm: true });
+    await panel.getByRole('button', { name: 'memory index' }).click();
+    await panel.getByRole('button', { name: 'memory index' }).click();
+    await detail.getByRole('button', { name: 'TIDY MEMORY TONIGHT' }).click();
+    await expect(detail).toContainText('A tidy is planned for the night of');
+    const night = await eye.api('/api/night');
+    expect(night.open.filter((r: any) => r.kind === 'memory')).toHaveLength(1);
+    expect(night.enabled).toBe(false);
+    await panel.getByRole('button', { name: 'memory index' }).click();
+    await expect(detail).toHaveCount(0);
   });
 });

@@ -1,10 +1,28 @@
-import type { Card, CardDetail, NightRun, NightState, Tidy, TidyCounts, TidySource, TidyState, TidyStore } from '../api/types';
+import type { Card, CardDetail, MemoryStore, NightRun, NightState, Tidy, TidyCounts, TidySource, TidyState } from '../api/types';
 
 // The demo's memory tidy: made-up numbers and made-up memory text, in the shapes the engine sends.
 
 const TITLE = 'Claude · memory index (global)';
 const BEFORE: TidyCounts = { lines: 139, bytes: 19_343, line_limit: 200, byte_limit: 25_000, percent: 77, entries: 131, files: 132, oversized: 2, long_lines: 12 };
 const AFTER: TidyCounts = { lines: 96, bytes: 13_410, line_limit: 200, byte_limit: 25_000, percent: 54, entries: 100, files: 134, oversized: 1, long_lines: 0 };
+
+/** The store as `GET /api/memory` says it, for the memory row of CARRIED: the numbers and sentences are made up. */
+const MEMORY: MemoryStore = {
+  agent: 'claude', store: 'memory index', from: 'global', title: TITLE, note: '77% of its limit · about 5 weeks left · 28 never opened',
+  index: {
+    file: 'MEMORY.md', lines: 139, bytes: 19_343, line_limit: 200, byte_limit: 25_000, percent: 77, tokens: 4_600, tokens_known: true, entries: 131, read_lines: 139, read_bytes: 19_343,
+    cut: { count: 0, entries: [] }, tail: { entries: 10, kinds: [{ kind: 'reference', entries: 6 }, { kind: 'project', entries: 4 }] },
+  },
+  files: 132, bytes: 92_000, use: { reported: false, state: 'not_read' }, recorded: null, stale: null, oversized: [{ file: 'project-billing-notes.md', bytes: 12_700 }],
+  similar: [['project-billing-notes.md', 'project-billing-reconciliation.md']], links: { missing: [], unlisted: [] }, trend: { state: 'growing', days: 10, bytes_per_day: 160, weeks_left: 5 },
+  text: [
+    'Claude loads 139 of 200 lines and 18.9 KB of 24.4 KB of the index (77% of the limit): nothing is cut yet.',
+    'At about 160 bytes a day it fills in about 5 weeks.',
+    '1 file is over 10 KB: project-billing-notes.md.',
+    '1 pair of files says nearly the same: project-billing-notes.md and project-billing-reconciliation.md.',
+  ],
+  tidy: null,
+};
 
 const PAIRS: [string, string][] = [['project-billing-notes.md', 'project-billing-reconciliation.md']];
 const CONTRA: [string, string][] = [['feedback-commit-format.md', 'feedback-branch-names.md']];
@@ -74,9 +92,9 @@ export function tidySource(n: Night, card: Card | undefined): TidySource {
     detail.night_run = structuredClone(done);
     n.state.recent.push(done);
   }
-  const stores = (): TidyStore[] => {
+  const stores = (): MemoryStore[] => {
     const latest = [...n.state.open, ...n.state.recent].filter((r) => r.kind === 'memory').sort((a, b) => b.id - a.id)[0];
-    return [{ agent: 'claude', store: 'memory index', title: TITLE, tidy: latest ? { run: latest.id, status: latest.status, state: latest.tidy?.state ?? null, night: latest.night, session: latest.run_session_id } : null }];
+    return [{ ...MEMORY, tidy: latest ? { run: latest.id, status: latest.status, state: latest.tidy?.state ?? null, night: latest.night, session: latest.run_session_id } : null }];
   };
   const find = (id: number) => [...n.state.open, ...n.state.recent].find((r) => r.id === id);
   const sync = (r: NightRun) => structuredClone(r);

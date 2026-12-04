@@ -2,6 +2,7 @@
 // kind `memory`: a night run proposes a tidier copy of one memory store, and eye applies it only when you say, after a
 // backup. Every sentence is written by the engine; no field holds memory text or the memory folder's path.
 
+import type { MemoryReport } from './memory';
 import type { NightRun } from './night';
 
 /** Where a tidy stands: `waiting` (the run has not ended), `proposed` (it can be applied), `not_safe` (it broke a rule), `live_changed` (the memory changed after the run started), `discarded`, `failed`, `applied` or `undone`. */
@@ -59,16 +60,6 @@ export interface TidyRef {
   session: string | null;
 }
 
-/** One store of `GET /api/memory`, as far as a tidy needs it. */
-export interface TidyStore {
-  agent: string;
-  /** A name, never a path. */
-  store: string;
-  /** `Claude · memory index (global)`. */
-  title: string;
-  tidy: TidyRef | null;
-}
-
 export interface TidyPlanInput {
   /** The store's name, or `agent:name`; left out when only one store is found. */
   store?: string;
@@ -79,8 +70,8 @@ export interface TidyPlanInput {
 
 /** What the engine does for a tidy. `Source` has them. */
 export interface TidySource {
-  /** The stores that can be tidied and where their latest tidy stands (GET /api/memory); an older engine answers 404. */
-  tidyStores(): Promise<{ stores: TidyStore[] }>;
+  /** The memory stores, each with where its latest tidy stands in `tidy` (GET /api/memory); an older engine answers 404. */
+  tidyStores(): Promise<Pick<MemoryReport, 'stores'>>;
   /** Plans a tidy of one store for tonight (POST /api/memory/tidy); the engine says why when it refuses. `note` is a sentence when the store needs little. */
   tidyPlan(input: TidyPlanInput): Promise<{ run: NightRun; note: string | null }>;
   /** What a tidy changed, as text (GET /api/night/:id/diff). It holds the text of memories: ask only when the person does. */

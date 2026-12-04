@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import type { NightRun, Tidy, TidyState, TidyStore } from '../api/types';
+import type { MemoryStore, NightRun, Tidy, TidyState } from '../api/types';
 import type { Store } from '../store';
 import { Sec } from './Sections';
 
@@ -64,7 +64,7 @@ export function TidyReport({ r, store }: { r: NightRun; store: Store }) {
 }
 
 /** TIDY MEMORY TONIGHT for one store, or where its latest tidy stands: planned, running, ready to review, applied. */
-export function TidyMemory({ store, row }: { store: Store; row: TidyStore }) {
+export function TidyMemory({ store, row, title = true }: { store: Store; row: MemoryStore; title?: boolean }) {
   const busy = useSignal(false);
   const t = row.tidy;
   const open = !!t && ['planned', 'starting', 'running'].includes(t.status);
@@ -80,7 +80,7 @@ export function TidyMemory({ store, row }: { store: Store; row: TidyStore }) {
   };
   return (
     <div class="tidymem">
-      <b>{row.title}</b>
+      {title && <b>{row.title}</b>}
       <p class="dim">
         {open ? (t!.status === 'planned' ? `A tidy is planned for the night of ${t!.night}.` : 'A tidy is running.') : t?.state ? state[t.state] ?? '' : 'Nothing is changed in your memory until you apply a result.'}
       </p>
@@ -89,6 +89,18 @@ export function TidyMemory({ store, row }: { store: Store; row: TidyStore }) {
         {t?.session && !open && <button class="btn sm" onClick={() => store.open(t.session!)}>{ready ? 'REVIEW' : 'OPEN'}</button>}
         {!open && !ready && <button class="btn sm" disabled={busy.value} title="A night run proposes a tidier copy; nothing changes until you apply it, after a backup" onClick={() => void plan()}>TIDY MEMORY TONIGHT</button>}
       </div>
+    </div>
+  );
+}
+
+/** The detail of the memory row of CARRIED: the engine's findings about the store, then TIDY MEMORY TONIGHT or where its latest tidy stands. */
+export function MemoryDetail({ store, agent, name }: { store: Store; agent: string; name: string }) {
+  const row = store.tidyStores.value?.find((s) => s.agent === agent && s.store === name);
+  if (!row) return <p class="dim">This engine does not report the memory in detail.</p>;
+  return (
+    <div class="memdetail">
+      <ul class="nreport tidy" aria-label="What eye found in this memory">{row.text.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      <TidyMemory store={store} row={row} title={false} />
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { failure, type State, type Toast } from './store/state';
 import { signal, computed, effect, batch, type Signal, type ReadonlySignal } from '@preact/signals';
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, IdeaInput, MoveTarget,
-  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, TidyPlanInput, TidyStore, ToolsReport, UsageReport,
+  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, TidyPlanInput, MemoryStore, ToolsReport, UsageReport,
 } from './api/types';
 
 /** The weeks the hint is worked out over: the window HOURS and the picker use by default. */
@@ -107,7 +107,7 @@ export interface Store {
   /** Puts a repo copy's night branch into the original repo; the page asked first. */
   nightBring(id: number): Promise<boolean>;
   /** The memory stores that can be tidied and where their latest tidy stands: null until loaded, and when the engine has none. */
-  tidyStores: ReadonlySignal<TidyStore[] | null>;
+  tidyStores: ReadonlySignal<MemoryStore[] | null>;
   loadTidyStores(): void;
   /** Plans a tidy of one store for tonight; true when planned, else a toast says why. */
   tidyPlan(input: TidyPlanInput): Promise<boolean>;

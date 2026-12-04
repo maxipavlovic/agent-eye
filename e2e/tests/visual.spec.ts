@@ -119,6 +119,14 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await p.getByRole('complementary', { name: 'Usage' }).getByRole('button', { name: 'TOOLS' }).click();
     await expect(p.getByRole('heading', { name: /^CARRIED/ })).toBeVisible();
   },
+  // the memory row of CARRIED opened: what eye found in the memory, and where its tidy stands (the fixture home's memory)
+  'tools-memory': async (p) => {
+    await VIEWS.tools!(p);
+    const panel = p.getByRole('complementary', { name: 'Usage' });
+    await panel.getByRole('button', { name: 'memory index' }).click();
+    await expect(panel.getByText('A tidy has a result to review.')).toBeVisible();
+    await panel.getByRole('button', { name: 'memory index' }).evaluate((b) => b.scrollIntoView({ block: 'start' }));
+  },
   // the same view scrolled to CALLS, with the Slack server opened
   'tools-calls': async (p) => {
     await VIEWS.tools!(p);

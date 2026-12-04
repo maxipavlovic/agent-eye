@@ -727,3 +727,42 @@ fn the_sessions_a_pass_leaves_out() {
     // only the session that was due was asked about
     assert_eq!(e.agent.calls().len(), 1);
 }
+
+#[test]
+fn a_session_that_tidied_memory_is_never_read_for_decisions() {
+    let mut e = Env::new();
+    let (own, tidy) = (
+        "dddddddd-0000-4000-8000-00000000000a",
+        "dddddddd-0000-4000-8000-00000000000b",
+    );
+    e.write(own, "/work/demo", &TALK[..2]);
+    e.write(tidy, "/work/memory", &TALK[..2]);
+    let due = |e: &Env| -> Vec<String> {
+        candidates(&e.db, &e.cfg, &e.agents(), NOW)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    assert_eq!(due(&e).len(), 2);
+    // a night run of kind memory made the second session: it is left out, the other is not
+    e.db.conn
+        .execute(
+            "INSERT INTO night_run(kind, agent, folder, prompt, night, status, run_session_id, created_at, isolation)
+             VALUES('memory','claude','/memory','Tidy memory: x','2026-11-01','done',?1,1,'copy')",
+            [tidy],
+        )
+        .unwrap();
+    assert_eq!(due(&e), [own]);
+    // a run of another kind does not leave its session out
+    e.db.conn
+        .execute("UPDATE night_run SET kind='idea'", [])
+        .unwrap();
+    assert_eq!(due(&e).len(), 2);
+    // and the whole pass reads only the one
+    e.db.conn
+        .execute("UPDATE night_run SET kind='memory'", [])
+        .unwrap();
+    assert_eq!(e.run().read, 1);
+    assert_eq!(e.agent.calls().len(), 1);
+}

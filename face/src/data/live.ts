@@ -1,6 +1,6 @@
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ClockReport, Connection, ConversationPage, Idea, IdeaInput, MoveTarget, RemindInput, ResumePlan,
-  FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, TidyStore, ToolsReport, UsageReport,
+  FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, MemoryReport, ToolsReport, UsageReport,
 } from '../api/types';
 import { apiFetch, forgetToken, NO_ACCESS, noAccess, token } from './auth';
 import { listen } from './events';
@@ -88,7 +88,7 @@ export function liveSource(): Source {
     nightDiscard: (id, loseChanges) => call<{ ok: boolean; note?: string }>(`/api/night/${id}/discard`, { method: 'POST', body: { confirm: true, lose_changes: loseChanges } }),
     nightBring: (id) => call<{ ok: boolean; note?: string }>(`/api/night/${id}/bring`, { method: 'POST', body: { confirm: true } }),
     nightOpen: (id) => call<{ ok: boolean }>(`/api/night/${id}/open`, { method: 'POST', body: {} }),
-    tidyStores: () => call<{ stores: TidyStore[] }>('/api/memory'),
+    tidyStores: () => call<Pick<MemoryReport, 'stores'>>('/api/memory'),
     tidyPlan: (input) => call<{ run: NightRun; note: string | null }>('/api/memory/tidy', { method: 'POST', body: input }),
     tidyDiff: (id) => call<{ text: string }>(`/api/night/${id}/diff`),
     tidyApply: (id) => call<{ ok: boolean; run: NightRun }>(`/api/night/${id}/apply`, { method: 'POST', body: { confirm: true } }),
