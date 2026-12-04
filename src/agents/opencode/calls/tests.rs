@@ -13,11 +13,6 @@ const FIXTURE: &str = include_str!("../../../../tests/fixtures/opencode-tools.js
 const REAL_EXPORT: &str =
     include_str!("../../../../tests/fixtures/opencode-real/session-export.json");
 
-/// The outcomes OpenCode can report. `interrupted` is not one: a stopped message is an abort of the
-/// message, not a result of its tool part. `unknown` is not either: a call to a tool that does not
-/// exist becomes a call to OpenCode's `invalid` tool, which is also what bad arguments become.
-const REPORTED: [ToolOutcome; 4] = [Ok, Error, Blocked, Declined];
-
 type V1 = (Vec<(String, i64, Value)>, HashMap<String, Vec<Value>>);
 type V2 = (
     Vec<(String, String, i64, Value)>,
@@ -268,8 +263,8 @@ fn an_outcome_opencode_cannot_see_is_never_reported() {
     ]) {
         every.push(part_with_error(json!(text))[0].outcome);
     }
-    assert!(every.iter().all(|o| REPORTED.contains(o)), "{every:?}");
-    for o in REPORTED {
+    assert!(every.iter().all(|o| OUTCOMES.contains(o)), "{every:?}");
+    for o in OUTCOMES {
         assert!(every.contains(&o), "{o:?}");
     }
 }

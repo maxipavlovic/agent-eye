@@ -23,6 +23,16 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// The outcomes OpenCode can report. `interrupted` is not one: a stopped message is an abort of the
+/// message, not a result of its tool part. `unknown` is not either: a call to a tool that does not
+/// exist becomes a call to OpenCode's `invalid` tool, which is also what bad arguments become.
+pub(super) const OUTCOMES: [ToolOutcome; 4] = [
+    ToolOutcome::Ok,
+    ToolOutcome::Error,
+    ToolOutcome::Blocked,
+    ToolOutcome::Declined,
+];
+
 /// What OpenCode's message for a refusal by you begins with.
 const REJECTED: &str = "The user rejected permission";
 /// What its message for a refusal by a rule begins with.

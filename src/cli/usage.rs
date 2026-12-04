@@ -238,16 +238,24 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
         .max()
         .unwrap_or(0)
         .clamp(8, 48);
-    let line = |name: &str, c: &tools::store::Counts| {
+    // an outcome the agent's records cannot show is "-", never 0; the total shows it when any agent can
+    let line = |name: &str, c: &tools::store::Counts, agents: &[&tools::report::AgentRow]| {
+        let cell = |outcome: tools::ToolOutcome, n: i64| {
+            if agents.iter().any(|a| a.reports(outcome)) {
+                tools::report::commas(n)
+            } else {
+                "-".to_string()
+            }
+        };
         println!(
             "{:<width$}  {:>8}  {:>7}  {:>7}  {:>8}  {:>7}  {:>7}  {:>9}",
             crate::util::head_chars(name, width),
             tools::report::commas(c.calls),
-            tools::report::commas(c.errors),
-            tools::report::commas(c.blocked),
-            tools::report::commas(c.declined),
-            tools::report::commas(c.interrupted),
-            tools::report::commas(c.unknown),
+            cell(tools::ToolOutcome::Error, c.errors),
+            cell(tools::ToolOutcome::Blocked, c.blocked),
+            cell(tools::ToolOutcome::Declined, c.declined),
+            cell(tools::ToolOutcome::Interrupted, c.interrupted),
+            cell(tools::ToolOutcome::Unknown, c.unknown),
             tools::report::bytes_text(c.out_bytes)
         );
     };
@@ -260,7 +268,9 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
         total.merge(&t.counts);
     }
     for t in r.tools.iter().take(TOOL_ROWS) {
-        line(&name(t), &t.counts);
+        let of: Vec<&tools::report::AgentRow> =
+            r.agents.iter().filter(|a| a.agent == t.agent).collect();
+        line(&name(t), &t.counts, &of);
     }
     if r.tools.len() > TOOL_ROWS {
         println!(
@@ -268,8 +278,14 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
             r.tools.len() - TOOL_ROWS
         );
     }
-    line("total", &total);
+    line("total", &total, &r.agents.iter().collect::<Vec<_>>());
     println!("failed: the call ran and went wrong. stopped: you interrupted it at the prompt. unknown: a tool that does not exist.");
+    if r.agents
+        .iter()
+        .any(|a| tools::ToolOutcome::ALL.iter().any(|o| !a.reports(*o)))
+    {
+        println!("-: the agent's records do not show that outcome (not reported, which is not 0; docs/agents.md).");
+    }
     if r.backfill_left > 0 {
         println!(
             "{} sessions are still being counted in the background",

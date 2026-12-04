@@ -242,6 +242,86 @@ fn usage_by_tool_json_is_the_report_and_names_each_tool_once() {
 }
 
 #[test]
+fn usage_by_tool_says_not_reported_for_an_outcome_the_agent_cannot_see_and_never_zero() {
+    let w = tool_world();
+    let mut cfg = std::fs::read_to_string(w.paths().config_path()).unwrap();
+    cfg += "\n[agents]\nenabled = [\"claude\", \"codex\"]\n";
+    std::fs::write(w.paths().config_path(), cfg).unwrap();
+    // the second session is Codex's: its records show no `blocked`, as `docs/agents.md` says
+    w.db()
+        .conn
+        .execute(
+            "UPDATE session SET agent='codex' WHERE title='Port the engine'",
+            [],
+        )
+        .unwrap();
+    w.db()
+        .conn
+        .execute(
+            "UPDATE tool_day SET agent='codex' WHERE session_id IN (SELECT id FROM session WHERE agent='codex')",
+            [],
+        )
+        .unwrap();
+    let out = w.ok(&["usage", "--by", "tool", "--days", "7"]);
+    let cells = |name: &str| -> Vec<String> {
+        out.lines()
+            .find(|l| l.contains(name) && l.contains("KB"))
+            .unwrap_or_else(|| panic!("no row for {name}: {out}"))
+            .split_whitespace()
+            .map(String::from)
+            .collect()
+    };
+    // calls, failed, blocked, declined, stopped, unknown (a row of two agents has the agent in front)
+    let codex = cells("codex bash");
+    assert_eq!(&codex[2..8], ["3", "0", "-", "0", "0", "3"], "{out}");
+    let claude = cells("claude Bash");
+    assert_eq!(&claude[2..8], ["40", "3", "1", "1", "0", "0"], "{out}");
+    // a total that some agent can show is a number
+    assert_eq!(cells("total")[2], "3", "{out}");
+    assert!(
+        out.contains(
+            "Codex: 3 calls. 3 to tools that do not exist. Not reported by the agent: blocked."
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("-: the agent's records do not show that outcome"),
+        "{out}"
+    );
+
+    // the JSON says which outcomes each agent reports
+    let j = w.json(&["usage", "--by", "tool", "--json", "--days", "7"]);
+    let outcomes = |agent: &str| -> Vec<String> {
+        j["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["agent"] == agent)
+            .unwrap_or_else(|| panic!("no agent {agent}: {j}"))["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        outcomes("claude"),
+        [
+            "ok",
+            "error",
+            "blocked",
+            "declined",
+            "interrupted",
+            "unknown"
+        ]
+    );
+    assert_eq!(
+        outcomes("codex"),
+        ["ok", "error", "declined", "interrupted", "unknown"]
+    );
+}
+
+#[test]
 fn usage_by_tool_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing() {
     let w = tool_world();
     w.db()

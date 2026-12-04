@@ -13,7 +13,8 @@ use agent_eye::agents::codex::Codex;
 use agent_eye::agents::{Agent, Source};
 use agent_eye::model::Stamp;
 use agent_eye::scan::scan;
-use agent_eye::tools::backfill;
+use agent_eye::tools::{backfill, ToolOutcome};
+use agent_eye::util::now_ms;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -339,6 +340,48 @@ fn a_session_that_grew_is_counted_by_the_backfill_with_every_call_of_the_whole_f
         assert_eq!(e.backfill().counted, 0, "{case:?}");
         assert_eq!(e.rows(), case.rows(), "{case:?}");
         assert!(e.db.meta_get(backfill::DONE_KEY).unwrap().is_some());
+    }
+}
+
+/// The agent's own list of outcomes, as the report carries it.
+fn reported(case: Case) -> Vec<ToolOutcome> {
+    let e = world(case.agent());
+    e.agents()
+        .get(case.agent())
+        .unwrap()
+        .tool_outcomes()
+        .to_vec()
+}
+
+#[test]
+fn a_count_of_an_outcome_the_agent_does_not_report_is_never_stored() {
+    for case in CASES {
+        let mut e = case_world(case);
+        e.backfill();
+        let list = reported(case);
+        for (outcome, column) in [
+            (ToolOutcome::Error, "errors"),
+            (ToolOutcome::Blocked, "blocked"),
+            (ToolOutcome::Declined, "declined"),
+            (ToolOutcome::Interrupted, "interrupted"),
+            (ToolOutcome::Unknown, "unknown"),
+        ] {
+            let n: i64 =
+                e.db.conn
+                    .query_row(
+                        &format!("SELECT COALESCE(sum({column}),0) FROM tool_day"),
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+            if !list.contains(&outcome) {
+                assert_eq!(n, 0, "{case:?} reports no {column}, so none is counted");
+            }
+        }
+        // and the report says what the agent can show
+        let r = agent_eye::tools::report::build(&e.db, &e.cfg, 3650, now_ms(), &|_| 0).unwrap();
+        assert_eq!(r.agents.len(), 1, "{case:?}");
+        assert_eq!(r.agents[0].outcomes, list, "{case:?}");
     }
 }
 

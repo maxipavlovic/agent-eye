@@ -30,6 +30,16 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::LazyLock;
 
+/// The outcomes Codex can report. `blocked` is not one: a rule that refuses a call and you who say
+/// no leave the same record, which reads `declined`.
+pub(super) const OUTCOMES: [ToolOutcome; 5] = [
+    ToolOutcome::Ok,
+    ToolOutcome::Error,
+    ToolOutcome::Declined,
+    ToolOutcome::Interrupted,
+    ToolOutcome::Unknown,
+];
+
 /// Calls waiting for their output that a read carries to the next one. A call whose output never
 /// comes (the session was killed) is the oldest, and is dropped past this.
 const OPEN_CAP: usize = 64;

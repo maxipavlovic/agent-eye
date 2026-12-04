@@ -138,6 +138,13 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn tool_calls(&self, _path: &Path) -> Result<Vec<ToolCall>> {
         Ok(vec![])
     }
+    /// The ways a tool call can end that this agent's records show (`docs/agents.md`, "Tool calls
+    /// by agent"). One outside the list is not reported, which is not the same as zero: the
+    /// adapter never reports it, and the reports say so instead of counting 0. The default is
+    /// all six.
+    fn tool_outcomes(&self) -> &'static [ToolOutcome] {
+        &ToolOutcome::ALL
+    }
     /// What the session whose transcript is at `path` loaded before its first prompt: the servers,
     /// skills and instruction files the agent listed, with their size, and the skills that ran,
     /// read from the transcript and nothing else. A sub-agent's transcript gives only the skills

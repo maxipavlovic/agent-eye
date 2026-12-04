@@ -281,6 +281,10 @@ impl Agent for OpenCode {
         Ok(delta_of(&store::load(path)?, "").usage_msgs)
     }
 
+    fn tool_outcomes(&self) -> &'static [ToolOutcome] {
+        &calls::OUTCOMES
+    }
+
     /// The finished tool calls of the session. A copy in eye's archive from before eye kept them,
     /// without OpenCode's own export to read them from, has none to report.
     fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {

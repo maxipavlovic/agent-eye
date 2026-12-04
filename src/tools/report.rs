@@ -8,6 +8,7 @@
 //! they came to hold rows. Rows of a session that is gone (an older eye forgot it) are in no number.
 
 use super::store::Counts;
+use super::ToolOutcome;
 use crate::config::Config;
 use crate::db::Db;
 use crate::quiet::Quiet;
@@ -34,9 +35,32 @@ pub struct AgentRow {
     pub counts: Counts,
     /// How many of the calls ran inside sub-agents.
     pub sub_calls: i64,
+    /// The ways a call can end that the agent's records show (`Agent::tool_outcomes`). A count of
+    /// one outside the list is "not reported", never 0.
+    pub outcomes: Vec<ToolOutcome>,
 }
 
 impl AgentRow {
+    /// Does the agent's record show this outcome?
+    pub fn reports(&self, outcome: ToolOutcome) -> bool {
+        self.outcomes.contains(&outcome)
+    }
+
+    /// The outcomes the agent cannot show, as the sentences name them: "failed", "blocked".
+    fn not_reported(&self) -> Vec<&'static str> {
+        [
+            (ToolOutcome::Error, "failed"),
+            (ToolOutcome::Blocked, "blocked"),
+            (ToolOutcome::Declined, "declined"),
+            (ToolOutcome::Interrupted, "stopped by you"),
+            (ToolOutcome::Unknown, "tools that do not exist"),
+        ]
+        .into_iter()
+        .filter(|(o, _)| !self.reports(*o))
+        .map(|(_, what)| what)
+        .collect()
+    }
+
     /// The part of the calls that ran inside sub-agents, 0 to 1.
     pub fn sub_share(&self) -> f64 {
         if self.counts.calls == 0 {
@@ -73,6 +97,10 @@ impl AgentRow {
         if !parts.is_empty() {
             out += &format!(" {}.", parts.join(", "));
         }
+        let missing = self.not_reported();
+        if !missing.is_empty() {
+            out += &format!(" Not reported by the agent: {}.", missing.join(", "));
+        }
         out
     }
 
@@ -81,6 +109,7 @@ impl AgentRow {
         v["agent"] = json!(self.agent);
         v["sub_calls"] = json!(self.sub_calls);
         v["sub_share"] = json!((self.sub_share() * 1000.0).round() / 1000.0);
+        v["outcomes"] = json!(self.outcomes.iter().map(|o| o.as_str()).collect::<Vec<_>>());
         v["text"] = json!(self.text());
         v
     }
@@ -258,6 +287,15 @@ pub fn build(
             a.sub_calls += c.calls;
             t.sub_calls += c.calls;
         }
+    }
+    // what each agent's record can show, from the adapter; an agent that is not set up any more
+    // (its sessions are left out anyway) is taken to show everything
+    let known = crate::agents::enabled(cfg);
+    for a in agents.values_mut() {
+        a.outcomes = known
+            .get(&a.agent)
+            .map_or(ToolOutcome::ALL.as_slice(), |k| k.tool_outcomes())
+            .to_vec();
     }
     let mut tools: Vec<ToolRow> = tools.into_values().collect();
     for t in &mut tools {

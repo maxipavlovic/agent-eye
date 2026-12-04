@@ -13,11 +13,6 @@ use ToolOutcome::*;
 /// The commands, searches and answers are made up.
 const FIXTURE: &str = include_str!("../../../../tests/fixtures/agy-tools.jsonl");
 
-/// The outcomes agy can report. `interrupted` is not one: a stopped turn leaves no step. `unknown`
-/// is not either: the three real `INVALID` calls are arguments the model wrote wrongly, and no
-/// record says a tool does not exist.
-const REPORTED: [ToolOutcome; 4] = [Ok, Error, Blocked, Declined];
-
 fn read(carry: Option<&Value>, text: &str) -> (Vec<ToolCall>, Option<Value>) {
     let mut t = Tools::resume(carry);
     for line in text.lines() {
@@ -204,8 +199,8 @@ fn an_outcome_agy_cannot_see_is_never_reported() {
             every.push(outcome_of(status, Some(text), text));
         }
     }
-    assert!(every.iter().all(|o| REPORTED.contains(o)), "{every:?}");
-    for o in REPORTED {
+    assert!(every.iter().all(|o| OUTCOMES.contains(o)), "{every:?}");
+    for o in OUTCOMES {
         assert!(every.contains(&o), "{o:?}");
     }
 }

@@ -260,6 +260,10 @@ impl Agent for Agy {
         log::tool_calls(&files::log_of(path))
     }
 
+    fn tool_outcomes(&self) -> &'static [ToolOutcome] {
+        &tools::OUTCOMES
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         self.origin_of(path.file_name()?.to_str()?)
     }
@@ -322,6 +326,7 @@ impl Agent for Agy {
             last_id,
             marker: source.stamp.size.to_string(),
             replaces: true,
+            ..UsageRead::default()
         })
     }
 

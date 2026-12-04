@@ -345,6 +345,7 @@ fn the_sentence_says_what_matters_and_leaves_out_what_is_zero() {
         agent: "claude".into(),
         counts: c,
         sub_calls: sub,
+        outcomes: ToolOutcome::ALL.to_vec(),
     };
     let c = |calls, errors, blocked, declined, interrupted, unknown| Counts {
         calls,
@@ -460,4 +461,82 @@ fn the_json_carries_starts_lines_and_the_filters_block() {
         j["filters"],
         serde_json::json!({"programs": [], "text": ""})
     );
+}
+
+#[test]
+fn each_agent_carries_the_outcomes_its_records_show_and_the_sentence_names_the_rest() {
+    let cfg = Config::parse(
+        "[agents]\nenabled = [\"claude\", \"codex\", \"agy\", \"opencode\"]\n[exclude]\ntemp = false\n",
+    )
+    .unwrap();
+    let db = Db::open_memory().unwrap();
+    for (id, agent) in [
+        ("a", "claude"),
+        ("b", "codex"),
+        ("c", "agy"),
+        ("d", "opencode"),
+    ] {
+        session(&db, id, agent, "/work/x");
+        day(&db, id, "2026-11-20", "Bash", 0, [4, 1, 0, 0, 0, 0]);
+    }
+    let r = build(&db, &cfg, 7);
+    let outcomes = |agent: &str| -> Vec<&'static str> {
+        let a = r.agents.iter().find(|a| a.agent == agent).unwrap();
+        a.outcomes.iter().map(|o| o.as_str()).collect()
+    };
+    assert_eq!(
+        outcomes("claude"),
+        [
+            "ok",
+            "error",
+            "blocked",
+            "declined",
+            "interrupted",
+            "unknown"
+        ]
+    );
+    assert_eq!(
+        outcomes("codex"),
+        ["ok", "error", "declined", "interrupted", "unknown"]
+    );
+    assert_eq!(outcomes("agy"), ["ok", "error", "blocked", "declined"]);
+    assert_eq!(outcomes("opencode"), ["ok", "error", "blocked", "declined"]);
+
+    // the JSON field of each agent is the same list, and the sentence says what is not reported
+    let j = r.json();
+    let of = |agent: &str| {
+        j["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["agent"] == agent)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        of("agy")["outcomes"],
+        serde_json::json!(["ok", "error", "blocked", "declined"])
+    );
+    assert_eq!(
+        of("agy")["text"],
+        "4 calls. 25.0% failed. Not reported by the agent: stopped by you, tools that do not exist."
+    );
+    assert_eq!(
+        of("codex")["text"],
+        "4 calls. 25.0% failed. Not reported by the agent: blocked."
+    );
+    // an agent that reports everything says nothing of it
+    assert_eq!(of("claude")["text"], "4 calls. 25.0% failed.");
+}
+
+#[test]
+fn an_agent_that_is_not_set_up_any_more_is_taken_to_show_every_outcome() {
+    let db = Db::open_memory().unwrap();
+    session(&db, "a", "claude", "/work/a");
+    day(&db, "a", "2026-11-20", "Bash", 0, [1, 0, 0, 0, 0, 0]);
+    db.conn
+        .execute("UPDATE tool_day SET agent='gone'", [])
+        .unwrap();
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(r.agents[0].outcomes, ToolOutcome::ALL.to_vec());
 }

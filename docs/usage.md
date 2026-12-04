@@ -45,7 +45,12 @@ Bash   48,520   1,652       52         0       15        0   123 MB
 - **results** is the size of what the tool put back into the conversation, which is what a tool costs in context.
 - `--json` also has the programs shell lines used, as `--by program` ranks them (below).
 
-Names only are kept: tool names, MCP server names and bare program names, never a command line, path or argument. Hidden sessions, sessions of a quiet origin (`[board] quiet`), folders `[exclude]` leaves out and agents that are switched off are left out of the numbers. Sessions read before tool calls were kept are counted in the background, a few per daemon tick (`eye usage --by tool` does all of them); a transcript that is still growing waits for the next scan. All four agents report tool calls, but not every outcome: `docs/agents.md` lists which ones each can see and why (agy records no exit code, so its failed count is a lower bound; Codex cannot tell a rule's refusal from yours; OpenCode's refusal wordings are those of its 1.x layout). An outcome an agent cannot see is not reported, which is not the same as none.
+Names only are kept: tool names, MCP server names and bare program names, never a command line, path or argument. Hidden sessions, sessions of a quiet origin (`[board] quiet`), folders `[exclude]` leaves out and agents that are switched off are left out of the numbers. Sessions read before tool calls were kept are counted in the background, a few per daemon tick (`eye usage --by tool` does all of them); a transcript that is still growing waits for the next scan. All four agents report tool calls, but not every outcome. An outcome an agent cannot see is shown as `-` (and named in its sentence, and left out of `agents[].outcomes` in `--json`), which is not the same as none. What each agent reports (why, in `docs/agents.md`):
+
+- Claude Code: ok, failed, blocked, declined, stopped, unknown.
+- Codex: ok, failed, declined, stopped, unknown. A refusal by a rule reads as declined, so blocked is not reported.
+- agy: ok, failed, blocked, declined. It records no exit code, so its failed count is a lower bound; a stopped turn and a missing tool leave no record.
+- OpenCode: ok, failed, blocked, declined, the last two from its 1.x wording only (a refusal in its newer layout reads as failed).
 
 ### Programs
 

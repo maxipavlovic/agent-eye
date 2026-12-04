@@ -13,10 +13,6 @@ use ToolOutcome::*;
 const PAGINATED: &str = include_str!("../../../../tests/fixtures/codex-tools-paginated.jsonl");
 const LEGACY: &str = include_str!("../../../../tests/fixtures/codex-tools-legacy.jsonl");
 
-/// The outcomes Codex can report. `blocked` is not one: a rule that refuses a call and you who say
-/// no leave the same record, which reads `declined`.
-const REPORTED: [ToolOutcome; 5] = [Ok, Error, Declined, Interrupted, Unknown];
-
 fn read(carry: Option<&Value>, text: &str) -> (Vec<ToolCall>, Option<Value>) {
     let mut t = Tools::resume(carry);
     for line in text.lines() {
@@ -282,10 +278,10 @@ fn an_outcome_codex_cannot_see_is_never_reported() {
         )));
         every.push(whole(&item_line("failed", 1, text)).0[0].outcome);
     }
-    assert!(every.iter().all(|o| REPORTED.contains(o)), "{every:?}");
+    assert!(every.iter().all(|o| OUTCOMES.contains(o)), "{every:?}");
     assert!(!every.contains(&Blocked));
     // each of the five does happen in the fixtures
-    for o in REPORTED {
+    for o in OUTCOMES {
         assert!(every.contains(&o), "{o:?}");
     }
 }

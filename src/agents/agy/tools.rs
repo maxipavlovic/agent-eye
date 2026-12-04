@@ -20,6 +20,16 @@ use crate::tools::{ToolCall, ToolOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The outcomes agy can report. `interrupted` is not one: a stopped turn leaves no step. `unknown`
+/// is not either: the real `INVALID` calls are arguments the model wrote wrongly, and no record
+/// says a tool does not exist.
+pub(super) const OUTCOMES: [ToolOutcome; 4] = [
+    ToolOutcome::Ok,
+    ToolOutcome::Error,
+    ToolOutcome::Blocked,
+    ToolOutcome::Declined,
+];
+
 /// What a refusal by agy's permission check begins with. The command it names follows, in quotes.
 const CHECK: &str = "permission check failed for ";
 /// How the refusal of a rule ends: the command it names comes before, never after.

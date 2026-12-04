@@ -219,6 +219,10 @@ impl Agent for Codex {
         tools::read_calls(path)
     }
 
+    fn tool_outcomes(&self) -> &'static [ToolOutcome] {
+        &tools::OUTCOMES
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         let name = path.file_name()?.to_str()?;
         let (_, thread) = files::parse_file_name(name)?;
@@ -295,6 +299,7 @@ impl Agent for Codex {
             last_id,
             marker: source.stamp.size.to_string(),
             replaces: true,
+            ..UsageRead::default()
         })
     }
 
