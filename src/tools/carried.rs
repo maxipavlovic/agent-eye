@@ -519,7 +519,7 @@ pub fn build(
             } else {
                 Use::NotNamed
             };
-            configured_row(agent, kind, c, &used, sessions, days, &short)
+            configured_row(agent, kind, c, &used, sessions, days, short)
         };
         rows.insert(key, row);
     }
