@@ -11,7 +11,7 @@ fn s(line: &str) -> Vec<String> {
 
 #[test]
 fn a_compound_line_lists_every_program_once() {
-    // as written on Max's machine: a `cd`, then a chain, a pipe and a repeated filter
+    // as agents write it: a `cd`, then a chain, a pipe and a repeated filter
     assert_eq!(
         p("cd /work/app && git status && git diff | head -20"),
         ["git", "head"]
@@ -119,10 +119,7 @@ fn a_function_definition_and_a_loop_exit_are_no_programs() {
         p("for i in 1 2 3; do [ $i = 2 ] && break; echo $i; done"),
         ["echo"]
     );
-    assert_eq!(
-        p("while true; do sleep 1; continue; done"),
-        ["true", "sleep"]
-    );
+    assert_eq!(p("while true; do sleep 1; continue; done"), ["sleep"]);
 }
 
 #[test]
@@ -203,7 +200,7 @@ fn a_line_cut_in_the_middle_of_a_quote_or_a_substitution_does_not_panic() {
 
 #[test]
 fn a_program_starts_a_command_after_a_separator_and_filters_one_after_a_pipe() {
-    // as written on Max's machine: a `cd`, a chain, a pipe, and a command after it
+    // as agents write it: a `cd`, a chain, a pipe, and a command after it
     let line = "cd x && git log | head && cargo test";
     assert_eq!(p(line), ["git", "head", "cargo"]);
     assert_eq!(s(line), ["git", "cargo"]);
@@ -212,6 +209,19 @@ fn a_program_starts_a_command_after_a_separator_and_filters_one_after_a_pipe() {
     assert_eq!(s("ls; pwd"), ["ls", "pwd"]);
     assert_eq!(s("ls\npwd"), ["ls", "pwd"]);
     assert_eq!(s("a | b || c"), ["a", "c"]);
+}
+
+#[test]
+fn shell_builtins_start_no_program() {
+    assert_eq!(
+        s("export A=1 && source env.sh && npm test || true"),
+        ["npm"]
+    );
+    assert_eq!(
+        s(". ./venv/bin/activate; set -e; python3 -m pytest"),
+        ["python3"]
+    );
+    assert_eq!(p("unset X; pushd d && make; popd"), ["make"]);
 }
 
 #[test]

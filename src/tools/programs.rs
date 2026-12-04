@@ -29,6 +29,11 @@ const CLAUSE_STARTS: [&str; 9] = [
 const SYNTAX: [&str; 12] = [
     "for", "select", "case", "done", "fi", "esac", "}", "function", "[", "[[", "break", "continue",
 ];
+/// Shell builtins that change the shell, not run a program: they start no command worth counting.
+const BUILTINS: [&str; 17] = [
+    "cd", "pushd", "popd", "export", "unset", "set", "source", ".", "alias", "unalias", "local",
+    "declare", "readonly", "shift", "trap", "true", "false",
+];
 /// The programs that only run another command.
 const WRAPPERS: [&str; 12] = [
     "env", "sudo", "rtk", "timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin",
@@ -405,7 +410,7 @@ fn program_of(words: &[String]) -> Option<String> {
             i += 1 + usize::from(target_follows);
         } else if is_assignment(w) || CLAUSE_STARTS.contains(&w) {
             i += 1;
-        } else if w == "cd" || SYNTAX.contains(&w) {
+        } else if BUILTINS.contains(&w) || SYNTAX.contains(&w) {
             return None;
         } else {
             match wrapper(&words[i..]) {
