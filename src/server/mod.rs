@@ -21,6 +21,7 @@ mod serving;
 mod settings_routes;
 #[cfg(test)]
 mod test_support;
+mod tools_routes;
 mod usage_routes;
 
 pub use board::board_json;
@@ -136,6 +137,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/agents", get(agent_routes::api_agents))
         .route("/api/usage", get(usage_routes::api_usage))
         .route("/api/memory", get(memory_routes::api_memory))
+        .route("/api/tools", get(tools_routes::api_tools))
         .route("/api/clock", get(clock_routes::api_clock))
         .route(
             "/api/ideas",
