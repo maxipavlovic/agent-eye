@@ -43,7 +43,7 @@ is never enabled in a release.
 
 Flows, one file per panel in `e2e/tests/` (`board`, `panel`, `usage`, `hours`, `settings`, `night`, `access`, `looks`;
 `support.ts` has what they share): board loads with no console problems; search (words, a typo, a pasted link); the panel and
-its sections; D in the panel; right-click menus; Remind me on the card and in the panel; the idea
+its sections (ASKED & ANSWERED, and DECIDED and STILL OPEN with the reason Needs you gives); D in the panel; right-click menus; Remind me on the card and in the panel; the idea
 form with TONIGHT; the usage panel; LEFTOVERS (Ignore asks first, Stop ends a process the test
 started); the Tonight list; export (from MORE) downloads one HTML page with the secret masked; access
 (the page trades the link's one-time code for the token and keeps it in localStorage, takes the code out of
@@ -60,10 +60,11 @@ light and dark: the card's frame must hold whatever a card carries.
 
 ### Screenshots
 
-`e2e/tests/visual.spec.ts` takes the board (Lanes and Grid), the panel, an idea's panel, the menu and the
+`e2e/tests/visual.spec.ts` takes the board (Lanes and Grid), the panel, the panel of a session that asked questions
+(ASKED & ANSWERED open) and the same one with DECIDED and STILL OPEN open, an idea's panel, the menu and the
 idea form at 1440 and 1000 px, and the settings (folded, the model choice, the quiet switches, the
 rows left to the file), hours and usage panels, light and dark. Five of those panels are also shot at 360
-px, the header with the clock's hint (the mark on HOURS) at 1440 and 1280 px, HOURS opening with the hint at 1440 px, and the worst-case card at 260, 310 and 360 px: 69
+px, the header with the clock's hint (the mark on HOURS) at 1440 and 1280 px, HOURS opening with the hint at 1440 px, and the worst-case card at 260, 310 and 360 px: 77
 per project, in
 `e2e/__screenshots__/<project>/` (`chromium`, `webkit`, `chromium-iris`, `webkit-iris`).
 
