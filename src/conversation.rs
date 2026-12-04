@@ -17,6 +17,14 @@ pub const DEFAULT_LIMIT: usize = 10;
 /// Most messages in one window.
 pub const MAX_LIMIT: usize = 50;
 
+/// How a dialogue says the agent put a multiple-choice question to you: the questions, each with
+/// its options in brackets, joined by " | ".
+pub const ASKS: &str = "[asks the user] ";
+/// How it says the agent proposed a plan, and then the plan.
+pub const PLAN: &str = "[proposes a plan] ";
+/// How it says what came back for such a question, and then the agent's own record of it.
+pub const ANSWER: &str = "[answer to the agent's question] ";
+
 /// One message of a conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
@@ -44,6 +52,18 @@ impl Message {
             ts,
             tools,
             truncated,
+        }
+    }
+
+    /// A message with secrets masked and the text left whole, as it is given, for a reader that
+    /// cuts it itself (`Agent::read_dialogue`).
+    pub fn whole(role: &'static str, text: &str, ts: Option<i64>, tools: u32) -> Message {
+        Message {
+            role,
+            text: mask_secrets(text),
+            ts,
+            tools,
+            truncated: false,
         }
     }
 

@@ -328,16 +328,27 @@ fn the_marker_is_kept_per_session_and_replaced() {
         "s",
         Marker {
             messages: 12,
+            last_chars: 345,
             at: 5,
         },
     )
     .unwrap();
-    set_marker(&db.conn, "other", Marker { messages: 1, at: 1 }).unwrap();
+    set_marker(
+        &db.conn,
+        "other",
+        Marker {
+            messages: 1,
+            last_chars: 7,
+            at: 1,
+        },
+    )
+    .unwrap();
     set_marker(
         &db.conn,
         "s",
         Marker {
             messages: 20,
+            last_chars: 9,
             at: 0,
         },
     )
@@ -346,6 +357,7 @@ fn the_marker_is_kept_per_session_and_replaced() {
         marker(&db.conn, "s").unwrap(),
         Some(Marker {
             messages: 20,
+            last_chars: 9,
             at: 0
         })
     );

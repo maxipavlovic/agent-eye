@@ -278,6 +278,29 @@ fn a_column_another_process_added_first_is_not_an_error() {
 }
 
 #[test]
+fn a_development_build_of_19_gets_the_length_of_the_last_turn_the_pass_read() {
+    let conn = Connection::open_in_memory().unwrap();
+    // `decision_state` as the first development builds of schema 19 made it
+    conn.execute_batch(
+        "CREATE TABLE decision_state(session_id TEXT PRIMARY KEY, messages INTEGER NOT NULL, at INTEGER NOT NULL);
+         INSERT INTO decision_state VALUES('old', 4, 77);",
+    )
+    .unwrap();
+    let db = Db::init(conn).unwrap();
+    let row: (i64, i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT messages, last_chars, at FROM decision_state WHERE session_id='old'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (4, 0, 77), "0: the length is not known");
+    // and a database that has the column is left as it is
+    Db::init(db.conn).unwrap();
+}
+
+#[test]
 fn schema_and_meta() {
     let db = Db::open_memory().unwrap();
     assert_eq!(

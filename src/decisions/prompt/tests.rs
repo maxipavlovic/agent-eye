@@ -67,6 +67,7 @@ fn turn(who: Who, text: &str) -> Turn {
         who,
         text: text.into(),
         ts: None,
+        full: text.chars().count(),
     }
 }
 

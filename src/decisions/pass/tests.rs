@@ -1,3 +1,5 @@
+mod growth;
+
 use super::*;
 use crate::agents::claude::Claude;
 use crate::agents::{
@@ -115,6 +117,9 @@ impl Agent for Echo {
     }
     fn read_conversation(&self, path: &Path) -> anyhow::Result<Vec<Message>> {
         self.inner.read_conversation(path)
+    }
+    fn read_dialogue(&self, path: &Path) -> anyhow::Result<Vec<Message>> {
+        self.inner.read_dialogue(path)
     }
     fn conversation_tail(&self, path: &Path) -> anyhow::Result<Vec<TailItem>> {
         self.inner.conversation_tail(path)

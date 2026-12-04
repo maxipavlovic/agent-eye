@@ -19,6 +19,7 @@ use agent_eye::config::Config;
 use agent_eye::db::Db;
 use agent_eye::decisions::convo::{self, Who};
 use agent_eye::decisions::items;
+use agent_eye::decisions::prompt;
 use agent_eye::paths::Paths;
 use agent_eye::scan::scan;
 use std::os::unix::fs::PermissionsExt;
@@ -180,9 +181,7 @@ fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_e
     let path = t.path().join("session.jsonl");
     std::fs::write(&path, FIXTURE).unwrap();
     let claude = Claude::new(t.path().join("claude"));
-    let messages = claude.read_conversation(&path).unwrap();
-    let asked = claude.asked(&path).unwrap();
-    let turns = convo::conversation(&messages, &asked);
+    let turns = convo::conversation(&claude.read_dialogue(&path).unwrap());
     let text = turns
         .iter()
         .map(|t| {
@@ -207,13 +206,14 @@ fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_e
         "{text}"
     );
     assert!(
-        text.contains("The user turned the question down."),
+        text.contains("[answer to the agent's question] The user doesn't want to proceed"),
         "{text}"
     );
+    assert!(text.contains("not now, ask me later"), "{text}");
     // each question is asked before it is answered
     let ask = text.find("[asks the user] Where should").unwrap();
     let answer = text
-        .find("[answer to the agent's question] User has answered")
+        .find("[answer to the agent's question] Your questions have been answered")
         .unwrap();
     assert!(ask < answer);
     // no tool call, no tool result, no id: the transcript is longer than what is read of it
@@ -227,6 +227,85 @@ fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_e
         assert!(!text.contains(never), "{never}");
     }
     assert!(turns.len() >= 6, "{}", turns.len());
+}
+
+/// A session in the shapes the pass reads, and what the decisions check's own reader (`convo.py`,
+/// run once on it) made of it. The text is checked in; to make it again run that script on the
+/// file and strip the last newline.
+const DIALOGUE: &str = include_str!("fixtures/claude-dialogue.jsonl");
+const DIALOGUE_AS_CHECKED: &str = include_str!("fixtures/claude-dialogue.expected.txt");
+
+/// Where two texts first differ, for a failure a person can read.
+fn first_difference(a: &str, b: &str) -> String {
+    let at = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let around = |t: &str| {
+        t.chars()
+            .skip(at.saturating_sub(60))
+            .take(120)
+            .collect::<String>()
+    };
+    format!(
+        "at character {at}:\n  eye:   {:?}\n  check: {:?}",
+        around(a),
+        around(b)
+    )
+}
+
+#[test]
+fn what_the_pass_reads_of_a_real_shaped_session_is_what_the_check_read_byte_for_byte() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("session.jsonl");
+    std::fs::write(&path, DIALOGUE).unwrap();
+    let claude = Claude::new(t.path().join("claude"));
+    let turns = convo::conversation(&claude.read_dialogue(&path).unwrap());
+    let input = prompt::input("title", None, &turns, 0);
+    let body = input
+        .strip_prefix("SESSION: title\n\nCONVERSATION\n\n")
+        .expect("the layout of the prompt");
+    assert!(
+        body == DIALOGUE_AS_CHECKED,
+        "{}",
+        first_difference(body, DIALOGUE_AS_CHECKED)
+    );
+    // the shapes the file holds are all in what was compared: the cuts and the questions
+    for shape in [
+        "\n[…]\n",
+        "[asks the user] Where should the demo keep its tokens? (OS keychain, Plain file) | ",
+        "[proposes a plan] ## Plan",
+        "[answer to the agent's question] The user doesn't want",
+    ] {
+        assert!(body.contains(shape), "{shape}");
+    }
+}
+
+#[test]
+fn a_prompt_typed_while_the_agent_worked_is_read_too_which_the_check_missed() {
+    // the one difference from the check's reader that is on purpose: `queued_command` attachments
+    // are prompts of yours, and the conversation the board shows holds them
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("session.jsonl");
+    let lines = [
+        r#"{"type":"user","timestamp":"2026-11-02T10:00:00.000Z","message":{"role":"user","content":"start the job"}}"#,
+        r#"{"type":"assistant","timestamp":"2026-11-02T10:00:05.000Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Running."}]}}"#,
+        r#"{"type":"attachment","timestamp":"2026-11-02T10:00:09.000Z","attachment":{"type":"queued_command","prompt":"and keep the logs","commandMode":"prompt","origin":{"kind":"human"}}}"#,
+    ];
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    let claude = Claude::new(t.path().join("claude"));
+    let said: Vec<String> = claude
+        .read_dialogue(&path)
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(said, ["start the job", "Running.", "and keep the logs"]);
+    let conversation: Vec<String> = claude
+        .read_conversation(&path)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.role == "user")
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(conversation, ["start the job", "and keep the logs"]);
 }
 
 #[test]
@@ -243,9 +322,7 @@ fn one_builder_turns_the_conversation_of_every_agent_into_what_the_pass_reads() 
         if !agent.transcript_exists(&path) {
             continue;
         }
-        let messages = agent.read_conversation(&path).unwrap();
-        let asked = agent.asked(&path).unwrap();
-        let turns = convo::conversation(&messages, &asked);
+        let turns = convo::conversation(&agent.read_dialogue(&path).unwrap());
         let of = |who| turns.iter().filter(|t| t.who == who).count();
         seen.push((s.agent.clone(), of(Who::User), of(Who::Agent)));
         for t in &turns {

@@ -9,6 +9,7 @@ mod carried;
 mod commands;
 mod context;
 mod conversation;
+mod dialogue;
 mod headless;
 mod hooks;
 mod install;
@@ -432,6 +433,10 @@ impl Agent for Claude {
 
     fn read_conversation(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
         Ok(conversation::conversation(&mut open_lines(path)?))
+    }
+
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
+        Ok(dialogue::dialogue(&mut open_lines(path)?))
     }
 
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>> {

@@ -453,22 +453,29 @@ pub fn all(conn: &Connection) -> Result<Vec<(String, Item)>> {
     query(conn, None)
 }
 
-/// How far the pass has read a session: the messages it has taken, and the session's last activity
-/// when it took the last of them (0 while some wait for the next night).
+/// How far the pass has read a session: the turns it has taken, how long the last of them was
+/// (a turn grows while the agent goes on speaking after a task ends), and the session's last
+/// activity when it took the last turn (0 while some wait for the next night).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Marker {
     pub messages: usize,
+    /// The length of turn `messages`, before it was cut (`Turn::full`); 0 when it is not known, as
+    /// for a marker an earlier build made.
+    pub last_chars: usize,
     pub at: i64,
 }
 
 pub fn marker(conn: &Connection, sid: &str) -> Result<Option<Marker>> {
-    let mut st =
-        conn.prepare_cached("SELECT messages, at FROM decision_state WHERE session_id=?1")?;
+    let mut st = conn.prepare_cached(
+        "SELECT messages, last_chars, at FROM decision_state WHERE session_id=?1",
+    )?;
     let mut rows = st.query([sid])?;
+    let count = |n: i64| usize::try_from(n).unwrap_or(0);
     Ok(match rows.next()? {
         Some(r) => Some(Marker {
-            messages: usize::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
-            at: r.get(1)?,
+            messages: count(r.get(0)?),
+            last_chars: count(r.get(1)?),
+            at: r.get(2)?,
         }),
         None => None,
     })
@@ -476,9 +483,10 @@ pub fn marker(conn: &Connection, sid: &str) -> Result<Option<Marker>> {
 
 pub fn set_marker(conn: &Connection, sid: &str, m: Marker) -> Result<()> {
     conn.execute(
-        "INSERT INTO decision_state(session_id, messages, at) VALUES(?1,?2,?3)
-         ON CONFLICT(session_id) DO UPDATE SET messages=excluded.messages, at=excluded.at",
-        params![sid, m.messages as i64, m.at],
+        "INSERT INTO decision_state(session_id, messages, last_chars, at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(session_id) DO UPDATE SET messages=excluded.messages,
+           last_chars=excluded.last_chars, at=excluded.at",
+        params![sid, m.messages as i64, m.last_chars as i64, m.at],
     )?;
     Ok(())
 }

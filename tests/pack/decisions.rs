@@ -51,6 +51,7 @@ fn the_decisions_and_questions_found_in_a_session_and_how_far_it_was_read_travel
         SESSION,
         Marker {
             messages: 9,
+            last_chars: 321,
             at: 77,
         },
     )

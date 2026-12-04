@@ -70,7 +70,7 @@ pub fn conversation(r: &mut dyn BufRead) -> Vec<Message> {
     out
 }
 
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
+pub(super) fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 

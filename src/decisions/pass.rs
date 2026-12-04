@@ -5,8 +5,11 @@
 //!
 //! A session is read whole the first time. After that only what is new is read, with the items
 //! kept so far, so a long session costs once and its later days cost their own length. The marker
-//! `decision_state` says how many messages were taken; reading in any number of steps gives the
-//! items one read of the whole would. A night reads at most [`NIGHTLY_SESSIONS`] sessions and
+//! `decision_state` says how many turns were taken and how long the last of them was: the
+//! conversation grows at its end, and its last turn grows too (an agent that goes on speaking
+//! after a background task ends adds to the reply it had begun), so a turn that is longer now is
+//! read again, from its start, as the next part. Reading in any number of steps gives the items
+//! one read of the whole would. A night reads at most [`NIGHTLY_SESSIONS`] sessions and
 //! [`NIGHTLY_CHARS`] characters, newest first; what does not fit waits for the next night, and a
 //! session longer than one call is read a part a night.
 
@@ -16,7 +19,6 @@ use super::models::{self, Run};
 use super::prompt;
 use crate::agents::{Agents, HeadlessRequest};
 use crate::archive;
-use crate::clock::report::MAX_WEEKS;
 use crate::clock::signals::left_out;
 use crate::config::Config;
 use crate::db::Db;
@@ -27,6 +29,9 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// How far back a session may have been active to be read, in weeks. Max decides this and
+/// [`NIGHTLY_SESSIONS`] (`MORNING.md`): together they say how much a first night costs.
+pub const LOOKBACK_WEEKS: i64 = 12;
 /// Most sessions read in one night.
 pub const NIGHTLY_SESSIONS: usize = 30;
 /// Most characters of conversation sent in one night (about 750,000 tokens).
@@ -136,7 +141,7 @@ pub fn run(
 
 /// The sessions that grew since they were last read, newest first: those of an agent that is on,
 /// with a transcript or a copy, not busy and quiet for `[summary] quiet_minutes`, active in the
-/// last [`MAX_WEEKS`] weeks. Left out: a folder `[exclude]` keeps out (and temp folders), hidden
+/// last [`LOOKBACK_WEEKS`] weeks. Left out: a folder `[exclude]` keeps out (and temp folders), hidden
 /// sessions, those a program started (a script, the night shift, `[board] quiet`), whose words are
 /// not yours, and the sessions that tidied memory (a night run of kind `memory`).
 fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Session>> {
@@ -155,7 +160,7 @@ fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Se
     let quiet_ms = i64::from(cfg.summary.quiet_minutes) * 60_000;
     let ids: Vec<String> = st
         .query_map(
-            rusqlite::params![now - MAX_WEEKS * 7 * DAY_MS, now, quiet_ms],
+            rusqlite::params![now - LOOKBACK_WEEKS * 7 * DAY_MS, now, quiet_ms],
             |r| r.get(0),
         )?
         .collect::<rusqlite::Result<_>>()?;
@@ -174,6 +179,23 @@ fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Se
         }
     }
     Ok(out)
+}
+
+/// The turn a read goes on at, given what the last read took: the one after the last it took, or
+/// that one itself when it is longer now (the agent went on speaking in it). A conversation that
+/// got shorter than what was read, or whose last turn read got shorter (rewritten, compacted), is
+/// read again whole. A marker with no length (an earlier build made it) trusts the turn count.
+fn resume_at(turns: &[Turn], marker: Option<Marker>) -> usize {
+    let Some(m) = marker.filter(|m| m.messages > 0 && turns.len() >= m.messages) else {
+        return 0;
+    };
+    let last = turns[m.messages - 1].full;
+    match last.cmp(&m.last_chars) {
+        _ if m.last_chars == 0 => m.messages,
+        std::cmp::Ordering::Equal => m.messages,
+        std::cmp::Ordering::Greater => m.messages - 1,
+        std::cmp::Ordering::Less => 0,
+    }
 }
 
 /// The turns from `start` that one call takes: as many as fit in [`CALL_CHARS`], and at least one.
@@ -217,22 +239,17 @@ impl Night<'_> {
             Ok(c) => c,
             Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
         };
-        let messages = agent.read_conversation(&copy.path)?;
-        // the agent's multiple-choice questions are a bonus: a transcript that gives none is read without
-        let asked = agent.asked(&copy.path).unwrap_or_default();
+        let messages = agent.read_dialogue(&copy.path)?;
         drop(copy);
-        let turns = convo::conversation(&messages, &asked);
+        let turns = convo::conversation(&messages);
         let conn = &self.db.conn;
         let stored = items::of_session(conn, &s.id)?;
         let last_activity = s.last_activity_at.unwrap_or(0);
-        // a conversation that got shorter than what was read (rewritten, compacted) is read again whole
-        let start = match items::marker(conn, &s.id)? {
-            Some(m) if turns.len() >= m.messages => m.messages,
-            _ => 0,
-        };
+        let start = resume_at(&turns, items::marker(conn, &s.id)?);
         if start >= turns.len() {
             let marker = Marker {
                 messages: turns.len(),
+                last_chars: turns.last().map_or(0, |t| t.full),
                 at: last_activity,
             };
             items::set_marker(conn, &s.id, marker)?;
@@ -283,6 +300,7 @@ impl Night<'_> {
         items::put(&tx, &s.id, &rows)?;
         let marker = Marker {
             messages: end,
+            last_chars: turns[end - 1].full,
             // while a part waits, the session stays due
             at: if end == turns.len() { last_activity } else { 0 },
         };

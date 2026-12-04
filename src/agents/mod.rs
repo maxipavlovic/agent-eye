@@ -310,6 +310,14 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     /// exists: it is the transcript itself, or a copy made from the archive with `unarchive`. The
     /// adapter opens it its own way (a text file, a folder, a database).
     fn read_conversation(&self, path: &Path) -> Result<Vec<Message>>;
+    /// The conversation as the decisions pass reads it: your words and the agent's, whole (the
+    /// pass cuts them itself), one message for each thing the agent said, with the questions it
+    /// put to you, what came back and the plans it proposed in the order they happened
+    /// (`conversation::{ASKS, PLAN, ANSWER}`). The default is the panel's conversation, which an
+    /// agent that has no questions to report can give as it is.
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<Message>> {
+        self.read_conversation(path)
+    }
     /// The last messages and tool calls of the transcript at `path`, for the summary excerpt.
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>>;
     /// A line of a session's stored prompt text as people should read it, or None when it is not

@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS program_day(session_id TEXT NOT NULL, day TEXT NOT NU
 CREATE TABLE IF NOT EXISTS context_seen(session_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 1,
   chars INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, kind, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS tool_state(session_id TEXT PRIMARY KEY, unreadable INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS decision_state(session_id TEXT PRIMARY KEY, messages INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS decision_state(session_id TEXT PRIMARY KEY, messages INTEGER NOT NULL, at INTEGER NOT NULL,
+  last_chars INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS memory_day(day TEXT NOT NULL, agent TEXT NOT NULL, store TEXT NOT NULL, lines INTEGER NOT NULL DEFAULT 0,
   bytes INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, agent, store)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_stream_session ON stream(session_id);
@@ -246,6 +247,15 @@ impl Db {
         // read) is created empty with them and filled by a later part.
         // `program_day.starts` is in the CREATE TABLE above and not added to an existing table:
         // schema 19 is not released yet, so only a development build of it lacks the column.
+        // `decision_state.last_chars` (how long the last turn it read was) came after the table:
+        // a development build of 19 gets the column, 0 meaning it is not known.
+        let has = self
+            .conn
+            .prepare("SELECT 1 FROM pragma_table_info('decision_state') WHERE name='last_chars'")?
+            .exists([])?;
+        if !has {
+            self.add_column("decision_state", "last_chars INTEGER NOT NULL DEFAULT 0")?;
+        }
         if cur == 1 || (cur > 0 && cur < 4) {
             // v2 keeps pending tool_use ids and Jira candidates, v4 token counts: re-read every
             // transcript once.
