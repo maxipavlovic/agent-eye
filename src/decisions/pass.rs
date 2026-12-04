@@ -29,8 +29,9 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// How far back a session may have been active to be read, in weeks. Max decides this and
-/// [`NIGHTLY_SESSIONS`] (`MORNING.md`): together they say how much a first night costs.
+/// How far back a session may have been active to be read, in weeks. With [`NIGHTLY_SESSIONS`] it
+/// bounds what switching the pass on costs: that many first reads a night until the backlog of
+/// these weeks is read.
 pub const LOOKBACK_WEEKS: i64 = 12;
 /// Most sessions read in one night.
 pub const NIGHTLY_SESSIONS: usize = 30;
