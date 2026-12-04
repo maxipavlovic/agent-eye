@@ -7,6 +7,7 @@
 #[path = "support/world.rs"]
 mod world;
 
+use agent_eye::asked::backfill as asked_backfill;
 use agent_eye::config::Config;
 use agent_eye::scan::scan;
 use agent_eye::tools::backfill;
@@ -17,6 +18,9 @@ use world::World;
 const SID: &str = "cccccccc-0000-4000-8000-000000000007";
 const MAIN: &str = include_str!("fixtures/claude-tools.jsonl");
 const SUB: &str = include_str!("fixtures/claude-tools-sub.jsonl");
+/// The two fixtures in one transcript: the questions of `claude-asked.jsonl` come while the agent
+/// call of `MAIN` waits for its answer. Both readers keep a carry, and a question is a tool call too.
+const BOTH: &str = include_str!("fixtures/claude-tools-asked.jsonl");
 
 /// A Claude Code session whose transcript is `main` and whose sub-agent's is `sub`, in a temp folder
 /// eye is told to index.
@@ -471,4 +475,125 @@ fn an_unreadable_session_is_marked_and_not_asked_for_again() {
     assert_eq!(e.backfill().unreadable, 0);
     assert_eq!(backfill::waiting(&e.db, &e.agents()).unwrap(), 0);
     assert_eq!(e.all_rows(), 1, "only the mark");
+}
+
+/// A question as the tests compare it: the key, the question, how it ended and what was picked.
+type Question = (String, String, String, String);
+
+impl World {
+    fn questions(&self) -> Vec<Question> {
+        self.db
+            .conn
+            .prepare(
+                "SELECT key, title, status, COALESCE(detail,'') FROM stream
+                 WHERE session_id=?1 AND kind='asked' ORDER BY sort, key",
+            )
+            .unwrap()
+            .query_map([SID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The database as it was before 0.6: sessions read, no tool calls and no questions kept.
+    fn forget_both(&self) {
+        self.forget_tools();
+        self.db
+            .conn
+            .execute("DELETE FROM stream WHERE kind='asked'", [])
+            .unwrap();
+        self.db
+            .conn
+            .execute("DELETE FROM meta WHERE key LIKE 'asked_seen:%'", [])
+            .unwrap();
+    }
+
+    fn backfill_questions(&mut self) -> asked_backfill::Pass {
+        asked_backfill::run_all(&mut self.db, &self.paths, &self.cfg).unwrap()
+    }
+
+    /// Nothing is left for either back-fill.
+    fn nothing_waits(&self) -> bool {
+        backfill::waiting(&self.db, &self.agents()).unwrap() == 0
+            && asked_backfill::waiting(&self.db, &self.agents()).unwrap() == 0
+    }
+}
+
+/// What a session holds in both readers' tables: its calls and its questions.
+type Both = (Vec<(String, i64, [i64; 7])>, Vec<Question>);
+
+fn both_of(e: &World) -> Both {
+    (e.calls(), e.questions())
+}
+
+/// The session as one read of `BOTH` and its sub-agent leaves it, with both back-fills done.
+fn both_whole() -> Both {
+    let mut e = env(BOTH, SUB);
+    e.scan();
+    e.backfill();
+    e.backfill_questions();
+    assert!(e.nothing_waits());
+    both_of(&e)
+}
+
+/// Every order of the scan, the two back-fills and a file that grows, for a transcript that holds
+/// calls and questions, gives the whole read: the shared carry holds both readers' waiting calls
+/// at the split, and neither reader may lose or repeat what the other one keeps.
+fn assert_every_order_gives_both(whole: &Both, at: usize) {
+    let grown = || {
+        let mut e = env(&head(BOTH, at), SUB);
+        e.scan();
+        e.forget_both();
+        append(&e.transcript(), &tail(BOTH, at));
+        e
+    };
+    // the scan first: it adds nothing to a session without calls and questions, the back-fills read it whole
+    let mut e = grown();
+    e.scan();
+    e.backfill();
+    e.backfill_questions();
+    e.scan();
+    assert_eq!(&both_of(&e), whole, "scan first, split after line {at}");
+    assert!(e.nothing_waits());
+
+    // a back-fill first (the questions', then the calls'): each waits for the scan if that has not
+    // read the new lines yet
+    let mut e = grown();
+    e.backfill_questions();
+    e.backfill();
+    e.scan();
+    e.backfill();
+    e.backfill_questions();
+    e.scan();
+    assert_eq!(
+        &both_of(&e),
+        whole,
+        "back-fills first, split after line {at}"
+    );
+    assert!(e.nothing_waits());
+
+    // kept early by both back-fills, the rest read by the normal read
+    let mut e = env(&head(BOTH, at), SUB);
+    e.scan();
+    e.backfill();
+    e.backfill_questions();
+    append(&e.transcript(), &tail(BOTH, at));
+    e.scan();
+    e.backfill();
+    e.backfill_questions();
+    e.scan();
+    assert_eq!(&both_of(&e), whole, "kept early, split after line {at}");
+    assert!(e.nothing_waits());
+}
+
+#[test]
+fn a_session_with_calls_and_questions_keeps_both_once_whichever_comes_first_and_wherever_the_read_stopped(
+) {
+    let whole = both_whole();
+    // the fixture holds what both readers are there for
+    assert_eq!(whole.1.len(), 7);
+    assert!(whole.0.iter().any(|c| c.0 == "AskUserQuestion" && c.1 == 0));
+    for at in 1..BOTH.lines().count() {
+        assert_every_order_gives_both(&whole, at);
+    }
 }

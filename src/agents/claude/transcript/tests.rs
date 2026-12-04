@@ -1,5 +1,7 @@
 use super::*;
-use std::collections::HashSet;
+use crate::agents::{Asked, AskedStatus};
+use crate::tools::ToolOutcome;
+use std::collections::{BTreeMap, HashSet};
 
 #[test]
 fn task_notifications_are_not_prompts() {
@@ -292,4 +294,119 @@ fn a_sub_agent_file_counts_its_side_chain_lines() {
     std::fs::write(dir.path().join("main.jsonl"), &text).unwrap();
     assert_eq!(usage_msgs(&sub.join("agent.jsonl")).unwrap().len(), 2);
     assert_eq!(usage_msgs(&dir.path().join("main.jsonl")).unwrap().len(), 0);
+}
+
+/// A transcript in which the tool-call reader and the question reader are both busy: the questions
+/// of `claude-asked.jsonl` come while the agent call of `claude-tools.jsonl` still waits for its
+/// answer, so some reads end with a call waiting in each of the two carries. A question is a tool
+/// call too, and both readers see it. The end of the file leaves a call waiting in each as well.
+const BOTH: &str = include_str!("../../../../tests/fixtures/claude-tools-asked.jsonl");
+
+/// The read of `text` that goes on from `prev` (None: a first read), as the scanner does it.
+fn read_on(text: &str, prev: Option<&Delta>) -> Delta {
+    let tokens = HashSet::new();
+    parse_reader(
+        Cursor::new(text.as_bytes().to_vec()),
+        prev.map_or(0, |d| d.marker.parse().unwrap()),
+        &ParseOpts {
+            job_tokens: &tokens,
+            ignore_dirs: &[],
+            since: None,
+            carry: prev.and_then(|d| d.carry.as_ref()),
+            last_msg_id: prev.and_then(|d| d.last_msg_id.as_deref()),
+        },
+    )
+    .unwrap()
+}
+
+/// What the store keeps of the questions of several reads: a settled question replaces what was
+/// there, and an open one only comes when nothing was.
+fn questions(reads: &[&Delta]) -> BTreeMap<String, Asked> {
+    let mut out = BTreeMap::new();
+    for a in reads.iter().flat_map(|d| &d.asked) {
+        if a.status != AskedStatus::Open || !out.contains_key(&a.key) {
+            out.insert(a.key.clone(), a.clone());
+        }
+    }
+    out
+}
+
+/// Does the carry of this read hold a waiting call of each reader?
+fn waits_in_both(d: &Delta) -> bool {
+    d.carry
+        .as_ref()
+        .is_some_and(|c| !c["tools"].is_null() && !c["asked"].is_null())
+}
+
+#[test]
+fn a_whole_read_gives_the_calls_and_the_questions_and_carries_both() {
+    let whole = read_on(BOTH, None);
+    let ask_outcomes: Vec<_> = whole
+        .tool_calls
+        .iter()
+        .filter(|c| c.tool == "AskUserQuestion")
+        .map(|c| c.outcome)
+        .collect();
+    assert_eq!(ask_outcomes, [ToolOutcome::Ok, ToolOutcome::Declined]);
+    assert_eq!(whole.tool_calls.len(), 16);
+    assert_eq!(whole.asked.len(), 7);
+    assert!(waits_in_both(&whole), "{:?}", whole.carry);
+    // the unanswered question is waiting in both: the first reader also holds the date call
+    let carry = whole.carry.as_ref().unwrap();
+    assert_eq!(carry["tools"]["open"][0][0], "toolu_ask3");
+    assert_eq!(carry["tools"]["open"][1][0], "t14");
+    assert_eq!(carry["asked"][0][0], "toolu_ask3");
+}
+
+#[test]
+fn every_split_point_gives_the_calls_and_the_questions_of_a_whole_read_with_both_in_the_carry() {
+    let whole = read_on(BOTH, None);
+    let want = questions(&[&whole]);
+    let lines: Vec<&str> = BOTH.lines().collect();
+    let mut both_waited = 0;
+    for at in 1..lines.len() {
+        let head = format!("{}\n", lines[..at].join("\n"));
+        let first = read_on(&head, None);
+        let second = read_on(&BOTH[head.len()..], Some(&first));
+        both_waited += usize::from(waits_in_both(&first));
+        let calls = [first.tool_calls.clone(), second.tool_calls.clone()].concat();
+        assert_eq!(calls, whole.tool_calls, "tool calls, split after line {at}");
+        assert_eq!(
+            questions(&[&first, &second]),
+            want,
+            "questions, split after line {at}"
+        );
+        let (carry, end) = (
+            second.carry.as_ref().unwrap(),
+            whole.carry.as_ref().unwrap(),
+        );
+        assert_eq!(
+            carry["tools"], end["tools"],
+            "tools carry, split after line {at}"
+        );
+        assert_eq!(
+            carry["asked"], end["asked"],
+            "asked carry, split after line {at}"
+        );
+    }
+    // the splits did leave a call waiting in each reader, so this is the carry they share
+    assert!(both_waited > 5, "{both_waited}");
+
+    // and one line at a time
+    let mut calls = vec![];
+    let mut reads: Vec<Delta> = vec![];
+    for line in &lines {
+        let d = read_on(&format!("{line}\n"), reads.last());
+        calls.extend(d.tool_calls.clone());
+        reads.push(d);
+    }
+    assert_eq!(calls, whole.tool_calls, "tool calls, one line at a time");
+    assert_eq!(
+        questions(&reads.iter().collect::<Vec<_>>()),
+        want,
+        "questions, one line at a time"
+    );
+    let end = reads.last().unwrap().carry.as_ref().unwrap();
+    assert_eq!(end["tools"], whole.carry.as_ref().unwrap()["tools"]);
+    assert_eq!(end["asked"], whole.carry.as_ref().unwrap()["asked"]);
 }
