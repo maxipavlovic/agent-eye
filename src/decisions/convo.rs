@@ -10,6 +10,7 @@
 
 use crate::agents::{Asked, AskedStatus};
 use crate::conversation::Message;
+use crate::summarize::mask_secrets;
 use crate::util::head_chars;
 
 /// The most characters of an agent's reply the model reads; the middle of a longer one is cut.
@@ -20,6 +21,12 @@ pub const LONG_AGENT_CAP: usize = 600;
 pub const LONG_CHARS: usize = 450_000;
 /// The most characters of one question or pick shown.
 const ASKED_CAP: usize = 300;
+
+/// A question, a pick or a note as the model reads it: cut, and with secrets masked (the
+/// conversation's own messages are masked when they are read).
+fn shown(text: &str) -> String {
+    mask_secrets(&head_chars(text, ASKED_CAP))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
@@ -146,11 +153,7 @@ fn groups(asked: &[Asked]) -> Vec<Group<'_>> {
 impl Group<'_> {
     /// The agent's question, then your answer when there is one.
     fn add_to(&self, out: &mut Vec<Turn>) {
-        let questions: Vec<String> = self
-            .items
-            .iter()
-            .map(|a| head_chars(&a.question, ASKED_CAP))
-            .collect();
+        let questions: Vec<String> = self.items.iter().map(|a| shown(&a.question)).collect();
         push(
             out,
             Who::Agent,
@@ -163,13 +166,14 @@ impl Group<'_> {
             .iter()
             .filter(|a| a.status == AskedStatus::Answered)
             .map(|a| {
-                let note = a.note.as_deref().map_or(String::new(), |n| {
-                    format!(" user notes: {}", head_chars(n, ASKED_CAP))
-                });
+                let note = a
+                    .note
+                    .as_deref()
+                    .map_or(String::new(), |n| format!(" user notes: {}", shown(n)));
                 format!(
                     "\"{}\"=\"{}\"{note}",
-                    head_chars(&a.question, ASKED_CAP),
-                    head_chars(&a.answers.join("; "), ASKED_CAP)
+                    shown(&a.question),
+                    shown(&a.answers.join("; "))
                 )
             })
             .collect();

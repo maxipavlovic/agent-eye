@@ -3,6 +3,12 @@
 //! shapes of a real Claude Code transcript.
 
 #[allow(dead_code)]
+#[path = "support/fixtures.rs"]
+mod fixtures;
+#[allow(dead_code)]
+#[path = "support/four_agents.rs"]
+mod four_agents;
+#[allow(dead_code)]
 #[path = "support/world.rs"]
 mod world;
 
@@ -221,4 +227,47 @@ fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_e
         assert!(!text.contains(never), "{never}");
     }
     assert!(turns.len() >= 6, "{}", turns.len());
+}
+
+#[test]
+fn one_builder_turns_the_conversation_of_every_agent_into_what_the_pass_reads() {
+    let mut w = four_agents::world();
+    w.scan();
+    let agents = w.agents();
+    let mut seen: Vec<(String, usize, usize)> = vec![];
+    for s in w.db.all_sessions().unwrap() {
+        let agent = agents.of_session(&s).unwrap();
+        let Some(path) = s.transcript_path.as_deref().map(std::path::PathBuf::from) else {
+            continue;
+        };
+        if !agent.transcript_exists(&path) {
+            continue;
+        }
+        let messages = agent.read_conversation(&path).unwrap();
+        let asked = agent.asked(&path).unwrap();
+        let turns = convo::conversation(&messages, &asked);
+        let of = |who| turns.iter().filter(|t| t.who == who).count();
+        seen.push((s.agent.clone(), of(Who::User), of(Who::Agent)));
+        for t in &turns {
+            assert!(!t.text.trim().is_empty(), "{}: an empty turn", s.agent);
+            assert!(
+                t.who == Who::Agent || !t.text.starts_with("[asks the user]"),
+                "{}: the agent's question is not yours",
+                s.agent
+            );
+        }
+    }
+    // Claude Code, Codex CLI and OpenCode have sessions with words in them (the OpenCode fixtures
+    // hold only what was typed), and the first two have replies too
+    for agent in ["claude", "codex", "opencode"] {
+        let of: Vec<_> = seen.iter().filter(|s| s.0 == agent).collect();
+        assert!(!of.is_empty(), "{agent}: no session was read");
+        assert!(of.iter().any(|s| s.1 > 0), "{agent}: {of:?}");
+    }
+    for agent in ["claude", "codex"] {
+        assert!(
+            seen.iter().any(|s| s.0 == agent && s.2 > 0),
+            "{agent}: no reply: {seen:?}"
+        );
+    }
 }

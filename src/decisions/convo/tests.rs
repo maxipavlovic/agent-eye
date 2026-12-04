@@ -206,3 +206,20 @@ fn a_conversation_with_no_messages_is_empty() {
     assert!(conversation(&[], &[]).is_empty());
     assert!(conversation(&[agent("", 1, 3)], &[]).is_empty());
 }
+
+#[test]
+fn a_secret_in_a_question_a_pick_or_a_note_is_masked_like_the_rest() {
+    let asked = [call(
+        "t1:0",
+        5,
+        "Use password: hunter2hunter2 for the demo?",
+        Some("token=abcdef123456abcdef"),
+        Some("my password: swordfish12345"),
+    )];
+    let turns = conversation(&[user("go", 1), agent("ok", 9, 0)], &asked);
+    let all: String = turns.iter().map(|t| t.text.as_str()).collect();
+    for secret in ["hunter2hunter2", "abcdef123456abcdef", "swordfish12345"] {
+        assert!(!all.contains(secret), "{secret}: {all}");
+    }
+    assert!(all.contains("[masked]"), "{all}");
+}

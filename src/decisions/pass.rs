@@ -24,6 +24,7 @@ use crate::model::Session;
 use crate::paths::Paths;
 use crate::summarize::mask_secrets;
 use anyhow::{Context, Result};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Most sessions read in one night.
@@ -89,38 +90,44 @@ pub fn run(
     let candidates = candidates(db, cfg, agents, now)?;
     let work = paths.home.join("work");
     std::fs::create_dir_all(&work).with_context(|| format!("creating {}", work.display()))?;
+    let night = Night {
+        db,
+        paths,
+        agents,
+        ask,
+        work,
+        now,
+    };
     let mut out = Outcome::default();
     let mut used = 0;
-    for s in candidates {
+    for (n, s) in candidates.iter().enumerate() {
+        let id = crate::util::short_id(&s.id);
         if out.read >= NIGHTLY_SESSIONS {
             out.waiting += 1;
             continue;
         }
-        match read_session(db, paths, agents, &ask, &work, &s, used, now) {
+        match night.read(s, used) {
             Ok(Step::Read { chars, written }) => {
                 used += chars;
                 out.read += 1;
                 out.written += written;
-                say(&format!(
-                    "read {} of {}, {written} items stored",
-                    crate::util::short_id(&s.id),
-                    out.read + out.waiting
-                ));
+                say(&format!("read {id}, {written} items stored"));
             }
             Ok(Step::Unchanged) => {}
             Ok(Step::Waits) => out.waiting += 1,
             Ok(Step::Failed(why)) => {
                 out.failed += 1;
-                say(&format!("{}: {why}", crate::util::short_id(&s.id)));
+                say(&format!("{id}: {why}"));
             }
             Ok(Step::Stop(why)) => {
+                // this session and every one after it wait for the next night
+                out.waiting += candidates.len() - n;
                 out.stopped = Some(why);
-                out.waiting += 1;
                 break;
             }
             Err(e) => {
                 out.failed += 1;
-                say(&format!("{}: {e:#}", crate::util::short_id(&s.id)));
+                say(&format!("{id}: {e:#}"));
             }
         }
     }
@@ -186,114 +193,103 @@ fn words(s: &str) -> String {
         .join(" ")
 }
 
-#[allow(clippy::too_many_arguments)]
-fn read_session(
-    db: &Db,
-    paths: &Paths,
-    agents: &Agents,
-    ask: &Run,
-    work: &std::path::Path,
-    s: &Session,
-    used: usize,
+/// What one night works with.
+struct Night<'a> {
+    db: &'a Db,
+    paths: &'a Paths,
+    agents: &'a Agents,
+    ask: Run,
+    /// An empty folder the agent runs in.
+    work: PathBuf,
     now: i64,
-) -> Result<Step> {
-    let Some(agent) = agents.of_session(s) else {
-        return Ok(Step::Unchanged);
-    };
-    let copy = match archive::readable(s, paths, agent.as_ref()) {
-        Ok(c) => c,
-        Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
-    };
-    let messages = agent.read_conversation(&copy.path)?;
-    // the agent's multiple-choice questions are a bonus: a transcript that gives none is read without
-    let asked = agent.asked(&copy.path).unwrap_or_default();
-    drop(copy);
-    let turns = convo::conversation(&messages, &asked);
-    let stored = items::of_session(&db.conn, &s.id)?;
-    let last_activity = s.last_activity_at.unwrap_or(0);
-    let marker = items::marker(&db.conn, &s.id)?;
-    // a conversation that got shorter than what was read (rewritten, compacted) is read again whole
-    let start = marker.map_or(0, |m| {
-        if turns.len() < m.messages {
-            0
-        } else {
-            m.messages
-        }
-    });
-    if start >= turns.len() {
-        let messages = turns.len();
-        items::set_marker(
-            &db.conn,
-            &s.id,
-            Marker {
-                messages,
+}
+
+impl Night<'_> {
+    /// Read what is new of one session, `used` characters of the night having gone already.
+    fn read(&self, s: &Session, used: usize) -> Result<Step> {
+        let Some(agent) = self.agents.of_session(s) else {
+            return Ok(Step::Unchanged);
+        };
+        let copy = match archive::readable(s, self.paths, agent.as_ref()) {
+            Ok(c) => c,
+            Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
+        };
+        let messages = agent.read_conversation(&copy.path)?;
+        // the agent's multiple-choice questions are a bonus: a transcript that gives none is read without
+        let asked = agent.asked(&copy.path).unwrap_or_default();
+        drop(copy);
+        let turns = convo::conversation(&messages, &asked);
+        let conn = &self.db.conn;
+        let stored = items::of_session(conn, &s.id)?;
+        let last_activity = s.last_activity_at.unwrap_or(0);
+        // a conversation that got shorter than what was read (rewritten, compacted) is read again whole
+        let start = match items::marker(conn, &s.id)? {
+            Some(m) if turns.len() >= m.messages => m.messages,
+            _ => 0,
+        };
+        if start >= turns.len() {
+            let marker = Marker {
+                messages: turns.len(),
                 at: last_activity,
-            },
-        )?;
-        return Ok(Step::Unchanged);
-    }
-    let end = part(&turns, start);
-    let chars: usize = (start..end).map(|i| convo::len_of(i, &turns[i])).sum();
-    if used > 0 && used + chars > NIGHTLY_CHARS {
-        return Ok(Step::Waits);
-    }
-    let read = &turns[start..end];
-    let before = (start > 0).then(|| items::previous(&stored));
-    let title = mask_secrets(&crate::pick::session_title(s));
-    let input = prompt::input(&title, before.as_ref(), read, start);
-    let schema = prompt::schema();
-    let reply = match ask.agent.ask(&HeadlessRequest {
-        model: &ask.model,
-        effort: ask.effort,
-        system: prompt::SYSTEM,
-        input: &input,
-        schema: &schema,
-        work_dir: work,
-        timeout: TIMEOUT,
-    }) {
-        Ok(r) => r,
-        Err(e) => return Ok(Step::Stop(format!("{e:#}"))),
-    };
-    let answer = match Answer::parse(&reply.output) {
-        Ok(a) => a,
-        Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
-    };
-    let as_of = read.iter().rev().find_map(|t| t.ts).unwrap_or(now);
-    let said_at = |quote: &str| {
-        let quote = words(quote);
-        (!quote.is_empty())
-            .then(|| {
-                read.iter()
-                    .filter(|t| t.who == Who::User)
-                    .find(|t| words(&t.text).contains(&quote))
-                    .and_then(|t| t.ts)
-            })
-            .flatten()
-    };
-    let rows = items::merge(
-        &stored,
-        &answer,
-        &Dates {
+            };
+            items::set_marker(conn, &s.id, marker)?;
+            return Ok(Step::Unchanged);
+        }
+        let end = part(&turns, start);
+        let chars: usize = (start..end).map(|i| convo::len_of(i, &turns[i])).sum();
+        if used > 0 && used + chars > NIGHTLY_CHARS {
+            return Ok(Step::Waits);
+        }
+        let read = &turns[start..end];
+        let before = (start > 0).then(|| items::previous(&stored));
+        let title = mask_secrets(&crate::pick::session_title(s));
+        let input = prompt::input(&title, before.as_ref(), read, start);
+        let schema = prompt::schema();
+        let reply = match self.ask.agent.ask(&HeadlessRequest {
+            model: &self.ask.model,
+            effort: self.ask.effort,
+            system: prompt::SYSTEM,
+            input: &input,
+            schema: &schema,
+            work_dir: &self.work,
+            timeout: TIMEOUT,
+        }) {
+            Ok(r) => r,
+            Err(e) => return Ok(Step::Stop(format!("{e:#}"))),
+        };
+        let answer = match Answer::parse(&reply.output) {
+            Ok(a) => a,
+            Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
+        };
+        let said_at = |quote: &str| {
+            let quote = words(quote);
+            if quote.is_empty() {
+                return None;
+            }
+            let users = read.iter().filter(|t| t.who == Who::User);
+            users
+                .filter(|t| words(&t.text).contains(&quote))
+                .find_map(|t| t.ts)
+        };
+        let dates = Dates {
             said_at: &said_at,
-            as_of,
-        },
-    );
-    let tx = db.conn.unchecked_transaction()?;
-    items::put(&tx, &s.id, &rows)?;
-    items::set_marker(
-        &tx,
-        &s.id,
-        Marker {
+            as_of: read.iter().rev().find_map(|t| t.ts).unwrap_or(self.now),
+        };
+        let rows = items::merge(&stored, &answer, &dates);
+        let tx = conn.unchecked_transaction()?;
+        items::put(&tx, &s.id, &rows)?;
+        let marker = Marker {
             messages: end,
             // while a part waits, the session stays due
             at: if end == turns.len() { last_activity } else { 0 },
-        },
-    )?;
-    tx.commit()?;
-    Ok(Step::Read {
-        chars,
-        written: rows.len(),
-    })
+        };
+        items::set_marker(&tx, &s.id, marker)?;
+        tx.commit()?;
+        Ok(Step::Read {
+            chars,
+            written: rows.len(),
+        })
+    }
 }
 
 #[cfg(test)]

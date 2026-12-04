@@ -540,6 +540,20 @@ fn sessions(e: &mut Env, n: usize, lines: &[(char, &str)]) {
 }
 
 #[test]
+fn when_the_agent_cannot_be_asked_the_session_and_every_one_after_it_wait() {
+    let mut e = Env::new();
+    sessions(&mut e, 3, &[('u', "pick one"), ('a', "ok")]);
+    e.agent.breaks(Some(Break::Fail));
+    let out = e.run();
+    assert_eq!((out.read, out.waiting, out.failed), (0, 3, 0));
+    assert_eq!(
+        e.agent.calls().len(),
+        1,
+        "the night stops at the first refusal"
+    );
+}
+
+#[test]
 fn a_night_reads_at_most_thirty_sessions_newest_first_and_the_rest_wait() {
     let mut e = Env::new();
     sessions(
