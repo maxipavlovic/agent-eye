@@ -716,12 +716,18 @@ fn the_sessions_a_pass_leaves_out() {
     set("UPDATE session SET kind='history_only' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
     set("UPDATE session SET kind=NULL WHERE id=?1", 0);
+    let at = |weeks: i64, days: i64| START + weeks * 7 * DAY + days * DAY;
+    let on = |e: &Env, now: i64| candidates(&e.db, &e.cfg, &e.agents(), now).unwrap().len();
     assert_eq!(
-        candidates(&e.db, &e.cfg, &e.agents(), START + 13 * 7 * DAY)
-            .unwrap()
-            .len(),
-        0,
-        "older than twelve weeks"
+        on(&e, at(LOOKBACK_WEEKS, 0)),
+        1,
+        "the last day of the lookback"
+    );
+    assert_eq!(on(&e, at(LOOKBACK_WEEKS, 1)), 0, "older than the lookback");
+    assert_eq!(LOOKBACK_WEEKS, 12, "docs/decisions.md says twelve weeks");
+    assert_eq!(
+        NIGHTLY_SESSIONS, 30,
+        "docs/decisions.md says thirty sessions"
     );
     set("UPDATE session SET agent='codex' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
