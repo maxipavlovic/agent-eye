@@ -189,15 +189,9 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
     // user's own session and none of the others
     cfg.summary.model = "sonnet".into();
     db.conn.execute("DELETE FROM decision_state", []).unwrap();
-    let read = agent_eye::decisions::pass::run(
-        &db,
-        &paths,
-        &cfg,
-        &agents,
-        1_793_600_000_000,
-        &mut |_| {},
-    )
-    .unwrap();
+    let read =
+        agent_eye::decisions::pass::run(&db, &paths, &cfg, &agents, 1_793_600_000_000, &mut |_| {})
+            .unwrap();
     assert_eq!(read.read, 1, "{read:?}");
     for gone in ["mark-excluded", "mark-temp", "mark-later", "mark-headless"] {
         assert!(!log(gone), "the decisions pass was asked about {gone}");

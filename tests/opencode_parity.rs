@@ -377,7 +377,11 @@ fn an_answer_that_breaks_the_schema_twice_is_an_error_and_a_named_model_is_used(
 fn the_models_opencode_lists_come_free_ones_first_and_are_asked_for_once() {
     let w = asking(GOOD, GOOD);
     let oc = w.adapter();
-    let listed = ["opencode/big-free", "opencode/x-flash-free", "anthropic/claude-sonnet-4-5"];
+    let listed = [
+        "opencode/big-free",
+        "opencode/x-flash-free",
+        "anthropic/claude-sonnet-4-5",
+    ];
     assert_eq!(oc.listed_models(), listed);
     assert_eq!(oc.listed_models(), listed);
     let asked = w.calls().iter().filter(|c| c.starts_with("models")).count();

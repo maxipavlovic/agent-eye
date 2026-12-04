@@ -437,12 +437,48 @@ mod tests {
             .collect();
         let only = |why: &str| format!("summaries only: {why}");
         let want: Vec<(&str, &str, bool, bool, String)> = vec![
-            ("Claude Code · haiku", "", true, false, only("decisions need a stronger model")),
-            ("Claude Code · sonnet", "sonnet", false, true, "summaries and decisions".into()),
-            ("Claude Code · opus", "opus", false, false, only("decisions not checked with this model yet")),
-            ("Codex CLI · gpt-6-luna", "", false, false, only("decisions need a stronger model")),
-            ("Codex CLI · gpt-5.6-luna", "gpt-5.6-luna", false, false, only("decisions not checked with this model yet")),
-            ("Codex CLI · gpt-5.6-terra", "gpt-5.6-terra", false, true, "summaries and decisions".into()),
+            (
+                "Claude Code · haiku",
+                "",
+                true,
+                false,
+                only("decisions need a stronger model"),
+            ),
+            (
+                "Claude Code · sonnet",
+                "sonnet",
+                false,
+                true,
+                "summaries and decisions".into(),
+            ),
+            (
+                "Claude Code · opus",
+                "opus",
+                false,
+                false,
+                only("decisions not checked with this model yet"),
+            ),
+            (
+                "Codex CLI · gpt-6-luna",
+                "",
+                false,
+                false,
+                only("decisions need a stronger model"),
+            ),
+            (
+                "Codex CLI · gpt-5.6-luna",
+                "gpt-5.6-luna",
+                false,
+                false,
+                only("decisions not checked with this model yet"),
+            ),
+            (
+                "Codex CLI · gpt-5.6-terra",
+                "gpt-5.6-terra",
+                false,
+                true,
+                "summaries and decisions".into(),
+            ),
         ];
         let want: Vec<_> = want
             .into_iter()
@@ -454,7 +490,10 @@ mod tests {
         assert_eq!(m["options"][3]["default"], true);
         // the pass is off with the defaults, and the gear says why
         assert_eq!(m["decisions"]["on"], false);
-        assert!(m["decisions"]["text"].as_str().unwrap().starts_with("Off: "));
+        assert!(m["decisions"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Off: "));
     }
 
     #[tokio::test]
@@ -479,9 +518,15 @@ mod tests {
             .collect();
         assert_eq!(selected, ["Codex CLI · gpt-5.6-terra"]);
         assert_eq!(s["summary.model"]["decisions"]["on"], true);
-        assert!(s["summary.model"]["decisions"]["text"].as_str().unwrap().starts_with("On: "));
+        assert!(s["summary.model"]["decisions"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("On: "));
         let text = std::fs::read_to_string(config_path(&e)).unwrap();
-        assert!(text.contains("agent = \"codex\"") && text.contains("model = \"gpt-5.6-terra\""), "{text}");
+        assert!(
+            text.contains("agent = \"codex\"") && text.contains("model = \"gpt-5.6-terra\""),
+            "{text}"
+        );
         // the agent's own default is an empty model; an empty agent is the first one followed
         let (st, v) = post(&e, json!({"summary.agent": "", "summary.model": ""})).await;
         assert_eq!(st, StatusCode::OK, "{v}");
@@ -500,7 +545,10 @@ mod tests {
         let e = env();
         two_agents(&e);
         let (_, v) = call(&e, req("GET", "/api/settings", None)).await;
-        let options = v["settings"]["summary.model"]["options"].as_array().unwrap().clone();
+        let options = v["settings"]["summary.model"]["options"]
+            .as_array()
+            .unwrap()
+            .clone();
         assert!(options.len() >= 6);
         for o in options {
             let (agent, model) = (o["agent"].as_str().unwrap(), o["value"].as_str().unwrap());

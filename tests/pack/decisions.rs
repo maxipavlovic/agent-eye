@@ -5,7 +5,10 @@ use agent_eye::decisions::items::{self, Item, Kind, Marker, Status};
 const FIXTURE: &str = include_str!("../fixtures/claude-asked.jsonl");
 const SESSION: &str = "ffffffff-0000-4000-8000-000000000006";
 
-fn found(h: &Home) -> (Vec<(String, String, String, i64)>, Option<Marker>) {
+/// The items of the session as (key, status, quote, time), and how far it was read.
+type Found = (Vec<(String, String, String, i64)>, Option<Marker>);
+
+fn found(h: &Home) -> Found {
     let db = Db::open(&h.eye_home().join("eye.db")).unwrap();
     let rows = items::of_session(&db.conn, SESSION)
         .unwrap()
@@ -43,7 +46,15 @@ fn the_decisions_and_questions_found_in_a_session_and_how_far_it_was_read_travel
         ],
     )
     .unwrap();
-    items::set_marker(&db.conn, SESSION, Marker { messages: 9, at: 77 }).unwrap();
+    items::set_marker(
+        &db.conn,
+        SESSION,
+        Marker {
+            messages: 9,
+            at: 77,
+        },
+    )
+    .unwrap();
     drop(db);
     let here = found(&a);
     assert_eq!(here.0.len(), 4);

@@ -34,7 +34,9 @@ fn what_stands_is_listed_newest_first_and_an_earlier_state_or_a_settled_question
     assert_eq!(keys(decided(&all)), ["d3", "d1", "d2"]);
     assert_eq!(keys(open(&all)), ["q1", "q3"]);
     assert!(decided(&[]).is_empty() && open(&[]).is_empty());
-    assert!(all.iter().all(|i| i.kind == Kind::Decision || i.kind == Kind::Question));
+    assert!(all
+        .iter()
+        .all(|i| i.kind == Kind::Decision || i.kind == Kind::Question));
 }
 
 #[test]
@@ -57,7 +59,10 @@ fn eye_show_lists_the_decisions_and_the_questions_that_were_open_with_their_date
     );
     assert!(lines(&[], NOW).is_empty());
     // a text with a control character cannot reach the terminal
-    let lines = lines(&[item("d1", "bad \u{1b}[2J text", Status::Accepted, 0)], NOW);
+    let lines = lines(
+        &[item("d1", "bad \u{1b}[2J text", Status::Accepted, 0)],
+        NOW,
+    );
     assert!(!lines.join("").contains('\u{1b}'));
 }
 

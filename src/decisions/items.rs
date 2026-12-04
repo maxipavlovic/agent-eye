@@ -151,7 +151,10 @@ pub struct Answer {
 }
 
 fn one_line(s: &str) -> String {
-    head_chars(&s.split_whitespace().collect::<Vec<_>>().join(" "), TEXT_CAP)
+    head_chars(
+        &s.split_whitespace().collect::<Vec<_>>().join(" "),
+        TEXT_CAP,
+    )
 }
 
 impl Answer {
@@ -167,7 +170,10 @@ impl Answer {
         let said = |v: &Value, decision: bool| -> Option<Said> {
             let text = one_line(v.get("text")?.as_str()?);
             let status = if decision {
-                Some(Status::parse(v.get("status")?.as_str()?).filter(|s| s.kind() == Kind::Decision)?)
+                Some(
+                    Status::parse(v.get("status")?.as_str()?)
+                        .filter(|s| s.kind() == Kind::Decision)?,
+                )
             } else {
                 None
             };
@@ -245,10 +251,7 @@ pub fn merge(stored: &[Item], answer: &Answer, dates: &Dates) -> Vec<Item> {
             continue;
         }
         let current = stored.iter().find(|i| {
-            i.kind == Kind::Decision
-                && i.is_current()
-                && !taken.contains(&i.key)
-                && same(i, said)
+            i.kind == Kind::Decision && i.is_current() && !taken.contains(&i.key) && same(i, said)
         });
         let at = (dates.said_at)(&said.quote).unwrap_or(dates.as_of);
         match current {
@@ -430,7 +433,10 @@ fn query(conn: &Connection, sid: Option<&str>) -> Result<Vec<(String, Item)>> {
 
 /// Every item of one session, earlier states included, in the order they were found.
 pub fn of_session(conn: &Connection, sid: &str) -> Result<Vec<Item>> {
-    Ok(query(conn, Some(sid))?.into_iter().map(|(_, i)| i).collect())
+    Ok(query(conn, Some(sid))?
+        .into_iter()
+        .map(|(_, i)| i)
+        .collect())
 }
 
 /// Every item of every session, with the session's id.
@@ -447,7 +453,8 @@ pub struct Marker {
 }
 
 pub fn marker(conn: &Connection, sid: &str) -> Result<Option<Marker>> {
-    let mut st = conn.prepare_cached("SELECT messages, at FROM decision_state WHERE session_id=?1")?;
+    let mut st =
+        conn.prepare_cached("SELECT messages, at FROM decision_state WHERE session_id=?1")?;
     let mut rows = st.query([sid])?;
     Ok(match rows.next()? {
         Some(r) => Some(Marker {

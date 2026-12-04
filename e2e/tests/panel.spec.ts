@@ -39,6 +39,44 @@ test.describe('panel', () => {
     }
   });
 
+  test('DECIDED and STILL OPEN list what the nightly pass found, newest first, with your words under each, and Needs you says why', async ({ board, eye }) => {
+    await card(board, /Retry failed webhook/).click();
+    // the open questions are part of why the card is in Needs you, said under its next step
+    await expect(board.locator('.page .qopen')).toHaveText('2 questions still open');
+    const decided = board.locator('#decided');
+    const head = decided.getByRole('button', { name: /^DECIDED/ });
+    await expect(head).toContainText('4');
+    await expect(decided.locator('.dfound')).toHaveCount(0);
+    await head.click();
+    const said: Array<[title: string, status: string | null, quote: string]> = [
+      ['Retry on every 4xx response', 'rejected', 'no, only 408 and 429'],
+      ['Page the on-call after the last retry', 'deferred', 'later, once the dashboard exists'],
+      ['Keep failed deliveries for 30 days', null, 'yes, 30 days is fine for the audit trail'],
+      ['Retry with exponential backoff, capped at one hour', null, 'exponential, capped at an hour'],
+    ];
+    const rows = decided.locator('.dfound li');
+    await expect(rows).toHaveCount(4);
+    for (const [i, [title, status, quote]] of said.entries()) {
+      await expect(rows.nth(i).locator('b')).toContainText(title);
+      await expect(rows.nth(i).locator('.dstat')).toHaveCount(status ? 1 : 0);
+      if (status) await expect(rows.nth(i).locator('.dstat')).toHaveText(status);
+      await expect(rows.nth(i).locator('.dquote')).toHaveText(quote);
+    }
+    const open = board.locator('#stillopen');
+    await expect(open.getByRole('button', { name: /^STILL OPEN/ })).toContainText('2');
+    await open.getByRole('button', { name: /^STILL OPEN/ }).click();
+    await expect(open.locator('.dfound li b')).toHaveText(['How many retries before giving up?', 'Who owns the dead-letter table?']);
+    await expect(open.locator('.dnote')).toContainText('Open as of the date shown');
+    // an earlier state of a reversed decision and a settled question are kept and shown nowhere
+    const detail = await eye.api(`/api/cards/${sid(3)}`);
+    const found = detail.streams.filter((s: { kind: string }) => s.kind === 'decision' || s.kind === 'question');
+    expect(found.map((s: { key: string }) => s.key).sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'q1', 'q2', 'q3']);
+    expect(detail.open_questions).toEqual({ count: 2, text: '2 questions still open' });
+    // and nothing of it is on the board's card
+    await board.keyboard.press('Escape');
+    await expect(card(board, /Retry failed webhook/)).not.toContainText('still open');
+  });
+
   test('D moves the open session to Done', async ({ board, eye }) => {
     await card(board, /Retry failed webhook/).click();
     await expect(board.getByRole('heading', { level: 2, name: /Retry failed webhook/ })).toBeVisible();

@@ -311,6 +311,7 @@ fn main() -> Result<()> {
     reminders(&db)?;
     outputs(&db)?;
     asked(&db)?;
+    found(&db)?;
     usage(&db)?;
     tools(&db)?;
     loose(&db)?;
@@ -623,6 +624,89 @@ fn asked(db: &Db) -> Result<()> {
     let id = sid(2);
     agent_eye::asked::store::record(&db.conn, &id, &items, true)?;
     agent_eye::db::fts_write(&db.conn, &id, "", "", false, 8_000, 8_000)?;
+    Ok(())
+}
+
+/// What the nightly pass found in the webhook session: three decisions (one left for later, one turned
+/// down), an earlier state of a decision that was reversed (kept, and shown nowhere), a question that
+/// was settled and two that are still open.
+fn found(db: &Db) -> Result<()> {
+    use agent_eye::decisions::items::{put, Item, Kind, Status};
+    let item = |kind, key: &str, text: &str, status, quote: &str, ago: i64| Item {
+        kind,
+        key: key.into(),
+        text: text.into(),
+        quote: quote.into(),
+        status,
+        at: NOW_MS - ago,
+    };
+    let items = [
+        item(
+            Kind::Decision,
+            "d1",
+            "Retry with exponential backoff, capped at one hour",
+            Status::Accepted,
+            "exponential, capped at an hour",
+            3 * DAY,
+        ),
+        item(
+            Kind::Decision,
+            "d2",
+            "Keep failed deliveries for 30 days",
+            Status::Accepted,
+            "yes, 30 days is fine for the audit trail",
+            3 * DAY - HOUR,
+        ),
+        item(
+            Kind::Decision,
+            "d3",
+            "Page the on-call after the last retry",
+            Status::Deferred,
+            "later, once the dashboard exists",
+            2 * DAY,
+        ),
+        item(
+            Kind::Decision,
+            "d4",
+            "Retry on every 4xx response",
+            Status::Rejected,
+            "no, only 408 and 429",
+            DAY,
+        ),
+        item(
+            Kind::Decision,
+            "d4~1",
+            "Retry on every 4xx response",
+            Status::Superseded,
+            "retry them all",
+            2 * DAY,
+        ),
+        item(
+            Kind::Question,
+            "q1",
+            "How many retries before giving up?",
+            Status::Open,
+            "how many attempts should we allow",
+            5 * HOUR,
+        ),
+        item(
+            Kind::Question,
+            "q2",
+            "Who owns the dead-letter table?",
+            Status::Open,
+            "who looks at the dead-letter table",
+            5 * HOUR,
+        ),
+        item(
+            Kind::Question,
+            "q3",
+            "Which queue library?",
+            Status::Resolved,
+            "which queue library",
+            2 * DAY,
+        ),
+    ];
+    put(&db.conn, &sid(2), &items)?;
     Ok(())
 }
 

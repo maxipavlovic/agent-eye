@@ -37,6 +37,16 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     // the section in the middle of the panel, clear of its top bar, so every question is in the shot
     await p.locator('#asked').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   },
+  // the same panel with DECIDED and STILL OPEN open, and the questions still open said in Needs you
+  decided: async (p) => {
+    await card(p, /Retry failed webhook/).click();
+    await expect(p.getByRole('heading', { level: 2, name: /Retry failed webhook/ })).toBeVisible();
+    await p.getByRole('button', { name: /^DECIDED/ }).click();
+    await p.getByRole('button', { name: /^STILL OPEN/ }).click();
+    await expect(p.getByText('Retry on every 4xx response')).toBeVisible();
+    await expect(p.getByText('2 questions still open')).toBeVisible();
+    await p.locator('#decided').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  },
   menu: async (p) => {
     // a card that is fully in view at 1000 px, so the click does not scroll the lanes
     await card(p, /Fix stale tokens/).click({ button: 'right' });
@@ -61,7 +71,7 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await p.getByRole('button', { name: 'Settings', exact: true }).click();
     await panel.getByRole('button', { name: /^LOOK/ }).click();
     await panel.getByRole('button', { name: /^SUMMARIES/ }).click();
-    await panel.getByRole('combobox', { name: 'MODEL FOR SUMMARIES' }).selectOption({ label: 'Other…' });
+    await panel.getByRole('combobox', { name: 'AGENT · MODEL' }).selectOption({ label: 'Other…' });
     await expect(panel.getByRole('textbox', { name: 'MODEL NAME' })).toBeFocused();
   },
   // STARTED BY PROGRAMS open: a quiet switch for each program origin the fixture has, with its counts

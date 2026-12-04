@@ -88,7 +88,10 @@ fn a_session_too_long_to_read_whole_has_its_replies_cut_shorter() {
     let whole = build(&messages, &[], AGENT_CAP);
     assert!(rendered_len(&whole) > LONG_CHARS);
     let turns = conversation(&messages, &[]);
-    assert!(turns.iter().filter(|t| t.who == Who::Agent).all(|t| t.text.chars().count() <= LONG_AGENT_CAP + 5));
+    assert!(turns
+        .iter()
+        .filter(|t| t.who == Who::Agent)
+        .all(|t| t.text.chars().count() <= LONG_AGENT_CAP + 5));
     // under the limit the longer cap stays
     let few = conversation(&messages[..20], &[]);
     assert_eq!(few[1].text.chars().count(), AGENT_CAP);
@@ -106,26 +109,48 @@ fn the_length_of_a_turn_is_what_the_model_is_sent_for_it() {
 fn the_questions_the_agent_asked_and_your_picks_come_before_the_words_of_its_turn() {
     let messages = [
         user("set up the demo", 10),
-        agent("Two questions first. Which store? ... Done, tests pass. Ship it?", 30, 5),
+        agent(
+            "Two questions first. Which store? ... Done, tests pass. Ship it?",
+            30,
+            5,
+        ),
         user("yes", 40),
     ];
     let asked = [
-        call("t1:0", 15, "Where should the tokens live?", Some("OS keychain"), None),
-        call("t1:1", 15, "Which checks?", Some("Unit tests; Lint"), Some("skip smoke")),
+        call(
+            "t1:0",
+            15,
+            "Where should the tokens live?",
+            Some("OS keychain"),
+            None,
+        ),
+        call(
+            "t1:1",
+            15,
+            "Which checks?",
+            Some("Unit tests; Lint"),
+            Some("skip smoke"),
+        ),
     ];
     let turns = conversation(&messages, &asked);
     assert_eq!(
         texts(&turns),
         [
             (Who::User, "set up the demo"),
-            (Who::Agent, "[asks the user] Where should the tokens live? | Which checks?"),
+            (
+                Who::Agent,
+                "[asks the user] Where should the tokens live? | Which checks?"
+            ),
             (
                 Who::User,
                 "[answer to the agent's question] User has answered your questions: \
                  \"Where should the tokens live?\"=\"OS keychain\", \
                  \"Which checks?\"=\"Unit tests; Lint\" user notes: skip smoke."
             ),
-            (Who::Agent, "Two questions first. Which store? ... Done, tests pass. Ship it?"),
+            (
+                Who::Agent,
+                "Two questions first. Which store? ... Done, tests pass. Ship it?"
+            ),
             (Who::User, "yes"),
         ]
     );
@@ -139,7 +164,11 @@ fn a_question_nobody_answered_is_only_asked_and_a_turned_down_one_says_so() {
     declined.status = AskedStatus::Declined;
     declined.answers.clear();
     let asked = [call("t1:0", 15, "Ship it?", None, None), declined];
-    let messages = [user("go", 10), agent("Waiting on you.", 20, 0), agent("Asked again.", 30, 0)];
+    let messages = [
+        user("go", 10),
+        agent("Waiting on you.", 20, 0),
+        agent("Asked again.", 30, 0),
+    ];
     let turns = conversation(&messages, &asked);
     assert_eq!(
         texts(&turns),
@@ -150,7 +179,10 @@ fn a_question_nobody_answered_is_only_asked_and_a_turned_down_one_says_so() {
                 Who::Agent,
                 "[asks the user] Ship it?\nWaiting on you.\n[asks the user] Rename the module?"
             ),
-            (Who::User, "[answer to the agent's question] The user turned the question down."),
+            (
+                Who::User,
+                "[answer to the agent's question] The user turned the question down."
+            ),
             (Who::Agent, "Asked again."),
         ]
     );
@@ -162,7 +194,10 @@ fn a_question_after_the_last_reply_still_ends_the_conversation() {
     let turns = conversation(&[user("go", 1), agent("ok", 2, 0)], &asked);
     assert_eq!(
         texts(&turns),
-        [(Who::User, "go"), (Who::Agent, "ok\n[asks the user] Which one?")]
+        [
+            (Who::User, "go"),
+            (Who::Agent, "ok\n[asks the user] Which one?")
+        ]
     );
 }
 

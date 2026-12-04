@@ -18,7 +18,6 @@ pub mod shown;
 
 use crate::agents::AskedStatus;
 use crate::asked::{self, Stored};
-use items::{Kind, Status};
 use crate::clock::signals::left_out;
 use crate::config::Config;
 use crate::db::Db;
@@ -27,6 +26,7 @@ use crate::search::query;
 use crate::usage::report::project_label;
 use crate::util::{fmt_day, home_rel, printable, short_id};
 use anyhow::{bail, Result};
+use items::{Kind, Status};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

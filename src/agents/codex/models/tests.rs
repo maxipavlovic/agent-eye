@@ -23,7 +23,9 @@ fn a_cache_in_another_shape_lists_nothing() {
     }
     // an array on its own, as an older Codex may keep it, and models with no priority
     assert_eq!(
-        parse(r#"[{"slug": "b", "visibility": "list"}, {"slug": "a", "visibility": "list", "priority": 1}]"#),
+        parse(
+            r#"[{"slug": "b", "visibility": "list"}, {"slug": "a", "visibility": "list", "priority": 1}]"#
+        ),
         ["a", "b"]
     );
 }

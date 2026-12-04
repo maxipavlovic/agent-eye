@@ -102,9 +102,7 @@ pub fn covers(agent: &dyn Agent, model: &str) -> Covers {
 
 /// The pair that passed, if this is one.
 pub fn passed(agent: &str, model: &str) -> Option<&'static Passed> {
-    PASSED
-        .iter()
-        .find(|p| p.agent == agent && p.model == model)
+    PASSED.iter().find(|p| p.agent == agent && p.model == model)
 }
 
 /// What the pass runs with.
@@ -163,7 +161,11 @@ pub struct Pick {
 impl Pick {
     /// `Claude Code · sonnet`; `Claude Code · default` for an agent that names no model.
     pub fn label(&self) -> String {
-        let model = if self.model.is_empty() { "default" } else { &self.model };
+        let model = if self.model.is_empty() {
+            "default"
+        } else {
+            &self.model
+        };
         format!("{} · {model}", self.agent_name)
     }
 
@@ -236,7 +238,11 @@ pub fn picks(cfg: &Config, agents: &Agents) -> Vec<Pick> {
                 agent: agent.id().to_string(),
                 agent_name: agent.name().to_string(),
                 covers: covers(agent.as_ref(), &model),
-                value: if is_default { String::new() } else { model.clone() },
+                value: if is_default {
+                    String::new()
+                } else {
+                    model.clone()
+                },
                 model,
                 default: is_default,
                 selected,

@@ -55,7 +55,10 @@ pub struct Outcome {
 /// What came of one session.
 enum Step {
     /// A model read this many characters and these rows were written.
-    Read { chars: usize, written: usize },
+    Read {
+        chars: usize,
+        written: usize,
+    },
     /// Nothing new to read.
     Unchanged,
     /// It does not fit in what is left of the night.
@@ -177,7 +180,10 @@ fn part(turns: &[Turn], start: usize) -> usize {
 
 /// The words of a text as a quote is looked for in it: lower case, one space between words.
 fn words(s: &str) -> String {
-    s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+    s.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -207,7 +213,13 @@ fn read_session(
     let last_activity = s.last_activity_at.unwrap_or(0);
     let marker = items::marker(&db.conn, &s.id)?;
     // a conversation that got shorter than what was read (rewritten, compacted) is read again whole
-    let start = marker.map_or(0, |m| if turns.len() < m.messages { 0 } else { m.messages });
+    let start = marker.map_or(0, |m| {
+        if turns.len() < m.messages {
+            0
+        } else {
+            m.messages
+        }
+    });
     if start >= turns.len() {
         let messages = turns.len();
         items::set_marker(
@@ -258,7 +270,14 @@ fn read_session(
             })
             .flatten()
     };
-    let rows = items::merge(&stored, &answer, &Dates { said_at: &said_at, as_of });
+    let rows = items::merge(
+        &stored,
+        &answer,
+        &Dates {
+            said_at: &said_at,
+            as_of,
+        },
+    );
     let tx = db.conn.unchecked_transaction()?;
     items::put(&tx, &s.id, &rows)?;
     items::set_marker(

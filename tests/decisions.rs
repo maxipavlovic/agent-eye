@@ -47,20 +47,26 @@ impl Night {
         };
         let text = [
             line("user", 0, r#""use the keychain for tokens""#),
-            line("assistant", 1, r#"[{"type":"text","text":"Done. Who rotates the key?"}]"#),
+            line(
+                "assistant",
+                1,
+                r#"[{"type":"text","text":"Done. Who rotates the key?"}]"#,
+            ),
         ]
         .join("\n");
         std::fs::write(dir.join(format!("{SID}.jsonl")), text + "\n").unwrap();
         let bin = tmp.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("claude"), format!("#!/bin/sh\n{STUB}\n")).unwrap();
-        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
         std::env::set_var("EYE_CLAUDE_BIN", bin.join("claude"));
         let paths = Paths {
             home: tmp.path().join("eye"),
         };
         paths.ensure_home().unwrap();
-        let mut cfg = Config::parse(&format!("[agents]\nenabled = [\"claude\"]\n{summary}")).unwrap();
+        let mut cfg =
+            Config::parse(&format!("[agents]\nenabled = [\"claude\"]\n{summary}")).unwrap();
         cfg.override_agent_dir("claude", claude);
         let mut db = Db::open(&paths.db_path()).unwrap();
         scan(&mut db, &cfg, false).unwrap();
@@ -94,7 +100,10 @@ impl Drop for Night {
 }
 
 fn reads_whole_sessions(prompts: &[String]) -> usize {
-    prompts.iter().filter(|p| p.starts_with("SESSION: ")).count()
+    prompts
+        .iter()
+        .filter(|p| p.starts_with("SESSION: "))
+        .count()
 }
 
 #[test]
@@ -104,11 +113,16 @@ fn the_nightly_round_reads_whole_sessions_when_the_pair_that_writes_summaries_pa
     round(&n.paths, &cfg);
     let prompts = n.prompts();
     assert_eq!(reads_whole_sessions(&prompts), 1, "{prompts:?}");
-    assert!(prompts.iter().any(|p| p.contains("### USER (message 1)\nuse the keychain for tokens")));
+    assert!(prompts
+        .iter()
+        .any(|p| p.contains("### USER (message 1)\nuse the keychain for tokens")));
     assert_eq!(
         n.found(),
         [
-            ("Keep tokens in the OS keychain".to_string(), "accepted".to_string()),
+            (
+                "Keep tokens in the OS keychain".to_string(),
+                "accepted".to_string()
+            ),
             ("Who rotates the key?".to_string(), "open".to_string()),
         ]
     );
@@ -134,7 +148,11 @@ fn summaries_off_stops_the_corrections_check_and_the_decisions_pass_alike() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (n, cfg) = Night::new("[summary]\nenabled = false\nmodel = \"sonnet\"\n");
     round(&n.paths, &cfg);
-    assert!(n.prompts().is_empty(), "something was sent: {:?}", n.prompts());
+    assert!(
+        n.prompts().is_empty(),
+        "something was sent: {:?}",
+        n.prompts()
+    );
     assert!(n.found().is_empty());
 }
 
@@ -161,25 +179,45 @@ fn what_the_pass_reads_of_a_real_transcript_is_words_and_questions_and_nothing_e
     let turns = convo::conversation(&messages, &asked);
     let text = turns
         .iter()
-        .map(|t| format!("{}: {}", if t.who == Who::User { "user" } else { "agent" }, t.text))
+        .map(|t| {
+            format!(
+                "{}: {}",
+                if t.who == Who::User { "user" } else { "agent" },
+                t.text
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
     // what you typed and what the agent said
     assert!(text.starts_with("user: set the demo up\n"), "{text}");
     assert!(text.contains("agent: A few choices first."), "{text}");
     // the agent's questions, and your picks as the agent's tool gave them
-    assert!(text.contains("[asks the user] Where should the demo keep its tokens?"), "{text}");
+    assert!(
+        text.contains("[asks the user] Where should the demo keep its tokens?"),
+        "{text}"
+    );
     assert!(
         text.contains("\"Where should the demo keep its tokens?\"=\"OS keychain\""),
         "{text}"
     );
-    assert!(text.contains("The user turned the question down."), "{text}");
+    assert!(
+        text.contains("The user turned the question down."),
+        "{text}"
+    );
     // each question is asked before it is answered
     let ask = text.find("[asks the user] Where should").unwrap();
-    let answer = text.find("[answer to the agent's question] User has answered").unwrap();
+    let answer = text
+        .find("[answer to the agent's question] User has answered")
+        .unwrap();
     assert!(ask < answer);
     // no tool call, no tool result, no id: the transcript is longer than what is read of it
-    for never in ["toolu_", "tool_use", "tool_result", "AskUserQuestion", "toolUseResult"] {
+    for never in [
+        "toolu_",
+        "tool_use",
+        "tool_result",
+        "AskUserQuestion",
+        "toolUseResult",
+    ] {
         assert!(!text.contains(never), "{never}");
     }
     assert!(turns.len() >= 6, "{}", turns.len());

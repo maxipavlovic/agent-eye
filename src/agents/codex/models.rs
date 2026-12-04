@@ -31,7 +31,12 @@ pub fn parse(text: &str) -> Vec<String> {
         .filter(|m| m.get("visibility").and_then(Value::as_str) == Some("list"))
         .filter_map(|m| {
             let slug = m.get("slug")?.as_str()?;
-            Some((m.get("priority").and_then(Value::as_i64).unwrap_or(i64::MAX), slug))
+            Some((
+                m.get("priority")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX),
+                slug,
+            ))
         })
         .collect();
     listed.sort_by_key(|(priority, _)| *priority);

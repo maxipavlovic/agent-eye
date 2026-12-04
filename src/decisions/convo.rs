@@ -129,7 +129,13 @@ fn groups(asked: &[Asked]) -> Vec<Group<'_>> {
                 g.ts = g.ts.min(a.ts);
                 g.items.push(a);
             }
-            None => out.push((call, Group { ts: a.ts, items: vec![a] })),
+            None => out.push((
+                call,
+                Group {
+                    ts: a.ts,
+                    items: vec![a],
+                },
+            )),
         }
     }
     let mut groups: Vec<Group> = out.into_iter().map(|(_, g)| g).collect();
@@ -140,7 +146,11 @@ fn groups(asked: &[Asked]) -> Vec<Group<'_>> {
 impl Group<'_> {
     /// The agent's question, then your answer when there is one.
     fn add_to(&self, out: &mut Vec<Turn>) {
-        let questions: Vec<String> = self.items.iter().map(|a| head_chars(&a.question, ASKED_CAP)).collect();
+        let questions: Vec<String> = self
+            .items
+            .iter()
+            .map(|a| head_chars(&a.question, ASKED_CAP))
+            .collect();
         push(
             out,
             Who::Agent,
@@ -153,10 +163,9 @@ impl Group<'_> {
             .iter()
             .filter(|a| a.status == AskedStatus::Answered)
             .map(|a| {
-                let note = a
-                    .note
-                    .as_deref()
-                    .map_or(String::new(), |n| format!(" user notes: {}", head_chars(n, ASKED_CAP)));
+                let note = a.note.as_deref().map_or(String::new(), |n| {
+                    format!(" user notes: {}", head_chars(n, ASKED_CAP))
+                });
                 format!(
                     "\"{}\"=\"{}\"{note}",
                     head_chars(&a.question, ASKED_CAP),

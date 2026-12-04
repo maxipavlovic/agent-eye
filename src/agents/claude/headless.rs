@@ -182,7 +182,10 @@ mod tests {
             };
             run(&c, &req).unwrap();
             let read = |p: String| std::fs::read_to_string(p).unwrap();
-            (read(log.display().to_string()), read(format!("{}.in", log.display())))
+            (
+                read(log.display().to_string()),
+                read(format!("{}.in", log.display())),
+            )
         };
         let (arg, stdin) = ask("short input");
         assert_eq!((arg.as_str(), stdin.as_str()), ("short input", ""));

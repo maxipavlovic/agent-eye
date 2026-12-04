@@ -82,16 +82,43 @@ test.describe('settings', () => {
     expect([s['clock.enabled'].value, s['agents.enabled'].value, s['clock.hints'].value]).toEqual([false, ['claude'], true]);
   });
 
-  test('the model is a choice of the summary agent\'s names, and Other… opens a field for any other', async ({ board, eye }) => {
+  test('the agent and model are one choice of pairs, each saying what it covers, and Other… opens a field for any other model', async ({ board, eye }) => {
     const panel = board.getByRole('complementary', { name: 'Settings' });
     await board.getByRole('button', { name: 'Settings', exact: true }).click();
     await panel.getByRole('button', { name: /^SUMMARIES/ }).click();
-    const model = panel.getByRole('combobox', { name: 'MODEL FOR SUMMARIES' });
-    await expect(model.locator('option')).toHaveText(['Default: haiku', 'sonnet', 'opus', 'Other…']);
-    await expect(panel).toContainText('The model Claude Code writes summaries with, and judges corrections with from the next nightly pass.');
-    await model.selectOption('sonnet');
+    const model = panel.getByRole('combobox', { name: 'AGENT · MODEL' });
+    // every followed agent, its default first; what each covers is the engine's own line
+    await expect(model.locator('option')).toHaveText([
+      'Claude Code · haiku — summaries only: decisions need a stronger model',
+      'Claude Code · sonnet — summaries and decisions',
+      'Claude Code · opus — summaries only: decisions not checked with this model yet',
+      'Codex CLI · gpt-6-luna — summaries only: decisions need a stronger model',
+      'Codex CLI · gpt-5.6-terra — summaries and decisions',
+      "Antigravity CLI · gemini-3.8-flash-low — summaries only: Antigravity CLI's locked-down run has not been checked for reading sessions",
+      'OpenCode · free — summaries only: decisions not checked with this model yet',
+      'Other…',
+    ]);
+    await expect(model).toHaveValue('claude|');
+    await expect(panel).toContainText('The agent and model Claude Code uses to write summaries, judge corrections and read sessions for decisions.');
+    // summaries are off in this home, so even a pair that passed does not read sessions
+    await model.selectOption('claude|sonnet');
     await expect(panel.getByRole('status')).toHaveText('Saved');
-    expect((await eye.api('/api/settings')).settings['summary.model'].value).toBe('sonnet');
+    let s = (await eye.api('/api/settings')).settings;
+    expect([s['summary.agent'].value, s['summary.model'].value, s['summary.model'].decisions.on]).toEqual(['claude', 'sonnet', false]);
+    await expect(panel).toContainText('Off: summaries are off ([summary] enabled), and this pass follows them.');
+    // switched on, the pair that passed reads them
+    await panel.getByRole('group', { name: 'Summaries' }).getByRole('button', { name: 'ON' }).click();
+    await expect(panel).toContainText('On: eye reads whole sessions overnight for the decisions and the questions still open.');
+    await expect(panel.getByRole('button', { name: /^SUMMARIES/ })).toContainText('ON · sonnet · DECISIONS');
+    // another agent's pair sets the agent with it
+    await model.selectOption('codex|gpt-5.6-terra');
+    await expect(model).toHaveValue('codex|gpt-5.6-terra');
+    s = (await eye.api('/api/settings')).settings;
+    expect([s['summary.agent'].value, s['summary.model'].value, s['summary.model'].decisions.on]).toEqual(['codex', 'gpt-5.6-terra', true]);
+    // a pair that has not passed leaves summaries on and the decisions off
+    await model.selectOption('codex|');
+    await expect(panel).toContainText('Off: Codex CLI · gpt-6-luna is not a pair that reads sessions for decisions');
+    await model.selectOption('claude|');
     await expect(panel.getByRole('textbox', { name: 'MODEL NAME' })).toHaveCount(0);
     await model.selectOption({ label: 'Other…' });
     const field = panel.getByRole('textbox', { name: 'MODEL NAME' });
@@ -99,9 +126,10 @@ test.describe('settings', () => {
     await field.fill('claude-small-2');
     await panel.getByRole('button', { name: 'SET', exact: true }).click();
     await expect(field).toHaveCount(0);
-    await expect(model).toHaveValue('claude-small-2');
-    expect((await eye.api('/api/settings')).settings['summary.model'].value).toBe('claude-small-2');
-    await model.selectOption('');
+    await expect(model).toHaveValue('claude|claude-small-2');
+    s = (await eye.api('/api/settings')).settings;
+    expect([s['summary.agent'].value, s['summary.model'].value]).toEqual(['claude', 'claude-small-2']);
+    await model.selectOption('claude|');
     await expect.poll(async () => (await eye.api('/api/settings')).settings['summary.model'].value).toBe('');
   });
 
@@ -143,7 +171,7 @@ test.describe('settings', () => {
     const panel = board.getByRole('complementary', { name: 'Settings' });
     await board.getByRole('button', { name: 'Settings', exact: true }).click();
     for (const t of ['SUMMARIES', 'STARTED BY PROGRAMS', 'NIGHT SHIFT', 'REMINDERS', 'HOURS', 'AGENTS']) await panel.getByRole('button', { name: new RegExp(`^${t}`) }).click();
-    await panel.getByRole('combobox', { name: 'MODEL FOR SUMMARIES' }).selectOption({ label: 'Other…' });
+    await panel.getByRole('combobox', { name: 'AGENT · MODEL' }).selectOption({ label: 'Other…' });
     await expect(panel.getByRole('textbox', { name: 'MODEL NAME' })).toBeVisible();
     const wide = await board.evaluate(() => {
       const over = (el: Element) => el.scrollWidth > el.clientWidth + 1;

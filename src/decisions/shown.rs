@@ -10,7 +10,10 @@ pub fn decided(items: &[Item]) -> Vec<&Item> {
         .iter()
         .filter(|i| {
             i.kind == Kind::Decision
-                && matches!(i.status, Status::Accepted | Status::Rejected | Status::Deferred)
+                && matches!(
+                    i.status,
+                    Status::Accepted | Status::Rejected | Status::Deferred
+                )
         })
         .collect();
     out.sort_by_key(|i| std::cmp::Reverse(i.at));
@@ -34,10 +37,7 @@ fn many(n: usize, one: &str, more: &str) -> String {
 /// What a card in Needs you says about its open questions, as part of why it is there: "2
 /// questions still open". Only the words; it never moves a card.
 pub fn open_text(n: usize) -> String {
-    format!(
-        "{} still open",
-        many(n, "question", "questions")
-    )
+    format!("{} still open", many(n, "question", "questions"))
 }
 
 /// The lines `eye show` prints for one session: the decisions, then the questions that were open

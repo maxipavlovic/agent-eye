@@ -79,7 +79,8 @@ fn echo(input: &str) -> Value {
             if let Some(k) = text.strip_prefix("answer ") {
                 questions.retain(|q| q["text"] != format!("ask {k}"));
             }
-            decisions.push(json!({"text": format!("said {n}"), "status": "accepted", "quote": text}));
+            decisions
+                .push(json!({"text": format!("said {n}"), "status": "accepted", "quote": text}));
         } else if text.ends_with('?') {
             questions.push(json!({"text": format!("ask {n}"), "quote": text}));
         }
@@ -152,6 +153,9 @@ impl Agent for Echo {
     }
 }
 
+/// The decisions that stand as (text, status, quote) and the questions open as (text, quote).
+type Standing = (Vec<(String, String, String)>, Vec<(String, String)>);
+
 struct Env {
     tmp: tempfile::TempDir,
     paths: Paths,
@@ -208,22 +212,44 @@ impl Env {
             .enumerate()
             .map(|(i, (who, t))| line(*who, i, t) + "\n")
             .collect();
-        let path = self.tmp.path().join(format!("claude/projects/-work-demo/{sid}.jsonl"));
+        let path = self
+            .tmp
+            .path()
+            .join(format!("claude/projects/-work-demo/{sid}.jsonl"));
         std::fs::write(path, text).unwrap();
         crate::scan::scan(&mut self.db, &self.cfg, false).unwrap();
     }
 
     fn run(&self) -> Outcome {
-        run(&self.db, &self.paths, &self.cfg, &self.agents(), NOW, &mut |_| {}).unwrap()
+        run(
+            &self.db,
+            &self.paths,
+            &self.cfg,
+            &self.agents(),
+            NOW,
+            &mut |_| {},
+        )
+        .unwrap()
     }
 
     /// What the log would show: the decisions that stand and the questions still open.
-    fn standing(&self, sid: &str) -> (Vec<(String, String, String)>, Vec<(String, String)>) {
+    fn standing(&self, sid: &str) -> Standing {
         let rows = items::of_session(&self.db.conn, sid).unwrap();
         let mut decisions: Vec<_> = rows
             .iter()
-            .filter(|i| matches!(i.status, Status::Accepted | Status::Rejected | Status::Deferred))
-            .map(|i| (i.text.clone(), i.status.as_str().to_string(), i.quote.clone()))
+            .filter(|i| {
+                matches!(
+                    i.status,
+                    Status::Accepted | Status::Rejected | Status::Deferred
+                )
+            })
+            .map(|i| {
+                (
+                    i.text.clone(),
+                    i.status.as_str().to_string(),
+                    i.quote.clone(),
+                )
+            })
             .collect();
         let mut open: Vec<_> = rows
             .iter()
@@ -269,7 +295,13 @@ fn reading_in_any_number_of_nightly_steps_gives_the_items_one_read_gives() {
     assert_eq!(whole.agent.calls().len(), 1);
     let (decisions, open) = whole.standing(SID);
     assert_eq!(decisions.len(), 4);
-    assert_eq!(open, [("ask 4".into(), "Anything else?".into()), ("ask 8".into(), "Should I tag it?".into())]);
+    assert_eq!(
+        open,
+        [
+            ("ask 4".into(), "Anything else?".into()),
+            ("ask 8".into(), "Should I tag it?".into())
+        ]
+    );
 
     // two steps, cut at every message
     for cut in 1..TALK.len() {
@@ -333,13 +365,25 @@ fn a_session_whose_transcript_changed_without_new_words_is_not_asked_again() {
     // the same words with later times: the transcript moved, the conversation did not grow
     let later: Vec<(char, &str)> = TALK[..4].to_vec();
     e.write(SID, CWD, &later);
-    e.db.conn.execute("UPDATE session SET last_activity_at=last_activity_at+1000", []).unwrap();
+    e.db.conn
+        .execute(
+            "UPDATE session SET last_activity_at=last_activity_at+1000",
+            [],
+        )
+        .unwrap();
     assert_eq!(e.run().read, 0);
     assert_eq!(e.agent.calls().len(), 1);
     // it was looked at, so it is not looked at again tomorrow
     let m = e.marker(SID).unwrap();
     assert_eq!(m.messages, 4);
-    assert_eq!(m.at, e.db.session_by_id(SID).unwrap().unwrap().last_activity_at.unwrap());
+    assert_eq!(
+        m.at,
+        e.db.session_by_id(SID)
+            .unwrap()
+            .unwrap()
+            .last_activity_at
+            .unwrap()
+    );
 }
 
 #[test]
@@ -350,7 +394,12 @@ fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
     // the session was rewritten (compacted): fewer messages than the marker says were read
     let fewer = [('u', "start over"), ('a', "Fresh. Ready?")];
     e.write(SID, CWD, &fewer);
-    e.db.conn.execute("UPDATE session SET last_activity_at=last_activity_at+9999999", []).unwrap();
+    e.db.conn
+        .execute(
+            "UPDATE session SET last_activity_at=last_activity_at+9999999",
+            [],
+        )
+        .unwrap();
     e.run();
     let calls = e.agent.calls();
     assert!(!calls[1].2.contains("PREVIOUS ITEMS"));
@@ -360,7 +409,10 @@ fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
     // by its message, so message 1 is the same decision with its new words, and the questions the
     // new read no longer lists are settled
     let (decisions, open) = e.standing(SID);
-    let said: Vec<_> = decisions.iter().map(|d| (d.0.as_str(), d.2.as_str())).collect();
+    let said: Vec<_> = decisions
+        .iter()
+        .map(|d| (d.0.as_str(), d.2.as_str()))
+        .collect();
     assert_eq!(
         said,
         [
@@ -370,7 +422,10 @@ fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
             ("said 7", "use B for the tests"),
         ]
     );
-    assert_eq!(open.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(), ["Fresh. Ready?"]);
+    assert_eq!(
+        open.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(),
+        ["Fresh. Ready?"]
+    );
 }
 
 #[test]
@@ -398,13 +453,22 @@ fn only_a_pair_that_passed_the_check_reads_sessions() {
     for (config, why) in [
         ("", "Claude Code · haiku"),
         ("[summary]\nmodel = \"opus\"\n", "Claude Code · opus"),
-        ("[summary]\nmodel = \"sonnet\"\nenabled = false\n", "summaries are off"),
-        ("[summary]\nmodel = \"made-up-small\"\n", "Claude Code · made-up-small"),
+        (
+            "[summary]\nmodel = \"sonnet\"\nenabled = false\n",
+            "summaries are off",
+        ),
+        (
+            "[summary]\nmodel = \"made-up-small\"\n",
+            "Claude Code · made-up-small",
+        ),
     ] {
         let mut e = Env::with(config);
         e.write(SID, CWD, &TALK);
         let out = e.run();
-        assert!(out.stopped.as_deref().unwrap().contains(why), "{config}: {out:?}");
+        assert!(
+            out.stopped.as_deref().unwrap().contains(why),
+            "{config}: {out:?}"
+        );
         assert_eq!((out.read, out.written), (0, 0));
         assert!(e.agent.calls().is_empty(), "{config}: a model was asked");
         assert_eq!(e.marker(SID), None);
@@ -419,13 +483,24 @@ fn only_a_pair_that_passed_the_check_reads_sessions() {
         breaks: Mutex::new(None),
     });
     e.write(SID, CWD, &TALK);
-    let out = run(&e.db, &e.paths, &e.cfg, &Agents::from_vec(vec![unproven]), NOW, &mut |_| {}).unwrap();
+    let out = run(
+        &e.db,
+        &e.paths,
+        &e.cfg,
+        &Agents::from_vec(vec![unproven]),
+        NOW,
+        &mut |_| {},
+    )
+    .unwrap();
     assert!(out.stopped.is_some() && e.agent.calls().is_empty());
     // with Sonnet it runs, at the effort it was checked at
     let out = e.run();
     assert_eq!(out.read, 1);
     let calls = e.agent.calls();
-    assert_eq!((calls[0].0.as_str(), calls[0].1), ("sonnet", Effort::Medium));
+    assert_eq!(
+        (calls[0].0.as_str(), calls[0].1),
+        ("sonnet", Effort::Medium)
+    );
 }
 
 #[test]
@@ -467,7 +542,11 @@ fn sessions(e: &mut Env, n: usize, lines: &[(char, &str)]) {
 #[test]
 fn a_night_reads_at_most_thirty_sessions_newest_first_and_the_rest_wait() {
     let mut e = Env::new();
-    sessions(&mut e, NIGHTLY_SESSIONS + 2, &[('u', "pick one"), ('a', "ok")]);
+    sessions(
+        &mut e,
+        NIGHTLY_SESSIONS + 2,
+        &[('u', "pick one"), ('a', "ok")],
+    );
     let out = e.run();
     assert_eq!((out.read, out.waiting), (NIGHTLY_SESSIONS, 2));
     let unread: Vec<String> = (0..NIGHTLY_SESSIONS + 2)
@@ -475,7 +554,13 @@ fn a_night_reads_at_most_thirty_sessions_newest_first_and_the_rest_wait() {
         .filter(|sid| e.marker(sid).is_none())
         .collect();
     // the two oldest wait
-    assert_eq!(unread, ["bbbbbbbb-0000-4000-8000-000000000000", "bbbbbbbb-0000-4000-8000-000000000001"]);
+    assert_eq!(
+        unread,
+        [
+            "bbbbbbbb-0000-4000-8000-000000000000",
+            "bbbbbbbb-0000-4000-8000-000000000001"
+        ]
+    );
     let out = e.run();
     assert_eq!((out.read, out.waiting), (2, 0));
     assert_eq!(e.agent.calls().len(), NIGHTLY_SESSIONS + 2);
@@ -484,7 +569,12 @@ fn a_night_reads_at_most_thirty_sessions_newest_first_and_the_rest_wait() {
 /// A session of `n` long messages and short replies: about 4,000 characters for each of yours.
 fn long_talk(n: usize) -> Vec<(char, String)> {
     (0..n)
-        .flat_map(|i| [('u', format!("{i} {}", "w".repeat(3_990))), ('a', "ok".to_string())])
+        .flat_map(|i| {
+            [
+                ('u', format!("{i} {}", "w".repeat(3_990))),
+                ('a', "ok".to_string()),
+            ]
+        })
         .collect()
 }
 
@@ -501,7 +591,10 @@ fn a_session_that_does_not_fit_in_what_is_left_of_the_night_waits_for_the_next()
         let sid = format!("cccccccc-0000-4000-8000-{i:012}");
         e.write(&sid, CWD, &long_lines(&talk));
         e.db.conn
-            .execute("UPDATE session SET last_activity_at=?2 WHERE id=?1", rusqlite::params![sid, START + i * 1000])
+            .execute(
+                "UPDATE session SET last_activity_at=?2 WHERE id=?1",
+                rusqlite::params![sid, START + i * 1000],
+            )
             .unwrap();
     }
     let out = e.run();
@@ -518,7 +611,11 @@ fn a_session_longer_than_one_call_is_read_a_part_a_night() {
     let night = e.run();
     assert_eq!((night.read, night.waiting), (1, 0));
     let m = e.marker(SID).unwrap();
-    assert!(m.messages > 100 && m.messages < talk.len(), "{}", m.messages);
+    assert!(
+        m.messages > 100 && m.messages < talk.len(),
+        "{}",
+        m.messages
+    );
     // the session is still due: its marker keeps it so
     assert_eq!(m.at, 0);
     assert_eq!(e.run().read, 1);
@@ -527,7 +624,9 @@ fn a_session_longer_than_one_call_is_read_a_part_a_night() {
     assert_ne!(m.at, 0);
     let calls = e.agent.calls();
     assert_eq!(calls.len(), 2);
-    assert!(calls[1].2.contains("PREVIOUS ITEMS") && calls[1].2.contains("CONVERSATION (next part)"));
+    assert!(
+        calls[1].2.contains("PREVIOUS ITEMS") && calls[1].2.contains("CONVERSATION (next part)")
+    );
     // every one of your messages was read once, in order
     let (decisions, _) = e.standing(SID);
     assert_eq!(decisions.len(), 130);
@@ -537,9 +636,16 @@ fn a_session_longer_than_one_call_is_read_a_part_a_night() {
 #[test]
 fn the_sessions_a_pass_leaves_out() {
     let mut e = Env::new();
-    for (i, cwd) in ["/work/demo", "/work/secret", "/tmp/scratch-x", "/work/hidden", "/work/app", "/work/own"]
-        .iter()
-        .enumerate()
+    for (i, cwd) in [
+        "/work/demo",
+        "/work/secret",
+        "/tmp/scratch-x",
+        "/work/hidden",
+        "/work/app",
+        "/work/own",
+    ]
+    .iter()
+    .enumerate()
     {
         let sid = format!("dddddddd-0000-4000-8000-{i:012}");
         e.write(&sid, cwd, &TALK[..2]);
@@ -564,11 +670,23 @@ fn the_sessions_a_pass_leaves_out() {
     set("UPDATE session SET live_status='busy' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
     set("UPDATE session SET live_status=NULL WHERE id=?1", 0);
-    assert_eq!(candidates(&e.db, &e.cfg, &e.agents(), START + 3 * MINUTE).unwrap().len(), 0, "still quiet for ten minutes");
+    assert_eq!(
+        candidates(&e.db, &e.cfg, &e.agents(), START + 3 * MINUTE)
+            .unwrap()
+            .len(),
+        0,
+        "still quiet for ten minutes"
+    );
     set("UPDATE session SET kind='history_only' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
     set("UPDATE session SET kind=NULL WHERE id=?1", 0);
-    assert_eq!(candidates(&e.db, &e.cfg, &e.agents(), START + 13 * 7 * DAY).unwrap().len(), 0, "older than twelve weeks");
+    assert_eq!(
+        candidates(&e.db, &e.cfg, &e.agents(), START + 13 * 7 * DAY)
+            .unwrap()
+            .len(),
+        0,
+        "older than twelve weeks"
+    );
     set("UPDATE session SET agent='codex' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
     set("UPDATE session SET agent='claude' WHERE id=?1", 0);

@@ -180,7 +180,9 @@ pub fn card_json(
     // reason to put it there
     let open_questions = streams
         .iter()
-        .filter(|x| x.kind == Kind::Question.as_str() && x.status.as_deref() == Some(Status::Open.as_str()))
+        .filter(|x| {
+            x.kind == Kind::Question.as_str() && x.status.as_deref() == Some(Status::Open.as_str())
+        })
         .count();
     let resumable = s.kind.as_deref() != Some("history_only") && resume_cmd.is_some();
     let agent_id = if s.agent.is_empty() {
@@ -402,7 +404,9 @@ mod tests {
             item(Kind::Decision, "d2", Status::Deferred, 4_000),
             item(Kind::Question, "q0", Status::Resolved, 2_000),
         ];
-        rows.extend((1..=open).map(|i| item(Kind::Question, &format!("q{i}"), Status::Open, 5_000)));
+        rows.extend(
+            (1..=open).map(|i| item(Kind::Question, &format!("q{i}"), Status::Open, 5_000)),
+        );
         put(&e.db.conn, sid, &rows).unwrap();
     }
 
@@ -429,7 +433,13 @@ mod tests {
             .collect();
         // an earlier state of a reversed decision is kept in the database and not sent
         let want = |kind: &str, key: &str, status: &str, at: i64| {
-            (kind.into(), format!("text of {key}"), status.into(), format!("words of {key}"), at)
+            (
+                kind.into(),
+                format!("text of {key}"),
+                status.into(),
+                format!("words of {key}"),
+                at,
+            )
         };
         assert_eq!(
             found,
@@ -443,7 +453,10 @@ mod tests {
         );
         let (_, b) = call(&e, req("GET", "/api/board", None)).await;
         let board = serde_json::to_string(&b).unwrap();
-        assert!(!board.contains("words of d1") && !board.contains("text of q1"), "the board's card carries topics only");
+        assert!(
+            !board.contains("words of d1") && !board.contains("text of q1"),
+            "the board's card carries topics only"
+        );
     }
 
     #[tokio::test]
@@ -452,23 +465,40 @@ mod tests {
         // the same two open questions on a session that needs you and on one that does not
         add_session(&e.db, "ffffffff-1", "Needs", Some("needs_you"), 3, now_ms());
         add_session(&e.db, "ffffffff-2", "Done", Some("done"), 3, now_ms());
-        add_session(&e.db, "ffffffff-3", "Needs, no questions", Some("needs_you"), 3, now_ms());
+        add_session(
+            &e.db,
+            "ffffffff-3",
+            "Needs, no questions",
+            Some("needs_you"),
+            3,
+            now_ms(),
+        );
         let column = |c: &Value| c["column"].as_str().unwrap().to_string();
         let (_, before) = call(&e, req("GET", "/api/cards/ffffffff-2", None)).await;
         found(&e, "ffffffff-1", 2);
         found(&e, "ffffffff-2", 2);
         let (_, one) = call(&e, req("GET", "/api/cards/ffffffff-1", None)).await;
         assert_eq!(column(&one), "needs_you");
-        assert_eq!(one["open_questions"], json!({"count": 2, "text": "2 questions still open"}));
+        assert_eq!(
+            one["open_questions"],
+            json!({"count": 2, "text": "2 questions still open"})
+        );
         let (_, two) = call(&e, req("GET", "/api/cards/ffffffff-2", None)).await;
-        assert_eq!(column(&two), column(&before), "open questions put no card in Needs you");
+        assert_eq!(
+            column(&two),
+            column(&before),
+            "open questions put no card in Needs you"
+        );
         assert_eq!(column(&two), "done");
         assert!(two.get("open_questions").is_none());
         let (_, three) = call(&e, req("GET", "/api/cards/ffffffff-3", None)).await;
         assert!(three.get("open_questions").is_none());
         // one question reads in the singular, and the board's card says it too
         e.db.conn
-            .execute("DELETE FROM stream WHERE session_id='ffffffff-1' AND key='q2'", [])
+            .execute(
+                "DELETE FROM stream WHERE session_id='ffffffff-1' AND key='q2'",
+                [],
+            )
             .unwrap();
         let (_, b) = call(&e, req("GET", "/api/board", None)).await;
         let card = b["columns"]
