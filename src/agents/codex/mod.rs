@@ -5,6 +5,7 @@
 //! themselves say what eye needs.
 
 mod background;
+mod carried;
 mod commands;
 mod conversation;
 mod files;
@@ -216,6 +217,10 @@ impl Agent for Codex {
         let name = path.file_name()?.to_str()?;
         let (_, thread) = files::parse_file_name(name)?;
         files::head(path, &thread)?.origin
+    }
+
+    fn carried(&self) -> Vec<Carried> {
+        carried::read(&self.dir)
     }
 
     fn owns_transcript(&self, path: &Path) -> bool {

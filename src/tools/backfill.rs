@@ -10,8 +10,8 @@
 //! file yet is not counted here: the read that goes on from the cursor pairs it. When none is left
 //! the pass writes `tools_backfilled_at` to `meta`.
 
-use super::{store, ToolCall};
-use crate::agents::{Agents, Transcript};
+use super::{context, store, ToolCall};
+use crate::agents::{Agents, ContextItem, Transcript};
 use crate::archive;
 use crate::config::Config;
 use crate::db::{cursor_get, Db};
@@ -93,8 +93,9 @@ pub fn run_batch(db: &mut Db, paths: &Paths, cfg: &Config, limit: usize) -> Resu
                     .and_then(|p| std::fs::metadata(p).ok())
                     .map_or(0, |m| m.len());
                 match read(&s, paths, agents) {
-                    Ok((main, sub)) if caught_up(&tx, &s, agents)? => {
-                        store::replace(&tx, &s.agent, id, &main, &sub)?;
+                    Ok(r) if caught_up(&tx, &s, agents)? => {
+                        store::replace(&tx, &s.agent, id, &r.main, &r.sub)?;
+                        context::add(&tx, id, &r.seen)?;
                         pass.counted += 1;
                     }
                     Ok(_) => {}
@@ -189,22 +190,34 @@ pub fn waiting(db: &Db, agents: &Agents) -> Result<usize> {
     Ok(n as usize)
 }
 
-/// The calls of a session: its transcript (or eye's copy of it when that is gone), and, while the
-/// original is there, its sub-agents' transcripts. A sub-agent that cannot be read is left out, as
-/// the scan leaves it out of `tok_sub`.
-fn read(s: &Session, paths: &Paths, agents: &Agents) -> Result<(Vec<ToolCall>, Vec<ToolCall>)> {
+/// What reading a session gives: its own calls, its sub-agents' calls, and what it carried.
+struct Counted {
+    main: Vec<ToolCall>,
+    sub: Vec<ToolCall>,
+    seen: Vec<ContextItem>,
+}
+
+/// The calls of a session, and what it carried: its transcript (or eye's copy of it when that is
+/// gone), and, while the original is there, its sub-agents' transcripts. A sub-agent that cannot
+/// be read is left out, as the scan leaves it out of `tok_sub`; the skills it ran count with the
+/// session's, what it listed does not.
+fn read(s: &Session, paths: &Paths, agents: &Agents) -> Result<Counted> {
     let agent = agents
         .of_session(s)
         .context("the agent of the session is not enabled")?;
     let readable = archive::readable(s, paths, agent.as_ref())?;
     let main = agent.tool_calls(&readable.path)?;
+    let mut seen = agent.context_seen(&readable.path)?;
     let mut sub = vec![];
     if let Some(t) = transcript_of(s) {
         for src in agent.subagents(&t).transcripts {
             if let Ok(c) = agent.tool_calls(&src.path) {
                 sub.extend(c);
             }
+            if let Ok(c) = agent.context_seen(&src.path) {
+                seen.extend(c);
+            }
         }
     }
-    Ok((main, sub))
+    Ok(Counted { main, sub, seen })
 }

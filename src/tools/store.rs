@@ -1,10 +1,11 @@
-//! The stored tool calls of a session (`tool_day` and `program_day`) and where its count stands
-//! (`tool_state`). A session with a state row has been counted; one without has not, and
+//! The stored tool calls of a session (`tool_day` and `program_day`), what it carried
+//! (`context_seen`, see `context`) and where its count stands (`tool_state`). A session with a state row has been counted; one without has not, and
 //! `backfill` will do it. A read that adds to a session that was never counted would be counted
 //! twice (once here, once by the backfill, which reads the whole transcript), so such a read is
 //! left out.
 
-use super::{ToolCall, ToolOutcome};
+use super::{context, ToolCall, ToolOutcome};
+use crate::agents::ContextItem;
 use crate::util::head_chars;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -105,6 +106,15 @@ pub fn is_counted(conn: &Connection, sid: &str) -> Result<bool> {
     Ok(state(conn, sid)?.is_some())
 }
 
+/// Add what a read that goes on from the last one found a session carried: to a session that has
+/// been counted, as `add` does with calls, and to no other.
+pub fn add_context(tx: &Connection, sid: &str, items: &[ContextItem]) -> Result<()> {
+    if items.is_empty() || state(tx, sid)? != Some(false) {
+        return Ok(());
+    }
+    context::add(tx, sid, items)
+}
+
 fn insert(tx: &Connection, agent: &str, sid: &str, daily: &Daily) -> Result<()> {
     for ((day, tool, sub), c) in &daily.tools {
         tx.execute(
@@ -164,7 +174,8 @@ pub fn add(tx: &Connection, agent: &str, sid: &str, calls: &[ToolCall], sub: boo
 }
 
 /// Store the whole tool use of a session, replacing what was stored: `main` is the calls of its
-/// own transcript, `sub` those of its sub-agents.
+/// own transcript, `sub` those of its sub-agents. What the session carried is cleared with them
+/// and set by `context::set` in the same transaction.
 pub fn replace(
     tx: &Connection,
     agent: &str,
@@ -185,7 +196,7 @@ pub fn replace(
 fn delete_rows(tx: &Connection, sid: &str) -> Result<()> {
     tx.execute("DELETE FROM tool_day WHERE session_id=?1", [sid])?;
     tx.execute("DELETE FROM program_day WHERE session_id=?1", [sid])?;
-    Ok(())
+    context::clear(tx, sid)
 }
 
 /// Forget a session's tool calls: the transcript was rewritten, or a sub-agent's was, so what is

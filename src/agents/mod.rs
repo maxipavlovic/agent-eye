@@ -8,6 +8,8 @@
 pub mod agy;
 /// Reading a session that is one append-only text file.
 pub mod append_only;
+/// What an agent is set up to load: instructions, skills and MCP server names from its files.
+pub mod carried;
 /// Claude Code, the first and default agent.
 pub mod claude;
 /// OpenAI's Codex CLI.

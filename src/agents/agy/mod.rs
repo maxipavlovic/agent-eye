@@ -8,6 +8,7 @@
 //! (`install.rs`); sub-agent conversations are child streams of their parent.
 
 mod archive;
+mod carried;
 mod cli_log;
 mod commands;
 mod files;
@@ -333,6 +334,10 @@ impl Agent for Agy {
 
     fn wait_effect(&self, kind: &str, event: &Value, ts: i64) -> Option<Wait> {
         hooks::wait_effect(kind, event, ts)
+    }
+
+    fn carried(&self) -> Vec<Carried> {
+        carried::read(&self.dir)
     }
 
     fn owns_transcript(&self, path: &Path) -> bool {

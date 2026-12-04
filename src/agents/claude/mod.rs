@@ -5,7 +5,9 @@
 //! read defensively and `eye doctor` checks them.
 
 mod asked;
+mod carried;
 mod commands;
+mod context;
 mod conversation;
 mod headless;
 mod hooks;
@@ -220,8 +222,16 @@ impl Agent for Claude {
         asked::read(path)
     }
 
+    fn context_seen(&self, path: &Path) -> Result<Vec<ContextItem>> {
+        context::read_context(path)
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         transcript::head_origin(path)
+    }
+
+    fn carried(&self) -> Vec<Carried> {
+        carried::read(&self.dir)
     }
 
     fn owns_transcript(&self, path: &Path) -> bool {
@@ -338,13 +348,20 @@ impl Agent for Claude {
             .filter(|_| from.is_some())
             .and_then(|c| serde_json::from_str(c).ok());
         let mut tools = tools::Tools::resume(carry.as_ref(), true);
-        let (tokens, last_id, end, msgs) =
-            transcript::parse_usage_file(&source.path, from.unwrap_or(0), last_id, &mut tools)?;
+        let mut ctx = context::ContextReader::new(true);
+        let (tokens, last_id, end, msgs) = transcript::parse_usage_file(
+            &source.path,
+            from.unwrap_or(0),
+            last_id,
+            &mut tools,
+            &mut ctx,
+        )?;
         let (tool_calls, carry) = tools.finish();
         Ok(UsageRead {
             tokens,
             msgs,
             tool_calls,
+            context: ctx.finish(),
             last_id,
             marker: match carry {
                 Some(c) => format!("{end};{c}"),

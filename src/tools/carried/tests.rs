@@ -1,0 +1,412 @@
+use super::*;
+use rusqlite::params;
+use std::fs;
+use std::path::Path;
+
+/// 2026-11-20 12:00 UTC.
+const NOW: i64 = 1_795_176_000_000;
+const DAY: i64 = 86_400_000;
+
+fn offset(_: i64) -> i64 {
+    0
+}
+
+/// Config for `claude` (and `codex`) reading the folders `dirs` instead of the user's own.
+fn cfg(dirs: &[(&str, &Path)]) -> Config {
+    let ids: Vec<String> = dirs.iter().map(|(id, _)| format!("\"{id}\"")).collect();
+    let mut c = Config::parse(&format!(
+        "[agents]\nenabled = [{}]\n[exclude]\ntemp = false\n",
+        ids.join(",")
+    ))
+    .unwrap();
+    for (id, dir) in dirs {
+        c.override_agent_dir(id, dir.to_path_buf());
+    }
+    c
+}
+
+fn session(db: &Db, id: &str, agent: &str, cwd: &str, days_ago: i64) {
+    db.conn
+        .execute(
+            "INSERT INTO session(id, agent, cwd, first_prompt, prompt_count, last_activity_at)
+             VALUES(?1,?2,?3,'build it',5,?4)",
+            params![id, agent, cwd, NOW - days_ago * DAY],
+        )
+        .unwrap();
+}
+
+fn seen(db: &Db, sid: &str, kind: &str, name: &str, chars: i64) {
+    db.conn
+        .execute(
+            "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,?2,?3,1,?4)",
+            params![sid, kind, name, chars],
+        )
+        .unwrap();
+}
+
+fn call(db: &Db, sid: &str, tool: &str, sub: i64) {
+    let agent: String = db
+        .conn
+        .query_row("SELECT agent FROM session WHERE id=?1", [sid], |r| r.get(0))
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls) VALUES(?1,'2026-11-19',?2,?3,?4,2)",
+            params![sid, agent, tool, sub],
+        )
+        .unwrap();
+}
+
+fn rows(db: &Db, cfg: &Config, days: i64) -> Vec<Row> {
+    let left_out = crate::tools::report::left_out(db, cfg).unwrap();
+    let from = day_of(NOW - (days - 1) * DAY, &offset);
+    let to = day_of(NOW, &offset);
+    build(db, cfg, days, (&from, &to), &offset, &left_out).unwrap()
+}
+
+fn row<'a>(rows: &'a [Row], agent: &str, kind: &str, name: &str) -> &'a Row {
+    rows.iter()
+        .find(|r| r.agent == agent && r.kind == kind && r.name == name)
+        .unwrap_or_else(|| panic!("no {agent} {kind} {name} in {rows:#?}"))
+}
+
+fn empty_home() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
+}
+
+/// Four Claude sessions that listed HiBob (a connector) and G2: HiBob was used in two of them, once
+/// by a call of the session and once only by a sub-agent's, and G2 in none.
+fn servers() -> (Db, tempfile::TempDir) {
+    let db = Db::open_memory().unwrap();
+    for (i, id) in ["a", "b", "c", "d"].iter().enumerate() {
+        session(&db, id, "claude", "/work/x", i as i64);
+        // its tool names and its instructions are two records of one server
+        seen(&db, id, "server", "claude_ai_HiBob", 6_000);
+        seen(&db, id, "server_notes", "claude_ai_HiBob", 1_000);
+        seen(&db, id, "server", "claude_ai_G2", 2_000);
+    }
+    call(&db, "a", "mcp__claude_ai_HiBob__commons_searchEmployees", 0);
+    call(&db, "b", "mcp__claude_ai_HiBob__goals_getMyGoals", 1);
+    call(&db, "a", "Bash", 0);
+    (db, empty_home())
+}
+
+#[test]
+fn a_server_is_loaded_in_the_sessions_that_listed_it_and_used_in_those_that_called_it() {
+    let (db, home) = servers();
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    let hibob = row(&r, "claude", "mcp", "HiBob");
+    assert_eq!(hibob.from, "connector");
+    assert_eq!((hibob.used, hibob.sessions), (Some(2), 4));
+    // the names and the instructions add up: 7,000 characters, a quarter of them
+    assert_eq!(hibob.tokens, Some(1_750));
+    assert_eq!(hibob.note, "Loaded in 4 sessions, used in 2.");
+}
+
+#[test]
+fn a_call_made_inside_a_sub_agent_is_a_use_of_the_session_that_started_it() {
+    let (db, home) = servers();
+    // b has only a sub-agent's call (sub = 1)
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    assert_eq!(row(&r, "claude", "mcp", "HiBob").used, Some(2));
+}
+
+#[test]
+fn a_server_never_called_says_so_and_comes_first() {
+    let (db, home) = servers();
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    let g2 = row(&r, "claude", "mcp", "G2");
+    assert_eq!((g2.used, g2.tokens), (Some(0), Some(500)));
+    assert_eq!(g2.note, "Loaded in 4 sessions, never used.");
+    // carried but unused first, whatever the others weigh
+    assert_eq!(r[0].name, "G2");
+}
+
+#[test]
+fn a_session_that_listed_nothing_is_not_counted_and_not_called_unused() {
+    let (db, home) = servers();
+    // an older session: no listing, but it called the server
+    session(&db, "old", "claude", "/work/x", 2);
+    call(&db, "old", "mcp__claude_ai_HiBob__goals_getMyGoals", 0);
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    let hibob = row(&r, "claude", "mcp", "HiBob");
+    assert_eq!((hibob.sessions, hibob.used), (4, Some(2)));
+}
+
+#[test]
+fn a_plugin_and_a_server_of_your_own_say_where_to_turn_them_off() {
+    let db = Db::open_memory().unwrap();
+    session(&db, "a", "claude", "/work/x", 0);
+    seen(&db, "a", "server", "plugin_slack_slack", 100);
+    seen(&db, "a", "server", "tradewind", 100);
+    call(&db, "a", "Bash", 0);
+    let home = empty_home();
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    assert_eq!(row(&r, "claude", "mcp", "slack").from, "plugin");
+    assert_eq!(row(&r, "claude", "mcp", "tradewind").from, "config");
+}
+
+#[test]
+fn a_skill_is_used_when_a_session_ran_it_by_a_call_or_a_slash_command_and_unused_when_not() {
+    let db = Db::open_memory().unwrap();
+    let home = empty_home();
+    fs::create_dir_all(home.path().join("skills/eye")).unwrap();
+    fs::write(
+        home.path().join("skills/eye/SKILL.md"),
+        "---\nname: eye\ndescription: Find sessions\n---\n",
+    )
+    .unwrap();
+    for id in ["a", "b", "c"] {
+        session(&db, id, "claude", "/work/x", 1);
+        seen(&db, id, "skill", "eye", 100);
+        seen(&db, id, "skill", "demo:beta", 80);
+        seen(&db, id, "skill", "git-commit", 60);
+    }
+    seen(&db, "a", "skill_used", "eye", 0);
+    seen(&db, "b", "skill_used", "eye", 0);
+    seen(&db, "c", "skill_used", "effort", 0);
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    let eye = row(&r, "claude", "skill", "eye");
+    assert_eq!(
+        (eye.used, eye.sessions, eye.from.as_str()),
+        (Some(2), 3, "global")
+    );
+    assert_eq!(eye.note, "Loaded in 3 sessions, used in 2.");
+    let beta = row(&r, "claude", "skill", "demo:beta");
+    assert_eq!((beta.used, beta.from.as_str()), (Some(0), "plugin"));
+    assert_eq!(beta.note, "Loaded in 3 sessions, never used.");
+    // not a global skill, not a plugin's: a project's or one that ships with the agent
+    assert_eq!(row(&r, "claude", "skill", "git-commit").from, "other");
+    // a slash command that is no skill is no row
+    assert!(r.iter().all(|x| x.name != "effort"));
+    // eye is the size of what is on disk now: its listing line
+    assert_eq!(
+        eye.tokens,
+        Some(("- eye: Find sessions\n".len() as i64 + 2) / 4)
+    );
+}
+
+#[test]
+fn a_skill_that_ran_in_a_session_that_did_not_list_it_is_not_counted_for_it() {
+    let db = Db::open_memory().unwrap();
+    session(&db, "a", "claude", "/work/x", 1);
+    session(&db, "b", "claude", "/work/x", 1);
+    seen(&db, "a", "skill", "eye", 100);
+    seen(&db, "b", "skill", "other", 100);
+    seen(&db, "b", "skill_used", "eye", 0);
+    let home = empty_home();
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    assert_eq!(row(&r, "claude", "skill", "eye").used, Some(0));
+}
+
+#[test]
+fn instructions_are_loaded_by_every_session_and_a_projects_file_is_the_projects() {
+    let db = Db::open_memory().unwrap();
+    let home = empty_home();
+    fs::write(home.path().join("CLAUDE.md"), "@RTK.md\n").unwrap();
+    fs::write(home.path().join("RTK.md"), "x".repeat(400)).unwrap();
+    for id in ["a", "b"] {
+        session(&db, id, "claude", "/work/x", 0);
+        seen(&db, id, "instructions", "CLAUDE.md", 8);
+        seen(&db, id, "instructions", "RTK.md", 400);
+        seen(&db, id, "instructions", "CLAUDE.md (project)", 2_000);
+    }
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 30);
+    let rtk = row(&r, "claude", "instructions", "RTK.md");
+    assert_eq!((rtk.tokens, rtk.used, rtk.sessions), (Some(100), None, 2));
+    assert_eq!(rtk.note, "Loaded in 2 sessions.");
+    let global = r
+        .iter()
+        .find(|x| x.name == "CLAUDE.md" && x.from == "global")
+        .unwrap();
+    // the size on disk now, not the size the sessions saw
+    assert_eq!((global.tokens, global.sessions), (Some(2), 2));
+    let project = r
+        .iter()
+        .find(|x| x.name == "CLAUDE.md" && x.from == "project")
+        .unwrap();
+    assert_eq!((project.tokens, project.sessions), (Some(500), 2));
+}
+
+#[test]
+fn something_configured_but_in_no_listing_of_an_agent_that_lists_says_so() {
+    let db = Db::open_memory().unwrap();
+    let home = empty_home();
+    fs::create_dir_all(home.path().join("skills/new")).unwrap();
+    fs::write(
+        home.path().join("skills/new/SKILL.md"),
+        "---\nname: new\ndescription: Just added\n---\n",
+    )
+    .unwrap();
+    session(&db, "a", "claude", "/work/x", 0);
+    seen(&db, "a", "skill", "eye", 100);
+    let r = rows(&db, &cfg(&[("claude", home.path())]), 7);
+    let new = row(&r, "claude", "skill", "new");
+    assert_eq!((new.used, new.sessions), (None, 0));
+    assert_eq!(new.note, "Not listed in any session in the last 7 days.");
+}
+
+/// An agent whose sessions list nothing: what its files configure, its sessions as the count, and
+/// use only where its tool calls are in the window.
+#[test]
+fn a_configured_server_is_unused_used_or_not_reported_by_whether_the_agents_calls_are_seen() {
+    let db = Db::open_memory().unwrap();
+    let claude = empty_home();
+    let codex = empty_home();
+    fs::write(
+        codex.path().join("config.toml"),
+        "[mcp_servers.docs]\ncommand = \"npx\"\n[mcp_servers.search]\nurl = \"https://example.test\"\n",
+    )
+    .unwrap();
+    session(&db, "x", "codex", "/work/x", 1);
+    session(&db, "y", "codex", "/work/x", 2);
+    let c = cfg(&[("claude", claude.path()), ("codex", codex.path())]);
+
+    // no tool call of Codex is in the window: use is not reported, not zero
+    let r = rows(&db, &c, 30);
+    let docs = row(&r, "codex", "mcp", "docs");
+    assert_eq!((docs.used, docs.tokens, docs.sessions), (None, None, 2));
+    assert_eq!(docs.note, "Configured. Use is not reported for Codex.");
+    assert_eq!(docs.from, "config");
+
+    // its calls are there, and one of them is the docs server's
+    call(&db, "x", "mcp__docs__lookup", 0);
+    let r = rows(&db, &c, 30);
+    let docs = row(&r, "codex", "mcp", "docs");
+    assert_eq!(docs.used, Some(1));
+    assert_eq!(docs.note, "Configured, used in 1 of 2 sessions.");
+    let search = row(&r, "codex", "mcp", "search");
+    assert_eq!(search.used, Some(0));
+    assert_eq!(search.note, "Configured, never used in 30 days.");
+    // the unused one is first
+    assert_eq!(r[0].name, "search");
+}
+
+#[test]
+fn an_agents_skills_and_instructions_are_configured_and_their_use_is_not_reported() {
+    let db = Db::open_memory().unwrap();
+    let codex = empty_home();
+    fs::write(codex.path().join("AGENTS.md"), "a".repeat(40)).unwrap();
+    fs::create_dir_all(codex.path().join("skills/eye")).unwrap();
+    fs::write(
+        codex.path().join("skills/eye/SKILL.md"),
+        "---\nname: eye\ndescription: Find sessions\n---\n",
+    )
+    .unwrap();
+    session(&db, "x", "codex", "/work/x", 1);
+    call(&db, "x", "shell", 0);
+    let r = rows(&db, &cfg(&[("codex", codex.path())]), 30);
+    let agents = row(&r, "codex", "instructions", "AGENTS.md");
+    assert_eq!((agents.tokens, agents.used), (Some(10), None));
+    assert_eq!(agents.note, "Loaded at the start of every session.");
+    let eye = row(&r, "codex", "skill", "eye");
+    assert_eq!(eye.used, None);
+    assert_eq!(eye.note, "Configured. Use is not reported for Codex.");
+}
+
+#[test]
+fn sessions_your_lists_leave_out_are_in_no_row() {
+    let (db, home) = servers();
+    // a: hidden, b: in a folder `[exclude]` leaves out, c: older than the window
+    db.conn
+        .execute("UPDATE session SET hidden=1 WHERE id='a'", [])
+        .unwrap();
+    db.conn
+        .execute("UPDATE session SET cwd='/secret' WHERE id='b'", [])
+        .unwrap();
+    db.conn
+        .execute(
+            "UPDATE session SET last_activity_at=?1 WHERE id='c'",
+            [NOW - 40 * DAY],
+        )
+        .unwrap();
+    // the session that is left made a call of its own, so the agent's calls are in the window
+    call(&db, "d", "Bash", 0);
+    let mut c = cfg(&[("claude", home.path())]);
+    c.exclude.paths = vec!["/secret".into()];
+    let r = rows(&db, &c, 7);
+    let hibob = row(&r, "claude", "mcp", "HiBob");
+    // only d is left, and d did not call it
+    assert_eq!((hibob.sessions, hibob.used), (1, Some(0)));
+}
+
+#[test]
+fn a_window_without_sessions_has_no_rows_for_what_sessions_listed() {
+    let (db, home) = servers();
+    db.conn
+        .execute("UPDATE session SET last_activity_at=?1", [NOW - 90 * DAY])
+        .unwrap();
+    assert!(rows(&db, &cfg(&[("claude", home.path())]), 30).is_empty());
+}
+
+#[test]
+fn the_json_has_the_documented_fields_and_a_size_eye_cannot_see_is_null_and_not_known() {
+    let db = Db::open_memory().unwrap();
+    let codex = empty_home();
+    fs::write(
+        codex.path().join("config.toml"),
+        "[mcp_servers.docs]\ncommand = \"x\"\n",
+    )
+    .unwrap();
+    session(&db, "x", "codex", "/work/x", 0);
+    let r = rows(&db, &cfg(&[("codex", codex.path())]), 30);
+    let v = r[0].json();
+    let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    for k in [
+        "agent",
+        "kind",
+        "name",
+        "from",
+        "tokens",
+        "tokens_known",
+        "used",
+        "sessions",
+        "note",
+    ] {
+        assert!(keys.contains(&k), "{k}");
+    }
+    assert_eq!(v["tokens"], Value::Null);
+    assert_eq!(v["tokens_known"], false);
+    assert_eq!(v["used"], Value::Null);
+}
+
+#[test]
+fn the_rows_are_sorted_unused_first_then_by_what_they_took_over_the_window() {
+    let mut r: Vec<Row> = [
+        ("small-used", Some(1), Some(10), 4),
+        ("big-used", Some(3), Some(900), 4),
+        ("small-unused", Some(0), Some(20), 4),
+        ("big-unused", Some(0), Some(500), 4),
+        // small, but in many sessions: it took the most
+        ("everywhere-unused", Some(0), Some(100), 80),
+        ("once-unused", Some(0), Some(900), 1),
+        ("unknown-unused", Some(0), None, 4),
+        ("not-reported", None, Some(5_000), 4),
+    ]
+    .into_iter()
+    .map(|(name, used, tokens, sessions)| Row {
+        agent: "claude".into(),
+        kind: "mcp",
+        name: name.into(),
+        from: "config".into(),
+        tokens,
+        used,
+        sessions,
+        note: String::new(),
+    })
+    .collect();
+    sort(&mut r);
+    assert_eq!(
+        r.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
+        [
+            "everywhere-unused",
+            "big-unused",
+            "once-unused",
+            "small-unused",
+            "unknown-unused",
+            "not-reported",
+            "big-used",
+            "small-used"
+        ]
+    );
+}

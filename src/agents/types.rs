@@ -191,6 +191,10 @@ pub struct Delta {
     /// sessions' tool counts stop growing; one that reads the whole session every time sets
     /// `replaces`, which leaves the session to the backfill (`Agent::tool_calls`).
     pub tool_calls: Vec<ToolCall>,
+    /// What the lines read say the session carried or ran: what is new when `replaces` is false,
+    /// the whole session otherwise (`Agent::context_seen`). An adapter that reports none leaves
+    /// the session's context to the backfill, which finds none either.
+    pub context: Vec<ContextItem>,
     /// Token use of the lines read (`subagents_total` stays 0).
     pub usage: Tokens,
     /// Id of the last message counted in `usage`; carried to the next read so a message that
@@ -254,6 +258,8 @@ pub struct UsageRead {
     /// The tool calls of the sub-agent whose result was read, what is new unless `replaces`. An
     /// adapter that reports none leaves the sub-agents' calls to the backfill.
     pub tool_calls: Vec<ToolCall>,
+    /// The skills the sub-agent ran (`ContextKind::SkillUsed`): what is new unless `replaces`.
+    pub context: Vec<ContextItem>,
     /// Where this read stopped (see [`Delta::marker`]).
     pub marker: String,
     /// True when `tokens` count the whole transcript, not only what is new (see
@@ -440,13 +446,18 @@ impl Check {
     }
 }
 
-/// What a session loaded before its first prompt, as a transcript lists it.
+/// What a session loaded before its first prompt, as a transcript lists it, and the skills it ran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ContextKind {
-    /// An MCP server and the tools it brought.
+    /// An MCP server and the tool names it brought.
     Server,
+    /// The instructions an MCP server gave the agent.
+    ServerNotes,
     /// A skill the agent listed.
     Skill,
+    /// A skill or slash command the session ran, by name: `items` counts the times. Whether it
+    /// names a listed skill is for the report to say, since the listing may be in another read.
+    SkillUsed,
     /// The instructions the session started with (the agent's own and the project's).
     Instructions,
     /// The agent's built-in tools.
@@ -458,7 +469,9 @@ impl ContextKind {
     pub fn as_str(self) -> &'static str {
         match self {
             ContextKind::Server => "server",
+            ContextKind::ServerNotes => "server_notes",
             ContextKind::Skill => "skill",
+            ContextKind::SkillUsed => "skill_used",
             ContextKind::Instructions => "instructions",
             ContextKind::Builtin => "builtin",
         }
@@ -475,6 +488,21 @@ pub struct ContextItem {
     pub items: i64,
     /// The characters the model sees of it.
     pub chars: i64,
+}
+
+impl ContextItem {
+    /// Take in another sighting of the same thing, in the same session. A thing listed again (after
+    /// a resume or a compaction) is as big as its biggest listing; a skill that was run adds up.
+    /// The core adds a read that goes on from the last one with the same rule, so a whole read and
+    /// a read in parts agree.
+    pub fn merge(&mut self, other: &ContextItem) {
+        if self.kind == ContextKind::SkillUsed {
+            self.items += other.items;
+        } else {
+            self.items = self.items.max(other.items);
+        }
+        self.chars = self.chars.max(other.chars);
+    }
 }
 
 /// What an agent loads into a session, as its settings and files say now.

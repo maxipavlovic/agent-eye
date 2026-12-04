@@ -139,6 +139,8 @@ pub struct Report {
     pub programs: Vec<ProgramRow>,
     /// The programs used mostly after a pipe, the most piped first.
     pub filters: Vec<FilterRow>,
+    /// What each agent carries into a session, carried-but-unused first (`carried`).
+    pub carried: Vec<super::carried::Row>,
     /// Sessions whose tool calls are not counted yet (the background pass is still at it).
     pub backfill_left: usize,
 }
@@ -159,7 +161,7 @@ impl Report {
         format!("Used as filters after a pipe: {}.", names.join(", "))
     }
 
-    /// The JSON of `GET /api/tools` (without the `carried` part, which another reader adds).
+    /// The JSON of `GET /api/tools`.
     pub fn json(&self) -> Value {
         json!({
             "days": self.days, "from": self.from, "to": self.to,
@@ -173,6 +175,7 @@ impl Report {
                     .map(|f| json!({"program": f.program, "piped": f.piped})).collect::<Vec<_>>(),
                 "text": self.filters_text(),
             },
+            "carried": self.carried.iter().map(super::carried::Row::json).collect::<Vec<_>>(),
             "backfill_left": self.backfill_left,
         })
     }
@@ -272,9 +275,11 @@ pub fn build(
             .cmp(&a.counts.calls)
             .then_with(|| a.tool.cmp(&b.tool))
     });
+    let carried = super::carried::build(db, cfg, days, (&from, &to), offset, &left_out)?;
     let (programs, filters) = programs(db, &from, &to, &left_out)?;
     Ok(Report {
         days,
+        carried,
         programs,
         filters,
         from,
@@ -340,7 +345,7 @@ fn programs(
 
 /// The sessions no number counts: hidden ones (and those of an agent that is off), those of a quiet
 /// origin, and those in a folder `[exclude]` leaves out.
-fn left_out(db: &Db, cfg: &Config) -> Result<HashSet<String>> {
+pub(super) fn left_out(db: &Db, cfg: &Config) -> Result<HashSet<String>> {
     let mut out = crate::hide::hidden_ids(db, cfg)?;
     let quiet = Quiet::of(cfg);
     for s in db.all_sessions()? {

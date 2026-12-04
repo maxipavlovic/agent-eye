@@ -12,6 +12,7 @@
 //!   (`cli.rs`); eye never writes OpenCode's database;
 //! - install: the plugin and the `/eye` command (`install.rs`).
 
+mod carried;
 mod cli;
 mod events;
 mod headless;
@@ -280,6 +281,10 @@ impl Agent for OpenCode {
     }
 
     /// A session of this adapter's database, or a file of its older layout.
+    fn carried(&self) -> Vec<Carried> {
+        carried::read(&self.config_dir)
+    }
+
     fn owns_transcript(&self, path: &Path) -> bool {
         match store::split_db_path(path) {
             Some((db, _)) => db.parent() == Some(self.dir.as_path()),

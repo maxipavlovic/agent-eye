@@ -2,6 +2,7 @@
 //! transcript together with its tool calls.
 
 use super::super::super::append_only::for_each_line;
+use super::super::context::ContextReader;
 use super::super::tools::Tools;
 use super::s;
 use crate::model::Tokens;
@@ -44,14 +45,16 @@ pub fn add_usage(
     Some(msg)
 }
 
-/// Token use and tool calls of a transcript from `from` on (sub-agent transcripts: nothing else is
-/// read). The calls go to `tools`, which holds those still waiting for a result.
+/// Token use, tool calls and the skills run in a transcript from `from` on (sub-agent transcripts:
+/// nothing else is read). The calls go to `tools`, which holds those still waiting for a result,
+/// the skills to `ctx`.
 /// Returns the counts, the last message id counted and the offset after the last complete line.
 pub fn parse_usage_file(
     path: &Path,
     from: u64,
     last_id: Option<String>,
     tools: &mut Tools,
+    ctx: &mut ContextReader,
 ) -> Result<(Tokens, Option<String>, u64, Vec<UsageMsg>)> {
     let (mut total, mut last) = (Tokens::default(), last_id);
     let mut msgs = vec![];
@@ -59,7 +62,8 @@ pub fn parse_usage_file(
     let offset = for_each_line(path, from, |line| {
         let usage = line.windows(7).any(|w| w == b"\"usage\"");
         let calls = tools.wants(line);
-        if !usage && !calls {
+        let skills = ctx.wants(line);
+        if !usage && !calls && !skills {
             return;
         }
         let Ok(v) = serde_json::from_slice::<Value>(line) else {
@@ -68,6 +72,9 @@ pub fn parse_usage_file(
         let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
         if calls {
             tools.line(&v, ty);
+        }
+        if skills {
+            ctx.line(&v, ty);
         }
         if usage && ty == "assistant" {
             let ts = s(&v, "timestamp").and_then(iso_to_ms).unwrap_or(seen_ts);

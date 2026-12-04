@@ -223,6 +223,7 @@ fn scan_agent(
             crate::usage::store::add(&tx, &f.session_id, &d.usage_msgs)?;
             if indexed {
                 crate::tools::store::add(&tx, agent.id(), &f.session_id, &d.tool_calls, false)?;
+                crate::tools::store::add_context(&tx, &f.session_id, &d.context)?;
             }
         }
         if let Some(l) = &d.limits {

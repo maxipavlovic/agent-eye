@@ -7,6 +7,7 @@ use super::super::outputs::{
 };
 use super::super::{Delta, ParseOpts, PROMPTS_CAP, REPLIES_CAP};
 use super::asked::Asking;
+use super::context::{self, ContextReader};
 use super::signals::Tracker;
 use super::tools::Tools;
 use super::turns::Turns;
@@ -104,6 +105,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     let mut turns = Turns::resume(opts.carry);
     let mut tools = Tools::resume(opts.carry.and_then(|c| c.get("tools")), false);
     let mut asking = Asking::resume(opts.carry);
+    let mut ctx = ContextReader::new(false);
     let mut pending: HashMap<String, Pending> = pending_in.iter().cloned().collect();
     let mut order: Vec<String> = pending_in.iter().map(|(k, _)| k.clone()).collect();
     let mut seen = Seen::new();
@@ -136,6 +138,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
                     turns.line(&v, ty);
                 }
             }
+            context::feed(&mut ctx, line);
             continue;
         }
         if !matches!(
@@ -163,6 +166,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
         turns.line(&v, ty);
         tools.line(&v, ty);
         asking.line(&v, ty);
+        ctx.line(&v, ty);
         process(&v, ty, &mut d, &mut pending, &mut seen, opts);
         if pending.len() > order.len() || order.len() > PENDING_CAP * 4 {
             order.retain(|k| pending.contains_key(k));
@@ -194,6 +198,7 @@ pub fn parse_reader<R: BufRead>(mut r: R, from: u64, opts: &ParseOpts) -> Result
     d.turns = turn_events;
     let (tool_calls, tools_out) = tools.finish();
     d.tool_calls = tool_calls;
+    d.context = ctx.finish();
     if !pending_out.is_empty()
         || signals_out.is_some()
         || turn_out.is_some()

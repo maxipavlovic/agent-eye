@@ -114,6 +114,7 @@ fn tokens(
                 crate::usage::store::add(tx, sid, &read.msgs)?;
                 if tools {
                     crate::tools::store::add(tx, agent.id(), sid, &read.tool_calls, true)?;
+                    crate::tools::store::add_context(tx, sid, &read.context)?;
                 }
             }
             acc.tokens.add(&read.tokens);
