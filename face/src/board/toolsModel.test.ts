@@ -33,7 +33,7 @@ describe('the rows of the calls', () => {
     tool({ tool: 'mcp__claude_ai_Slack__slack_search_public', kind: 'mcp', server: 'Slack', calls: 60, errors: 3, declined: 2 }),
     tool({ tool: 'mcp__claude_ai_Slack__slack_send_message', kind: 'mcp', server: 'Slack', calls: 50, errors: 1, blocked: 1 }),
     tool({ tool: 'bash', kind: 'unknown', calls: 3, errors: 3, unknown: 3 }),
-    tool({ agent: 'codex', tool: 'shell', calls: 9 }),
+    tool({ agent: 'codex', tool: 'exec_command', calls: 9 }),
   ];
 
 
@@ -50,7 +50,7 @@ describe('the rows of the calls', () => {
   });
 
   it('keep the agents apart, and mark a name that never ran as not a real tool', () => {
-    expect(callItems(tools, servers, 'codex', ['ok', 'error', 'declined']).map((i) => i.name)).toEqual(['shell']);
+    expect(callItems(tools, servers, 'codex', ['ok', 'error', 'declined']).map((i) => i.name)).toEqual(['exec_command']);
     const fake = callItems(tools, servers, 'claude', [...ALL]).find((i) => i.name === 'bash')!;
     expect(fake.mark).toBe('not a real tool');
     expect(fake.tip.title).toContain('not a real tool');
@@ -66,13 +66,13 @@ describe('the rows of the calls', () => {
 });
 
 describe('an outcome the agent cannot report', () => {
-  const t = tool({ agent: 'codex', tool: 'shell', calls: 20, errors: 3, blocked: 0, declined: 2 });
+  const t = tool({ agent: 'codex', tool: 'exec_command', calls: 20, errors: 3, blocked: 0, declined: 2 });
   const outcomes = ['ok', 'error', 'declined'] as const;
 
   it('is not reported in a cell, a tooltip line and a group row, and is never 0', () => {
-    const [shell] = callItems([t], [], 'codex', [...outcomes]);
-    expect(shell!.cells).toEqual(['20', '3', null]);
-    expect(shell!.tip.lines.map((l) => (l.strong ? `${l.strong} ${l.text}` : l.text))).toEqual([
+    const [command] = callItems([t], [], 'codex', [...outcomes]);
+    expect(command!.cells).toEqual(['20', '3', null]);
+    expect(command!.tip.lines.map((l) => (l.strong ? `${l.strong} ${l.text}` : l.text))).toEqual([
       '20 calls', '3 failed', `blocked: ${NOT_REPORTED}`, '2 declined', `stopped by you: ${NOT_REPORTED}`, `to a tool that does not exist: ${NOT_REPORTED}`,
     ]);
     const mcp = tool({ agent: 'codex', tool: 'mcp__docs__search', kind: 'mcp', server: 'docs', calls: 5, errors: 1 });

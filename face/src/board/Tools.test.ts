@@ -237,15 +237,15 @@ describe.each(LOOKS)('$name', ({ Root }) => {
 
     it('says "not reported" where an agent\'s records cannot show an outcome, never 0', async () => {
       const { root } = await open();
-      const shell = [...agentBlock(root, 'Codex').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'shell')!;
+      const command = [...agentBlock(root, 'Codex').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'exec_command')!;
       // calls and failed are counts; blocked is not something Codex reports
-      expect([...shell.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['1,820', '96', 'not reported']);
-      expect(shell.querySelectorAll('.tvnum.nr')).toHaveLength(1);
+      expect([...command.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['1,820', '96', 'not reported']);
+      expect(command.querySelectorAll('.tvnum.nr')).toHaveLength(1);
       // the agent that reports everything shows its zeros
       const bash = [...agentBlock(root, 'Claude').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'WebFetch')!;
       expect([...bash.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['4,790', '201', '0']);
       // the tooltip says so too
-      shell.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      command.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
       await vi.waitFor(() => expect(agentBlock(root, 'Codex').querySelector('.ctip')).not.toBeNull());
       const lines = [...agentBlock(root, 'Codex').querySelectorAll('.ctip p')].map((p) => p.textContent);
       expect(lines).toEqual(['1,820calls', '96failed', 'blocked: not reported', '0declined', '0stopped by you', '0to a tool that does not exist']);
@@ -253,7 +253,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const calls = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('CALLS'))!;
       (calls.querySelector('.ctoggle') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(calls.querySelector('.ctable')).not.toBeNull());
-      const row = [...agentBlock(root, 'Codex').querySelectorAll('.ctable tbody tr')].find((r) => r.querySelector('th')!.textContent === 'shell')!;
+      const row = [...agentBlock(root, 'Codex').querySelectorAll('.ctable tbody tr')].find((r) => r.querySelector('th')!.textContent === 'exec_command')!;
       expect([...row.querySelectorAll('td')].map((d) => d.textContent)).toEqual(['1,820', '96', 'not reported', '0', '0', '0']);
     });
 

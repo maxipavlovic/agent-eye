@@ -74,9 +74,9 @@ test.describe('tools', () => {
     const panel = await openTools(board);
     const codex = panel.locator('.tvagent').nth(1);
     await expect(codex.locator('.tvline')).toContainText('Not reported by the agent: blocked.');
-    const shell = codex.locator('.tvrow').first();
-    await expect(shell.locator('.tvnum')).toHaveText(['1,820', '96', 'not reported']);
-    await shell.hover();
+    const command = codex.locator('.tvrow').first();
+    await expect(command.locator('.tvnum')).toHaveText(['1,820', '96', 'not reported']);
+    await command.hover();
     await expect(codex.locator('.ctip')).toContainText('blocked: not reported');
     // the agent that reports every outcome keeps its zeros
     await expect(panel.locator('.tvagent').first().locator('.tvrow', { hasText: 'WebFetch' }).locator('.tvnum')).toHaveText(['4,790', '201', '0']);

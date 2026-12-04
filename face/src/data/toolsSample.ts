@@ -34,7 +34,7 @@ const CLAUDE: ToolsTool[] = [
 ];
 
 const CODEX: ToolsTool[] = [
-  tool('codex', 'shell', 1_820, { errors: 96, sub_calls: 0 }),
+  tool('codex', 'exec_command', 1_820, { errors: 96, sub_calls: 0 }),
   tool('codex', 'apply_patch', 340, { errors: 9, sub_calls: 0 }),
   tool('codex', 'update_plan', 95, { sub_calls: 0 }),
   tool('codex', 'mcp__docs__search', 12, { errors: 1, sub_calls: 0 }),

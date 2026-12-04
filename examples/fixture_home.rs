@@ -767,7 +767,7 @@ fn usage(db: &Db) -> Result<()> {
 }
 
 /// Five days of tool calls and shell programs in the sessions that have usage: Claude's with a
-/// sub-agent, an MCP server and a name that never ran, and Codex's `shell`.
+/// sub-agent, an MCP server and a name that never ran, and Codex's `exec_command`.
 fn tools(db: &Db) -> Result<()> {
     // (session, tool, sub, [calls, errors, blocked, declined, interrupted, unknown])
     let calls: [(usize, &str, i64, [i64; 6]); 7] = [
@@ -787,7 +787,7 @@ fn tools(db: &Db) -> Result<()> {
             [2, 0, 0, 0, 0, 0],
         ),
         (5, "bash", 0, [1, 1, 0, 0, 0, 1]),
-        (1, "shell", 0, [6, 1, 0, 0, 0, 0]),
+        (1, "exec_command", 0, [6, 1, 0, 0, 0, 0]),
     ];
     // (session, program, lines, starts)
     let programs = [
