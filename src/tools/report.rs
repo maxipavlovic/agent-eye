@@ -11,8 +11,7 @@ use super::ToolOutcome;
 use crate::config::Config;
 use crate::db::Db;
 use crate::gates::{self, Purpose};
-use crate::usage::day_of;
-use crate::util::DAY_MS;
+use crate::usage::Span;
 use anyhow::Result;
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -303,9 +302,7 @@ pub fn build(
     now: i64,
     offset: &dyn Fn(i64) -> i64,
 ) -> Result<Report> {
-    let days = days.clamp(1, 366);
-    let to = day_of(now, offset);
-    let from = day_of(now - (days - 1) * DAY_MS, offset);
+    let Span { days, from, to } = Span::last(days, now, offset);
     let enabled = crate::agents::enabled(cfg);
     let left_out = gates::left_out(db, cfg, Purpose::Counts)?;
 

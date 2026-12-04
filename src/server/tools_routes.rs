@@ -4,6 +4,7 @@
 use super::api::{blocking, open_db, ApiError, ApiResult};
 use super::Shared;
 use crate::tools::report;
+use crate::usage::MAX_DAYS;
 use crate::util::now_ms;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -19,8 +20,10 @@ pub(super) struct ToolsQ {
 /// The server writes every sentence; the board draws them as they are.
 pub(super) async fn api_tools(State(st): State<Shared>, Query(q): Query<ToolsQ>) -> ApiResult {
     let days = q.days.unwrap_or(30);
-    if !(1..=366).contains(&days) {
-        return Err(ApiError::bad("days takes a number from 1 to 366"));
+    if !(1..=MAX_DAYS).contains(&days) {
+        return Err(ApiError::bad(format!(
+            "days takes a number from 1 to {MAX_DAYS}"
+        )));
     }
     blocking(move || {
         let db = open_db(&st)?;

@@ -2,7 +2,7 @@
 //! trend and the plan limits. The CLI (`eye usage`), the board (`GET /api/usage`) and the session
 //! panel all read it from here.
 
-use super::{day_of, limits, prices, PlanLimits};
+use super::{day_of, limits, prices, PlanLimits, Span};
 use crate::agents::Agents;
 use crate::config::UsageCfg;
 use crate::util::{fmt_tokens, home_rel, DAY_MS};
@@ -317,9 +317,7 @@ pub fn build(
     now: i64,
     offset: &dyn Fn(i64) -> i64,
 ) -> Result<Report> {
-    let days = days.clamp(1, 366);
-    let to = day_of(now, offset);
-    let from = day_of(now - (days - 1) * DAY_MS, offset);
+    let Span { days, from, to } = Span::last(days, now, offset);
     let trend_from = day_of(now - (TREND_WEEKS * 7 - 1) * DAY_MS, offset);
     let load_from = if trend_from < from {
         &trend_from

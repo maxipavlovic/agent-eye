@@ -60,6 +60,32 @@ pub fn day_of(ts: i64, offset: &dyn Fn(i64) -> i64) -> String {
     crate::worked::summary::day_name((ts + offset(ts)).div_euclid(DAY_MS))
 }
 
+/// The most local days a report covers (`days` in a request is held to 1 up to this).
+pub const MAX_DAYS: i64 = 366;
+
+/// The local days a report covers: the last `days`, ending with the day of `now`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    /// The days asked for, held to 1 up to [`MAX_DAYS`].
+    pub days: i64,
+    /// The first day, `YYYY-MM-DD`.
+    pub from: String,
+    /// The last day: the one `now` falls on.
+    pub to: String,
+}
+
+impl Span {
+    /// The last `days` local days up to the day of `now`, with the time zone's `offset`.
+    pub fn last(days: i64, now: i64, offset: &dyn Fn(i64) -> i64) -> Span {
+        let days = days.clamp(1, MAX_DAYS);
+        Span {
+            days,
+            from: day_of(now - (days - 1) * DAY_MS, offset),
+            to: day_of(now, offset),
+        }
+    }
+}
+
 /// Add messages into `(local day, model)` buckets of `[input, output, cache write, cache read]`.
 pub fn by_day(
     msgs: &[UsageMsg],
@@ -108,6 +134,31 @@ mod tests {
         let day0 = day_of(d0, &utc);
         assert_eq!(m[&(day0.clone(), "a".into())], [15, 2, 0, 0]);
         assert_eq!(m[&(day0, "b".into())], [7, 2, 0, 0]);
+    }
+
+    #[test]
+    fn a_span_ends_on_the_day_of_now_and_holds_its_days_to_one_up_to_the_most() {
+        let now = 20_000 * DAY_MS + 23 * 3_600_000;
+        let utc = |_: i64| 0;
+        let week = Span::last(7, now, &utc);
+        assert_eq!(
+            (week.days, week.to.as_str()),
+            (7, day_of(now, &utc).as_str())
+        );
+        assert_eq!(week.from, day_of(now - 6 * DAY_MS, &utc));
+        let one = Span::last(1, now, &utc);
+        assert_eq!(one.from, one.to);
+        assert_eq!(Span::last(0, now, &utc), one);
+        assert_eq!(Span::last(-5, now, &utc), one);
+        let most = Span::last(1_000, now, &utc);
+        assert_eq!(most.days, MAX_DAYS);
+        assert_eq!(most.from, day_of(now - (MAX_DAYS - 1) * DAY_MS, &utc));
+        // the day of now is the local one: two hours ahead, 23:00 UTC is already the next day
+        let plus2 = |_: i64| 2 * 3_600_000;
+        assert_eq!(
+            Span::last(1, now, &plus2).to,
+            day_of(now + 2 * 3_600_000, &utc)
+        );
     }
 
     #[test]

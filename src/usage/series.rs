@@ -1,8 +1,8 @@
 //! The cost of every local day in a window, split by project or by model: the data behind the
 //! board's daily chart. The top five groups by cost keep their names; the rest fold into "other".
 
-use super::day_of;
 use super::report::{load_cells, project_label, round2, By, Cell, Sum};
+use super::{day_of, Span};
 use crate::config::UsageCfg;
 use crate::util::DAY_MS;
 use anyhow::Result;
@@ -48,14 +48,12 @@ pub fn build(
     now: i64,
     offset: &dyn Fn(i64) -> i64,
 ) -> Result<Series> {
-    let days = days.clamp(1, 366);
+    let Span { days, from, to } = Span::last(days, now, offset);
     let by = if by == By::Model {
         By::Model
     } else {
         By::Project
     };
-    let to = day_of(now, offset);
-    let from = day_of(now - (days - 1) * DAY_MS, offset);
     let cells = load_cells(conn, &from, &to)?;
     let mut totals: BTreeMap<String, Sum> = BTreeMap::new();
     for c in &cells {

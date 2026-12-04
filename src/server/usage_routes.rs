@@ -4,6 +4,7 @@ use super::api::{blocking, open_db, ApiError, ApiResult};
 use super::Shared;
 use crate::usage::report::{self, By};
 use crate::usage::series;
+use crate::usage::MAX_DAYS;
 use crate::util::now_ms;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -21,8 +22,10 @@ pub(super) struct UsageQ {
 /// (`project` or `model`) also the cost of each day split that way.
 pub(super) async fn api_usage(State(st): State<Shared>, Query(q): Query<UsageQ>) -> ApiResult {
     let days = q.days.unwrap_or(7);
-    if !(1..=366).contains(&days) {
-        return Err(ApiError::bad("days takes a number from 1 to 366"));
+    if !(1..=MAX_DAYS).contains(&days) {
+        return Err(ApiError::bad(format!(
+            "days takes a number from 1 to {MAX_DAYS}"
+        )));
     }
     let by = match q.by.as_deref() {
         None => By::Project,
