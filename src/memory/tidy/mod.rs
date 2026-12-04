@@ -41,6 +41,17 @@ use std::path::PathBuf;
 /// `night_run.kind` of a tidy.
 pub const KIND: &str = "memory";
 
+/// The sessions that tidied memory. They read every memory, so no summary is written for them by
+/// itself (a summary, and the card it fills, would carry what they read): `eye summarize <id>`
+/// still writes one when asked for by id.
+pub fn session_ids(db: &crate::db::Db) -> anyhow::Result<std::collections::HashSet<String>> {
+    let mut st = db.conn.prepare(
+        "SELECT run_session_id FROM night_run WHERE kind=?1 AND run_session_id IS NOT NULL",
+    )?;
+    let rows = st.query_map([KIND], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The folder the agent works on, inside the run's own folder.
 pub const COPY: &str = "memory";
 /// Where the agent writes its notes for the person, next to the copy.

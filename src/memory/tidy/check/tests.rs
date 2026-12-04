@@ -118,7 +118,7 @@ fn a_shorter_index_line_is_shortened_and_a_longer_one_is_not_allowed() {
     let fx = Fx::new(3);
     let mut idx = lines(&fx);
     let at = idx.iter().position(|l| entry(l, "p01.md")).unwrap();
-    idx[at] = format!("- [Note p01.md](./p01.md)");
+    idx[at] = "- [Note p01.md](./p01.md)".to_string();
     set_index(&fx, &idx);
     let (v, p) = found(&fx);
     assert!(p.is_empty(), "{p:?}");

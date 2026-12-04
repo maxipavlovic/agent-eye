@@ -22,6 +22,9 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use std::path::Path;
 
+#[path = "fixture/tidy.rs"]
+mod tidy;
+
 /// 2026-11-20 12:00:00 UTC.
 const NOW_MS: i64 = 1_795_176_000_000;
 const MIN: i64 = 60_000;
@@ -316,6 +319,7 @@ fn main() -> Result<()> {
     tools(&db)?;
     loose(&db)?;
     night(&db, demo)?;
+    tidy::add(&db, &paths, &dir, &sid(12), NOW_MS)?;
     worst_case(&db, demo)?;
     Ok(())
 }

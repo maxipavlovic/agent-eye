@@ -166,12 +166,14 @@ pub fn quiet_round(db: &mut Db, paths: &Paths, cfg: &Config) -> Result<(usize, u
     if cfg.summary.enabled {
         let horizon = now - cfg.summary.auto_days as i64 * 24 * 3600 * 1000;
         let kept_quiet = Quiet::of(&cfg.fresh(&paths.config_path()));
+        let tidies = crate::memory::tidy::session_ids(db)?;
         let mut ids = vec![];
         for (id, last, needs, origin) in &quiet {
             if !needs
                 || *last < horizon
                 || ids.len() >= SUMMARIES_PER_ROUND
                 || kept_quiet.holds(origin.as_deref())
+                || tidies.contains(id)
             {
                 continue;
             }

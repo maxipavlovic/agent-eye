@@ -398,6 +398,7 @@ pub fn summarize(db: &Db, paths: &Paths, cfg: &Config, opts: &Options) -> Result
         return Ok(outcomes);
     };
     let hidden = crate::hide::hidden_ids(db, cfg)?;
+    let tidies = crate::memory::tidy::session_ids(db)?;
     let mut jobs: VecDeque<Job> = VecDeque::new();
     for (n, s) in sessions.into_iter().enumerate() {
         if opts.max.is_some_and(|m| jobs.len() >= m) {
@@ -418,6 +419,10 @@ pub fn summarize(db: &Db, paths: &Paths, cfg: &Config, opts: &Options) -> Result
         }
         if n >= asked && quiet.holds(s.origin.as_deref()) {
             outcomes.push(mk("skipped: quiet", 0));
+            continue;
+        }
+        if n >= asked && tidies.contains(&s.id) {
+            outcomes.push(mk("skipped: a tidy of memory", 0));
             continue;
         }
         if let Some(why) = skip_reason(cfg, &s) {

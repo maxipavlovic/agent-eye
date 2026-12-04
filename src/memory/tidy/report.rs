@@ -235,7 +235,7 @@ pub fn facts(rec: &Record) -> Vec<String> {
     if !o.problems.is_empty() {
         out.push(format!("Not safe to apply: {}.", problems(&o.problems)));
     } else if o.live_changed {
-        out.push("Not checked: your memory changed after the run started, so the copy no longer fits it.".into());
+        out.push("Not checked: your memory changed after the run started (or is not found any more), so the copy no longer fits it.".into());
     } else if o.checked {
         out.push("Checked against your folder: every line of every memory is still there, and nothing was deleted that is not a duplicate.".into());
     } else {

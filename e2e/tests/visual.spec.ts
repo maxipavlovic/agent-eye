@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 import { hintClock } from '../../face/src/data/clockStates';
 import { demoClock } from '../../face/src/data/clockSample';
 import { demoTools } from '../../face/src/data/toolsSample';
-import { card, expect, settled, test } from '../support';
+import { card, done, expect, settled, test } from '../support';
 
 const SCHEMES = ['light', 'dark'] as const;
 const WIDTHS = [1440, 1000] as const;
@@ -47,6 +47,15 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await expect(p.getByText('2 questions still open')).toBeVisible();
     // STILL OPEN in the middle, so DECIDED above it is clear of the panel's top bar
     await p.locator('#stillopen').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  },
+  // the panel of a finished tidy of memory: its report in counts and names, with APPLY and SHOW DIFF, in view
+  tidy: async (p) => {
+    await done(p).click();
+    await card(p, /Summarise the audit log export/).click();
+    await expect(p.getByRole('heading', { level: 2, name: /Summarise the audit log export/ })).toBeVisible();
+    await p.getByRole('button', { name: 'REVIEW' }).click();
+    await expect(p.getByRole('button', { name: 'APPLY' })).toBeVisible();
+    await p.locator('#night-run').evaluate((el) => el.scrollIntoView({ block: 'start' }));
   },
   menu: async (p) => {
     // a card that is fully in view at 1000 px, so the click does not scroll the lanes

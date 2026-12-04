@@ -38,7 +38,7 @@ impl Tree {
             h.update(name.as_bytes());
             h.update([0]);
             h.update(e.hash.as_bytes());
-            h.update([b'\n']);
+            h.update(*b"\n");
         }
         crate::util::hex(&h.finalize())
     }

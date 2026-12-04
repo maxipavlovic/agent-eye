@@ -188,6 +188,29 @@ describe('liveSource requests', () => {
     await expect(s.saveSettings({ 'night.parallel': 99 })).rejects.toThrow('give a number from 1 to 8');
   });
 
+  it('tidies memory through the routes the engine documents, and APPLY and UNDO always carry the confirmation', async () => {
+    const f = vi.fn().mockResolvedValue(json(200, { ok: true }));
+    vi.stubGlobal('fetch', f);
+    const s = liveSource();
+    await s.tidyStores();
+    expect(f.mock.calls[0]![0]).toBe('/api/memory');
+    await s.tidyPlan({ store: 'claude:memory index', limit: '90m' });
+    expect(f.mock.calls[1]![0]).toBe('/api/memory/tidy');
+    expect(f.mock.calls[1]![1]).toMatchObject({ method: 'POST', body: '{"store":"claude:memory index","limit":"90m"}' });
+    await s.tidyDiff(7);
+    expect(f.mock.calls[2]![0]).toBe('/api/night/7/diff');
+    await s.tidyApply(7);
+    expect(f.mock.calls[3]![0]).toBe('/api/night/7/apply');
+    expect(f.mock.calls[3]![1]).toMatchObject({ method: 'POST', body: '{"confirm":true}' });
+    await s.tidyUndo(7, false);
+    expect(f.mock.calls[4]![1]).toMatchObject({ method: 'POST', body: '{"confirm":true}' });
+    await s.tidyUndo(7, true);
+    expect(f.mock.calls[5]![0]).toBe('/api/night/7/undo');
+    expect(f.mock.calls[5]![1]).toMatchObject({ body: '{"confirm":true,"even_if_changed":true}' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(409, { error: 'your memory changed after the run started (a.md)' })));
+    await expect(s.tidyApply(7)).rejects.toThrow('changed after the run started');
+  });
+
   it('turns {error} into the message', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(400, { error: 'Workspace not trusted' })));
     await expect(liveSource().resume('a', false)).rejects.toThrow('Workspace not trusted');
