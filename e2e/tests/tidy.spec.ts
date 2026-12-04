@@ -29,12 +29,12 @@ test.describe('tidy memory', () => {
     await expect(board.locator('#night-run').getByRole('button', { name: 'APPLY' })).toBeVisible();
     // nothing on the card or in the API holds memory text, and none shows the memory folder
     const night = JSON.stringify(await eye.api('/api/night'));
-    expect(night).not.toContain('finance can close the month');
+    expect(night).not.toContain('the ledger balances before month end');
     expect(night).not.toContain(join(eye.dir, 'memory'));
-    await expect(board.getByText('finance can close the month')).toHaveCount(0);
+    await expect(board.getByText('the ledger balances before month end')).toHaveCount(0);
     await board.getByRole('button', { name: 'SHOW DIFF' }).click();
     await expect(board.getByLabel('Diff')).toContainText('--- MEMORY.md (changed)');
-    await expect(board.getByLabel('Diff')).toContainText('finance can close the month');
+    await expect(board.getByLabel('Diff')).toContainText('the ledger balances before month end');
     await board.getByRole('button', { name: 'HIDE DIFF' }).click();
     await expect(board.getByLabel('Diff')).toHaveCount(0);
   });

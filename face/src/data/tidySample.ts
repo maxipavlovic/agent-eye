@@ -40,8 +40,8 @@ export function demoTidy(id: number, state: TidyState): Tidy {
 
 const DIFF = [
   '--- MEMORY.md (changed)',
-  '- 118: - [Billing recon notes](project-billing-notes.md) — what the export must show so finance can close the month without manual fixes, and who checks it before the report goes out',
-  '+  96: - [Billing recon notes](project-billing-notes.md) — what the export must show so finance can close the month',
+  '- 118: - [Billing recon notes](project-billing-notes.md) — what the export must show so the ledger balances before month end, and who checks it before the report goes out',
+  '+  96: - [Billing recon notes](project-billing-notes.md) — what the export must show so the ledger balances before month end',
   '--- archive-2026-11-20.md (new)',
   '+   1: - [Old rollout checklist](project-rollout-checklist.md) — the checklist for the March rollout',
 ].join('\n');

@@ -64,7 +64,7 @@ fn write_memory(dir: &Path) -> Result<()> {
     for (f, k, b) in notes {
         std::fs::write(mem.join(f), note(f, k, b))?;
     }
-    let long = "what the export must show so finance can close the month without manual fixes, who checks it before the report goes out, which accounts are left out and why, and where the numbers come from each night";
+    let long = "what the export must show so the ledger balances before month end, who checks it before the report goes out, which accounts are left out and why, and where the numbers come from each night";
     let index =
         format!(
         "# Memory\n\n## Who\n{}\n## How to work\n{}{}\n## Projects\n{}{}\n## Where things are\n{}",
@@ -100,7 +100,7 @@ fn tidy_the_copy(copy: &Path) -> Result<()> {
             if l.chars().count() > 200 {
                 let end = l.find(" — ").map_or(l.len(), |i| i + " — ".len());
                 format!(
-                    "{}what the export must show so finance can close the month",
+                    "{}what the export must show so the ledger balances before month end",
                     &l[..end]
                 )
             } else {
