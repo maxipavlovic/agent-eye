@@ -32,11 +32,12 @@ fn day(db: &Db, sid: &str, day: &str, tool: &str, sub: i64, n: [i64; 6]) {
         .unwrap();
 }
 
-fn program(db: &Db, sid: &str, day: &str, program: &str, lines: i64) {
+/// A day of one program of a session: the lines that used it, and those where it started a command.
+fn program(db: &Db, sid: &str, day: &str, program: &str, lines: i64, starts: i64) {
     db.conn
         .execute(
-            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,?2,?3,?4)",
-            params![sid, day, program, lines],
+            "INSERT INTO program_day(session_id, day, program, lines, starts) VALUES(?1,?2,?3,?4,?5)",
+            params![sid, day, program, lines, starts],
         )
         .unwrap();
 }
@@ -203,41 +204,139 @@ fn sessions_the_lists_leave_out_are_in_no_number() {
     assert_eq!(calls_after(&db, &cfg()), 40);
 }
 
-#[test]
-fn programs_add_up_across_sessions_most_lines_first() {
-    let db = world();
-    program(&db, "a", "2026-11-20", "git", 5);
-    program(&db, "b", "2026-11-19", "git", 4);
-    program(&db, "b", "2026-11-19", "ls", 9);
-    program(&db, "b", "2026-11-19", "(script)", 9);
-    program(&db, "b", "2026-01-01", "old", 99);
-    let r = build(&db, &cfg(), 7);
-    let got: Vec<(&str, i64)> = r
-        .programs
+/// `(program, starts, lines)` of the ranked programs.
+fn ranked(r: &Report) -> Vec<(&str, i64, i64)> {
+    r.programs
         .iter()
-        .map(|p| (p.program.as_str(), p.lines))
-        .collect();
-    assert_eq!(got, vec![("(script)", 9), ("git", 9), ("ls", 9)]);
+        .map(|p| (p.program.as_str(), p.starts, p.lines))
+        .collect()
+}
+
+/// `(program, piped)` of the filters.
+fn filtered(r: &Report) -> Vec<(&str, i64)> {
+    r.filters
+        .iter()
+        .map(|f| (f.program.as_str(), f.piped))
+        .collect()
+}
+
+#[test]
+fn programs_add_up_across_sessions_and_rank_by_what_starts_a_command() {
+    let db = world();
+    program(&db, "a", "2026-11-20", "git", 5, 5);
+    program(&db, "b", "2026-11-19", "git", 4, 3);
+    program(&db, "b", "2026-11-19", "ls", 9, 9);
+    program(&db, "b", "2026-11-19", "(script)", 9, 9);
+    // more lines than git, but fewer starts
+    program(&db, "b", "2026-11-19", "make", 12, 6);
+    program(&db, "b", "2026-01-01", "old", 99, 99);
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(
+        ranked(&r),
+        vec![
+            ("(script)", 9, 9),
+            ("ls", 9, 9),
+            ("git", 8, 9),
+            ("make", 6, 12)
+        ]
+    );
+    assert!(r.filters.is_empty());
     // hidden sessions' programs are left out too
     db.conn
         .execute("UPDATE session SET hidden=1 WHERE id='b'", [])
         .unwrap();
-    let r = build(&db, &cfg(), 7);
-    let got: Vec<(&str, i64)> = r
-        .programs
-        .iter()
-        .map(|p| (p.program.as_str(), p.lines))
-        .collect();
-    assert_eq!(got, vec![("git", 5)]);
+    assert_eq!(ranked(&build(&db, &cfg(), 7)), vec![("git", 5, 5)]);
 }
 
 #[test]
-fn the_programs_listed_are_capped() {
+fn a_program_used_mostly_after_a_pipe_is_a_filter_and_not_in_the_ranking() {
+    let db = world();
+    program(&db, "a", "2026-11-20", "git", 10, 10);
+    program(&db, "a", "2026-11-20", "head", 10, 1);
+    program(&db, "b", "2026-11-19", "head", 14, 2);
+    program(&db, "b", "2026-11-19", "grep", 30, 12);
+    program(&db, "b", "2026-11-19", "tail", 4, 0);
+    // exactly half of its lines are after a pipe: the lines are not mostly there
+    program(&db, "b", "2026-11-19", "sort", 6, 3);
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(ranked(&r), vec![("git", 10, 10), ("sort", 3, 6)]);
+    // the lines that used it only after a pipe, the most first
+    assert_eq!(filtered(&r), vec![("head", 21), ("grep", 18), ("tail", 4)]);
+}
+
+#[test]
+fn the_filters_are_judged_over_the_window_not_by_the_day() {
+    let db = world();
+    // piped on one day, started on the other: three of five lines are after a pipe over both
+    program(&db, "a", "2026-11-19", "tr", 3, 0);
+    program(&db, "a", "2026-11-20", "tr", 2, 2);
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(filtered(&r), vec![("tr", 3)]);
+    // the window of one day sees only the second
+    let r = build(&db, &cfg(), 1);
+    assert_eq!(ranked(&r), vec![("tr", 2, 2)]);
+    assert!(r.filters.is_empty());
+}
+
+#[test]
+fn the_sentence_names_the_top_filters_with_their_counts() {
+    let db = world();
+    assert_eq!(build(&db, &cfg(), 7).filters_text(), "");
+    for (name, piped) in [
+        ("head", 24_000),
+        ("grep", 9_800),
+        ("tail", 5_200),
+        ("cut", 800),
+        ("wc", 790),
+    ] {
+        program(&db, "a", "2026-11-20", name, piped, 0);
+    }
+    assert_eq!(
+        build(&db, &cfg(), 7).filters_text(),
+        "Used as filters after a pipe: head (24,000), grep (9,800), tail (5,200), cut (800)."
+    );
+    // a single filter reads the same way
+    let db = world();
+    program(&db, "a", "2026-11-20", "head", 1, 0);
+    assert_eq!(
+        build(&db, &cfg(), 7).filters_text(),
+        "Used as filters after a pipe: head (1)."
+    );
+}
+
+#[test]
+fn the_programs_and_filters_listed_are_capped() {
     let db = world();
     for i in 0..MAX_PROGRAMS + 20 {
-        program(&db, "a", "2026-11-20", &format!("p{i:03}"), 1);
+        program(&db, "a", "2026-11-20", &format!("p{i:03}"), 1, 1);
     }
-    assert_eq!(build(&db, &cfg(), 7).programs.len(), MAX_PROGRAMS);
+    for i in 0..MAX_FILTERS + 5 {
+        program(&db, "a", "2026-11-20", &format!("f{i:03}"), 1, 0);
+    }
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(r.programs.len(), MAX_PROGRAMS);
+    assert_eq!(r.filters.len(), MAX_FILTERS);
+}
+
+#[test]
+fn a_line_of_a_session_is_ranked_and_filtered_as_the_splitter_read_it() {
+    use crate::tools::programs::programs;
+    use crate::tools::store::replace;
+    use crate::tools::{ToolCall, ToolOutcome};
+    let db = world();
+    let ran = programs("cd x && git log | head && cargo test");
+    let call = ToolCall {
+        ts: NOW - 3_600_000,
+        tool: "Bash".into(),
+        outcome: ToolOutcome::Ok,
+        programs: ran.all,
+        starts: ran.starts,
+        out_bytes: 0,
+    };
+    replace(&db.conn, "claude", "a", &[call], &[]).unwrap();
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(ranked(&r), vec![("cargo", 1, 1), ("git", 1, 1)]);
+    assert_eq!(filtered(&r), vec![("head", 1)]);
 }
 
 #[test]
@@ -296,6 +395,7 @@ fn the_json_has_the_documented_fields() {
         "agents",
         "tools",
         "programs",
+        "filters",
         "backfill_left",
     ] {
         assert!(j.get(k).is_some(), "{k}");
@@ -335,4 +435,29 @@ fn the_json_has_the_documented_fields() {
     }
     assert_eq!(j["agents"][0]["sub_share"], 0.818);
     assert_eq!(j["tools"][0]["server"], Value::Null);
+}
+
+#[test]
+fn the_json_carries_starts_lines_and_the_filters_block() {
+    let db = world();
+    program(&db, "a", "2026-11-20", "git", 5, 4);
+    program(&db, "a", "2026-11-20", "head", 7, 1);
+    let j = build(&db, &cfg(), 7).json();
+    assert_eq!(
+        j["programs"],
+        serde_json::json!([{"program": "git", "starts": 4, "lines": 5}])
+    );
+    assert_eq!(
+        j["filters"],
+        serde_json::json!({
+            "programs": [{"program": "head", "piped": 6}],
+            "text": "Used as filters after a pipe: head (6)."
+        })
+    );
+    // no filter: the block is there, empty, with no sentence
+    let j = build(&world(), &cfg(), 7).json();
+    assert_eq!(
+        j["filters"],
+        serde_json::json!({"programs": [], "text": ""})
+    );
 }

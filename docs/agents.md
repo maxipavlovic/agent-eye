@@ -147,7 +147,7 @@ What each adapter reads:
 
 ## Tool calls by agent
 
-An adapter reports every tool call that has its result, with the time it was made, the tool's name, how it ended and, for a shell, the programs it ran (`Agent::tool_calls` for a whole transcript, `Delta::tool_calls` while the scanner reads it as it grows, `UsageRead::tool_calls` for a sub-agent's transcript). The core adds them into local days per tool (`tool_day`, `program_day`, schema 19), sub-agents included, and never keeps an argument: names only.
+An adapter reports every tool call that has its result, with the time it was made, the tool's name, how it ended and, for a shell, the programs it ran, and which of them started a command and did not only come after a pipe (`ToolCall::programs` and `starts`, read by `tools::programs`; `Agent::tool_calls` for a whole transcript, `Delta::tool_calls` while the scanner reads it as it grows, `UsageRead::tool_calls` for a sub-agent's transcript). The core adds them into local days per tool (`tool_day`, `program_day`, schema 19), sub-agents included, and never keeps an argument: names only.
 
 How a call ended is one of six words (`ToolOutcome`). Every call is in exactly one, so `calls` is their sum:
 

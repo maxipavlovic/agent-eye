@@ -260,3 +260,113 @@ fn usage_by_tool_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing() 
         .err(&["usage", "--by", "nonsense"])
         .contains("project, folder, agent, model or session, or tool for tool calls"));
 }
+
+/// One day of one program of a session: the lines that used it, and those where it started a
+/// command.
+fn program_day(w: &World, sid: &str, days_ago: i64, program: &str, lines: i64, starts: i64) {
+    let day = day_of(now_ms() - days_ago * DAY, &|_| 0);
+    w.db()
+        .conn
+        .execute(
+            "INSERT INTO program_day(session_id, day, program, lines, starts) VALUES(?1,?2,?3,?4,?5)",
+            params![sid, day, program, lines, starts],
+        )
+        .unwrap();
+}
+
+/// `tool_world` with the shell programs of its two sessions.
+fn program_world() -> World {
+    let w = tool_world();
+    let (a, b) = (&sid(1), &sid(2));
+    program_day(&w, a, 0, "git", 10, 10);
+    program_day(&w, a, 0, "head", 20, 2);
+    program_day(&w, a, 0, "grep", 12, 3);
+    program_day(&w, b, 2, "git", 3, 3);
+    program_day(&w, b, 2, "cargo", 5, 5);
+    program_day(&w, b, 2, "tail", 9, 0);
+    program_day(&w, b, 40, "old", 900, 900);
+    w
+}
+
+#[test]
+fn usage_by_program_ranks_by_starts_and_names_the_filters_in_one_line() {
+    let w = program_world();
+    let out = w.ok(&["usage", "--by", "program", "--days", "7"]);
+    assert!(out.contains("by program"), "{out}");
+    let row = |name: &str| -> Vec<String> {
+        out.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap_or_else(|| panic!("no row for {name}: {out}"))
+            .split_whitespace()
+            .map(String::from)
+            .collect()
+    };
+    // starts, then lines
+    assert_eq!(&row("git")[1..], ["13", "13"]);
+    assert_eq!(&row("cargo")[1..], ["5", "5"]);
+    let order: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("git") || l.starts_with("cargo"))
+        .collect();
+    assert!(order[0].starts_with("git"), "{out}");
+    // the filters are not ranked, a program outside the window is not listed
+    for left_out in ["head", "grep", "tail", "old"] {
+        assert!(!out.lines().any(|l| l.starts_with(left_out)), "{out}");
+    }
+    // the one line, after the list: the lines that used each only after a pipe
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| *l == "Used as filters after a pipe: head (18), grep (9), tail (9).")
+        .unwrap_or_else(|| panic!("no filter line: {out}"));
+    assert!(lines[at - 1].starts_with("cargo"), "{out}");
+    assert!(out.contains("starts: lines where the program began a command"));
+}
+
+#[test]
+fn usage_by_program_json_has_starts_lines_and_the_filters() {
+    let w = program_world();
+    let j = w.json(&["usage", "--by", "program", "--json", "--days", "7"]);
+    assert_eq!(
+        j["programs"],
+        serde_json::json!([
+            {"program": "git", "starts": 13, "lines": 13},
+            {"program": "cargo", "starts": 5, "lines": 5},
+        ])
+    );
+    assert_eq!(
+        j["filters"]["programs"],
+        serde_json::json!([
+            {"program": "head", "piped": 18},
+            {"program": "grep", "piped": 9},
+            {"program": "tail", "piped": 9},
+        ])
+    );
+    assert_eq!(
+        j["filters"]["text"],
+        "Used as filters after a pipe: head (18), grep (9), tail (9)."
+    );
+    // the month holds what the week does, and the program of 40 days ago is outside it too
+    let month = w.json(&["usage", "--by", "program", "--json", "--days", "30"]);
+    assert_eq!(month["programs"], j["programs"]);
+    let all = w.json(&["usage", "--by", "program", "--json", "--days", "60"]);
+    assert_eq!(all["programs"][0]["program"], "old");
+}
+
+#[test]
+fn usage_by_program_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing() {
+    let w = program_world();
+    w.db()
+        .conn
+        .execute("UPDATE session SET hidden=1", [])
+        .unwrap();
+    let out = w.ok(&["usage", "--by", "program"]);
+    assert!(out.contains("no shell commands in this window"), "{out}");
+    assert!(!out.contains("Used as filters"), "{out}");
+    let j = w.json(&["usage", "--by", "program", "--json"]);
+    assert_eq!(j["programs"].as_array().unwrap().len(), 0);
+    assert_eq!(j["filters"]["text"], "");
+    assert!(w
+        .err(&["usage", "--by", "program", "--by-day"])
+        .contains("--by-day splits the days by project or model, not by 'program'"));
+}

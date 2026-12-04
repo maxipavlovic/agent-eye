@@ -43,9 +43,27 @@ Bash   48,520   1,652       52         0       15        0   123 MB
 - **failed** is a call that ran and went wrong (a non-zero exit, an error result). A non-zero exit is not always a mistake: `grep` exits 1 when it finds nothing.
 - **blocked** is a call the agent's permission checker, a rule or a hook refused before it ran. **declined** is a call you said no to while the agent went on; **stopped** is one you interrupted at the prompt. **unknown** is a tool that does not exist.
 - **results** is the size of what the tool put back into the conversation, which is what a tool costs in context.
-- `--json` also lists the programs shell lines used (every program of a compound line counts once per line; there is no failure rate per program, as one failed line cannot say which program failed).
+- `--json` also has the programs shell lines used, as `--by program` ranks them (below).
 
 Names only are kept: tool names, MCP server names and bare program names, never a command line, path or argument. Hidden sessions, sessions of a quiet origin (`[board] quiet`), folders `[exclude]` leaves out and agents that are switched off are left out of the numbers. Sessions read before tool calls were kept are counted in the background, a few per daemon tick (`eye usage --by tool` does all of them); a transcript that is still growing waits for the next scan. Only Claude Code reports tool calls so far (`docs/agents.md`).
+
+### Programs
+
+`eye usage --by program` ranks the programs the shell lines ran by how often each one **starts a command**: it follows `&&`, `||`, `;`, `&` or a new line, or begins the line. `cd`, variable settings and the words that only open a clause (`do`, `then`) are not programs, and a wrapper such as `timeout`, `sudo`, `env` or `xargs` is stepped over to the command it runs. In `cd x && git log | head && cargo test`, `git` and `cargo` start commands and `head` only filters one.
+
+```
+2026-11-05 to 2026-12-04 (30 days), by program
+program    starts     lines
+grep       14,952    20,378
+git         4,769     4,769
+Used as filters after a pipe: head (20,058), tail (5,940), cut (4,952), sort (1,169).
+starts: lines where the program began a command, after && || ; & or a new line. lines: every line that used it.
+```
+
+- **starts** is the number of lines in which the program began a command; **lines** is every line that used it. A line counts once per program, however many times it uses it, and a program that starts one command and filters another in the same line is a start.
+- A program is a **filter** when more of its lines have it only after a pipe than start a command with it (`lines - starts > starts`). Filters are left out of the ranking and named in the line under it, the most piped first, with the number of lines that used each only after a pipe.
+- A path or a local script is counted as `(script)`. There is no failure rate per program: one failed line cannot say which of its programs failed.
+- `--json` is the report that `--by tool --json` prints: `programs` is `[{program, starts, lines}]` and `filters` is `{programs: [{program, piped}], text}`, where `text` is the sentence the terminal prints (empty when no program is used mostly after a pipe).
 
 ## Where the numbers come from
 

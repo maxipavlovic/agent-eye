@@ -7,11 +7,13 @@ use crate::util::{fmt_tokens, now_ms, printable};
 use anyhow::{bail, Result};
 
 pub fn run(g: &Global, days: i64, by: &str, by_day: bool, json: bool) -> Result<()> {
-    if by == "tool" {
-        return run_tools(g, days, by_day, json);
+    match by {
+        "tool" => return run_tools(g, days, by_day, json),
+        "program" => return run_programs(g, days, by_day, json),
+        _ => {}
     }
     let Some(by) = report::By::parse(by) else {
-        bail!("--by takes project, folder, agent, model or session, or tool for tool calls, not '{by}'");
+        bail!("--by takes project, folder, agent, model or session, or tool for tool calls, or program for the programs shell lines ran, not '{by}'");
     };
     if days < 1 {
         bail!("--days takes a number of days from 1");
@@ -162,15 +164,22 @@ fn display_name(by: report::By, row: &report::Row) -> String {
 
 /// The tool rows `--by tool` prints; the rest are counted in a line.
 const TOOL_ROWS: usize = 25;
+/// The program rows `--by program` prints.
+const PROGRAM_ROWS: usize = 25;
 
-/// `eye usage --by tool`: the tool calls of the last days, with how each ended, sub-agents
-/// included.
-fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
+/// Open the index and count the tool calls of the sessions that are not counted yet, then build
+/// the report `--by tool` and `--by program` read.
+fn tool_report(
+    g: &Global,
+    days: i64,
+    by_day: bool,
+    by: &str,
+) -> Result<(super::Env, tools::report::Report)> {
     if days < 1 {
         bail!("--days takes a number of days from 1");
     }
     if by_day {
-        bail!("--by-day splits the days by project or model, not by 'tool'");
+        bail!("--by-day splits the days by project or model, not by '{by}'");
     }
     let mut env = g.open_reading()?;
     // Sessions read before tool calls were kept are counted now, so the numbers are whole. A
@@ -185,6 +194,13 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
         now_ms(),
         &crate::worked::summary::local_offset_ms,
     )?;
+    Ok((env, r))
+}
+
+/// `eye usage --by tool`: the tool calls of the last days, with how each ended, sub-agents
+/// included.
+fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
+    let (env, r) = tool_report(g, days, by_day, "tool")?;
     if json {
         println!("{}", r.json());
         return Ok(());
@@ -254,6 +270,65 @@ fn run_tools(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
     }
     line("total", &total);
     println!("failed: the call ran and went wrong. stopped: you interrupted it at the prompt. unknown: a tool that does not exist.");
+    if r.backfill_left > 0 {
+        println!(
+            "{} sessions are still being counted in the background",
+            r.backfill_left
+        );
+    }
+    Ok(())
+}
+
+/// `eye usage --by program`: the programs shell lines ran in the last days, ranked by how often
+/// each started a command. The ones that mostly filter a pipe are named in one line after the list.
+fn run_programs(g: &Global, days: i64, by_day: bool, json: bool) -> Result<()> {
+    let (_env, r) = tool_report(g, days, by_day, "program")?;
+    if json {
+        println!("{}", r.json());
+        return Ok(());
+    }
+    println!(
+        "{} to {} ({} day{}), by program",
+        r.from,
+        r.to,
+        r.days,
+        if r.days == 1 { "" } else { "s" }
+    );
+    if r.programs.is_empty() && r.filters.is_empty() {
+        println!("no shell commands in this window");
+    }
+    if !r.programs.is_empty() {
+        let width = r
+            .programs
+            .iter()
+            .take(PROGRAM_ROWS)
+            .map(|p| p.program.chars().count())
+            .max()
+            .unwrap_or(0)
+            .clamp(7, 32);
+        println!("{:<width$}  {:>8}  {:>8}", "program", "starts", "lines");
+        for p in r.programs.iter().take(PROGRAM_ROWS) {
+            println!(
+                "{:<width$}  {:>8}  {:>8}",
+                p.program,
+                tools::report::commas(p.starts),
+                tools::report::commas(p.lines)
+            );
+        }
+        if r.programs.len() > PROGRAM_ROWS {
+            println!(
+                "and {} more programs (--json lists them all)",
+                r.programs.len() - PROGRAM_ROWS
+            );
+        }
+    }
+    let filters = r.filters_text();
+    if !filters.is_empty() {
+        println!("{filters}");
+    }
+    if !r.programs.is_empty() {
+        println!("{}", tools::report::PROGRAMS_NOTE);
+    }
     if r.backfill_left > 0 {
         println!(
             "{} sessions are still being counted in the background",

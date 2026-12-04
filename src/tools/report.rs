@@ -1,7 +1,7 @@
 //! The tool calls of the last days, as the CLI (`eye usage --by tool`) and the board
 //! (`GET /api/tools`) read them: calls per tool and agent with how they ended, how many ran inside
-//! sub-agents, and the programs shell lines used. The server writes every sentence; nothing here
-//! is recomputed by a reader.
+//! sub-agents, and the programs shell lines used, ranked by how often each starts a command. The
+//! server writes every sentence; nothing here is recomputed by a reader.
 //!
 //! Sessions the user's own lists leave out are left out: hidden ones, those of an agent that is
 //! switched off, a quiet origin (`[board] quiet`) and a folder `[exclude]` leaves out, however
@@ -18,8 +18,14 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
 const DAY_MS: i64 = 86_400_000;
-/// The programs the report lists, most used first.
+/// The programs the report ranks, the ones that start most commands first.
 const MAX_PROGRAMS: usize = 100;
+/// The filters the report lists, the most piped first.
+const MAX_FILTERS: usize = 20;
+/// The filters the sentence names.
+const FILTER_NAMES: usize = 4;
+/// What the program table's columns mean, for the CLI to print under it.
+pub const PROGRAMS_NOTE: &str = "starts: lines where the program began a command, after && || ; & or a new line. lines: every line that used it.";
 
 /// The calls of one agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,11 +111,19 @@ impl ToolRow {
     }
 }
 
-/// A program and the shell lines that used it.
+/// A program, the shell lines in which it started a command and every line that used it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramRow {
     pub program: String,
+    pub starts: i64,
     pub lines: i64,
+}
+
+/// A program that is used mostly after a pipe, as `head` is, with the lines that used it only there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterRow {
+    pub program: String,
+    pub piped: i64,
 }
 
 /// Everything the CLI and the API show about tool calls.
@@ -121,13 +135,30 @@ pub struct Report {
     pub agents: Vec<AgentRow>,
     /// Most calls first.
     pub tools: Vec<ToolRow>,
-    /// Most lines first.
+    /// The programs that start commands, the ones that start most first. The filters are not here.
     pub programs: Vec<ProgramRow>,
+    /// The programs used mostly after a pipe, the most piped first.
+    pub filters: Vec<FilterRow>,
     /// Sessions whose tool calls are not counted yet (the background pass is still at it).
     pub backfill_left: usize,
 }
 
 impl Report {
+    /// "Used as filters after a pipe: head (24,000), grep (9,800)." Empty when no program is used
+    /// mostly after a pipe.
+    pub fn filters_text(&self) -> String {
+        if self.filters.is_empty() {
+            return String::new();
+        }
+        let names: Vec<String> = self
+            .filters
+            .iter()
+            .take(FILTER_NAMES)
+            .map(|f| format!("{} ({})", f.program, commas(f.piped)))
+            .collect();
+        format!("Used as filters after a pipe: {}.", names.join(", "))
+    }
+
     /// The JSON of `GET /api/tools` (without the `carried` part, which another reader adds).
     pub fn json(&self) -> Value {
         json!({
@@ -135,7 +166,13 @@ impl Report {
             "agents": self.agents.iter().map(AgentRow::json).collect::<Vec<_>>(),
             "tools": self.tools.iter().map(ToolRow::json).collect::<Vec<_>>(),
             "programs": self.programs.iter()
-                .map(|p| json!({"program": p.program, "lines": p.lines})).collect::<Vec<_>>(),
+                .map(|p| json!({"program": p.program, "starts": p.starts, "lines": p.lines}))
+                .collect::<Vec<_>>(),
+            "filters": {
+                "programs": self.filters.iter()
+                    .map(|f| json!({"program": f.program, "piped": f.piped})).collect::<Vec<_>>(),
+                "text": self.filters_text(),
+            },
             "backfill_left": self.backfill_left,
         })
     }
@@ -235,9 +272,11 @@ pub fn build(
             .cmp(&a.counts.calls)
             .then_with(|| a.tool.cmp(&b.tool))
     });
+    let (programs, filters) = programs(db, &from, &to, &left_out)?;
     Ok(Report {
         days,
-        programs: programs(db, &from, &to, &left_out)?,
+        programs,
+        filters,
         from,
         to,
         agents: agents.into_values().collect(),
@@ -246,30 +285,57 @@ pub fn build(
     })
 }
 
-fn programs(db: &Db, from: &str, to: &str, left_out: &HashSet<String>) -> Result<Vec<ProgramRow>> {
+/// The programs of the window, split into those that start commands (ranked by how often) and the
+/// filters: a program whose lines mostly have it only after a pipe (`lines - starts > starts`).
+fn programs(
+    db: &Db,
+    from: &str,
+    to: &str,
+    left_out: &HashSet<String>,
+) -> Result<(Vec<ProgramRow>, Vec<FilterRow>)> {
     let mut st = db.conn.prepare(
-        "SELECT p.session_id, p.program, sum(p.lines)
+        "SELECT p.session_id, p.program, sum(p.lines), sum(p.starts)
          FROM program_day p JOIN session s ON s.id=p.session_id
          WHERE p.day>=?1 AND p.day<=?2 GROUP BY p.session_id, p.program",
     )?;
-    let mut by: BTreeMap<String, i64> = BTreeMap::new();
+    let mut by: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     let mut rows = st.query(params![from, to])?;
     while let Some(r) = rows.next()? {
         if !left_out.contains(&r.get::<_, String>(0)?) {
-            *by.entry(r.get(1)?).or_default() += r.get::<_, i64>(2)?;
+            let n = by.entry(r.get(1)?).or_default();
+            n.0 += r.get::<_, i64>(2)?;
+            n.1 += r.get::<_, i64>(3)?;
         }
     }
-    let mut out: Vec<ProgramRow> = by
-        .into_iter()
-        .map(|(program, lines)| ProgramRow { program, lines })
-        .collect();
-    out.sort_by(|a, b| {
-        b.lines
-            .cmp(&a.lines)
+    let (mut programs, mut filters) = (vec![], vec![]);
+    for (program, (lines, starts)) in by {
+        if lines - starts > starts {
+            filters.push(FilterRow {
+                program,
+                piped: lines - starts,
+            });
+        } else {
+            programs.push(ProgramRow {
+                program,
+                starts,
+                lines,
+            });
+        }
+    }
+    programs.sort_by(|a, b| {
+        b.starts
+            .cmp(&a.starts)
+            .then_with(|| b.lines.cmp(&a.lines))
             .then_with(|| a.program.cmp(&b.program))
     });
-    out.truncate(MAX_PROGRAMS);
-    Ok(out)
+    programs.truncate(MAX_PROGRAMS);
+    filters.sort_by(|a, b| {
+        b.piped
+            .cmp(&a.piped)
+            .then_with(|| a.program.cmp(&b.program))
+    });
+    filters.truncate(MAX_FILTERS);
+    Ok((programs, filters))
 }
 
 /// The sessions no number counts: hidden ones (and those of an agent that is off), those of a quiet
