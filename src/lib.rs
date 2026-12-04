@@ -48,6 +48,8 @@ pub(crate) mod locked;
 pub mod loose;
 /// Putting a session in a column by hand.
 pub mod mark;
+/// How full an agent's memory is, and what in it is unused, stale, oversized or repeated.
+pub mod memory;
 /// The data types: sessions, streams, outputs, ideas, columns.
 pub mod model;
 /// Planned runs that start by themselves inside a time window, each in its own worktree.

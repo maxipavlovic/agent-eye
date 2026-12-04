@@ -346,6 +346,11 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// How full your agents' memory is, what a cut would drop, and what in it is unused or stale
+    Memory {
+        #[arg(long)]
+        json: bool,
+    },
     /// List sessions
     Ls {
         #[arg(long)]

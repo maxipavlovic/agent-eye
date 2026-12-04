@@ -35,10 +35,13 @@ fn query(conn: &Connection) -> rusqlite::Result<Vec<(String, String, i64)>> {
     rows.collect()
 }
 
-/// Read the active goals: a plain read-only open when the write-ahead log is there to be read
-/// (Codex is running), which sees what has not been checkpointed; otherwise, or when that fails, an
-/// immutable open, which never touches a file next to the database.
-fn read(path: &Path) -> Option<Vec<(String, String, i64)>> {
+/// Run `query` on one of Codex's own databases: a plain read-only open when the write-ahead log is
+/// there to be read (Codex is running), which sees what has not been checkpointed; otherwise, or
+/// when that fails, an immutable open, which never touches a file next to the database.
+pub(super) fn read_with<T>(
+    path: &Path,
+    query: impl Fn(&Connection) -> rusqlite::Result<T>,
+) -> Option<T> {
     let wal = |suffix: &str| {
         let mut p = path.as_os_str().to_owned();
         p.push(suffix);
@@ -58,6 +61,11 @@ fn read(path: &Path) -> Option<Vec<(String, String, i64)>> {
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(uri(path), flags).ok()?;
     query(&conn).ok()
+}
+
+/// Read the active goals.
+fn read(path: &Path) -> Option<Vec<(String, String, i64)>> {
+    read_with(path, query)
 }
 
 /// The threads with an active goal, by lower-case thread id.

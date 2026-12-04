@@ -151,9 +151,18 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn carried(&self) -> Vec<Carried> {
         vec![]
     }
-    /// The stores of memory the agent keeps now, with their size. The default knows none.
+    /// The stores of memory the agent keeps now, read from its settings and files: where each is,
+    /// what the agent loads of it and what limit it documents. eye measures the folders itself.
+    /// The default knows none.
     fn memory_stores(&self) -> Vec<MemoryStore> {
         vec![]
+    }
+    /// The files of `stores` (this agent's, as `memory_stores` listed them) that the transcript at
+    /// `path` opened, with the time: a read of the file, a shell command that reads it, or the
+    /// agent attaching it. Writes are not opens. Only a store with `opens` set is asked. `path`
+    /// exists (a session's own transcript or a sub-agent's). The default knows none.
+    fn memory_opens(&self, _path: &Path, _stores: &[MemoryStore]) -> Result<Vec<MemoryOpen>> {
+        Ok(vec![])
     }
     /// The multiple-choice questions the agent asked in the transcript at `path`, each with the
     /// answer you gave, read from the whole file and nothing else. A question with no answer yet

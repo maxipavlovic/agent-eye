@@ -13,6 +13,7 @@ mod headless;
 mod hooks;
 mod install;
 mod live;
+mod memory;
 mod prompt;
 mod signals;
 mod tools;
@@ -224,6 +225,14 @@ impl Agent for Claude {
 
     fn context_seen(&self, path: &Path) -> Result<Vec<ContextItem>> {
         context::read_context(path)
+    }
+
+    fn memory_stores(&self) -> Vec<MemoryStore> {
+        memory::stores(&self.dir, &home_dir())
+    }
+
+    fn memory_opens(&self, path: &Path, stores: &[MemoryStore]) -> Result<Vec<MemoryOpen>> {
+        memory::opens(path, stores, &home_dir())
     }
 
     fn origin_raw(&self, path: &Path) -> Option<String> {

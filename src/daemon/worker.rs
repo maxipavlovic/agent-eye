@@ -3,7 +3,9 @@
 
 use super::events::refresh_waits;
 use super::files::log;
-use super::rounds::{loose_due, loose_round, night_round, quiet_round, tick, usage_round};
+use super::rounds::{
+    loose_due, loose_round, memory_round, night_round, quiet_round, tick, usage_round,
+};
 use super::upgrade::Watch;
 use super::{LOOSE_FLAG, TICK};
 use crate::agents;
@@ -24,6 +26,8 @@ const WORKER_EVERY: Duration = Duration::from_secs(30);
 const BACKUP_EVERY: Duration = Duration::from_secs(600);
 /// How often the night shift looks at its runs.
 const NIGHT_EVERY: Duration = Duration::from_secs(60);
+/// How often the daemon measures the agents' memory and reads the transcripts that changed.
+const MEMORY_EVERY: Duration = Duration::from_secs(600);
 /// The longest an upgrade restart waits for the background jobs (snapshot, summaries, the night
 /// shift, usage, loose ends) to finish.
 const RESTART_WAIT: Duration = Duration::from_secs(60);
@@ -59,6 +63,7 @@ pub(super) fn spawn(
             jobs.loose(&db, &paths, &cfg);
             clock.tick(&db, &paths, &cfg);
             jobs.usage(&paths, &cfg);
+            jobs.memory(&paths, &cfg);
             jobs.night(&paths, &cfg);
             jobs.quiet(&paths, &cfg);
             if watch.as_mut().is_some_and(|w| w.upgraded()) {
@@ -81,10 +86,12 @@ struct Jobs {
     loose_busy: Arc<AtomicBool>,
     night_busy: Arc<AtomicBool>,
     usage_busy: Arc<AtomicBool>,
+    memory_busy: Arc<AtomicBool>,
     last_worker: Option<Instant>,
     last_backup: Option<Instant>,
     last_loose: Option<Instant>,
     last_night: Option<Instant>,
+    last_memory: Option<Instant>,
 }
 
 /// Run `work` on a thread of its own, and clear `busy` when it ends.
@@ -138,6 +145,16 @@ impl Jobs {
         }
     }
 
+    fn memory(&mut self, paths: &Paths, cfg: &Config) {
+        if self.last_memory.is_none_or(|t| t.elapsed() >= MEMORY_EVERY)
+            && !self.memory_busy.swap(true, Ordering::SeqCst)
+        {
+            self.last_memory = Some(Instant::now());
+            let (paths, cfg) = (paths.clone(), cfg.clone());
+            start(&self.memory_busy, move || memory_round(&paths, &cfg));
+        }
+    }
+
     fn night(&mut self, paths: &Paths, cfg: &Config) {
         if self.last_night.is_none_or(|t| t.elapsed() >= NIGHT_EVERY)
             && !self.night_busy.swap(true, Ordering::SeqCst)
@@ -171,6 +188,7 @@ impl Jobs {
                 &self.loose_busy,
                 &self.night_busy,
                 &self.usage_busy,
+                &self.memory_busy,
             ],
             limit,
         );

@@ -14,6 +14,7 @@ mod headless;
 mod hooks;
 mod install;
 mod live;
+mod memory;
 mod results;
 mod rollout;
 mod script;
@@ -237,6 +238,10 @@ impl Agent for Codex {
             path.display()
         );
         files::delete_thread(&self.dir, session_id).map(Some)
+    }
+
+    fn memory_stores(&self) -> Vec<MemoryStore> {
+        memory::stores(&self.dir)
     }
 
     fn own_dirs(&self) -> Vec<String> {

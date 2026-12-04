@@ -12,6 +12,7 @@ mod idea_routes;
 mod landing;
 mod loose_routes;
 mod night_routes;
+mod memory_routes;
 mod prefs;
 mod remind_routes;
 mod remind_settings;
@@ -134,6 +135,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/search", get(cards::api_search))
         .route("/api/agents", get(agent_routes::api_agents))
         .route("/api/usage", get(usage_routes::api_usage))
+        .route("/api/memory", get(memory_routes::api_memory))
         .route("/api/clock", get(clock_routes::api_clock))
         .route(
             "/api/ideas",

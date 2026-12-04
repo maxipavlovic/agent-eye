@@ -8,6 +8,7 @@ mod board;
 mod clock;
 mod data;
 mod decisions;
+mod memory;
 mod forget;
 mod ideas;
 mod loose;
@@ -253,6 +254,7 @@ pub fn run() -> Result<()> {
             },
             json,
         ),
+        Cmd::Memory { json } => memory::run(&g, json),
         Cmd::Ls {
             column,
             origin,

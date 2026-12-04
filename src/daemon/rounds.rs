@@ -82,6 +82,16 @@ pub(super) fn usage_round(paths: &Paths, cfg: &Config) {
     }
 }
 
+/// One look at the agents' memory: today's reading of each index and the transcripts that changed
+/// since the last look (what files were opened). The config is read again, so an agent switched
+/// off since is left alone. Failures go to the log.
+pub(super) fn memory_round(paths: &Paths, cfg: &Config) {
+    let cfg = cfg.fresh(&paths.config_path());
+    if let Err(e) = crate::memory::refresh_all(paths, &cfg) {
+        log(paths, &format!("memory: {e:#}"));
+    }
+}
+
 /// One pass of the night shift. The config is read again, so a switch made on the board or with
 /// `eye night on` counts at the next pass; a run that already goes is watched even when the shift
 /// was switched off since. Failures go to the log.
