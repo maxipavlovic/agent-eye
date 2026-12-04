@@ -189,7 +189,7 @@ fn moved_line(o: &Outcome) -> String {
     let mut parts = vec![];
     if o.moved > 0 {
         parts.push(format!(
-            "{} to {}",
+            "{} moved to {}",
             plural(o.moved, "entry", "entries"),
             o.archive.as_deref().unwrap_or("the archive")
         ));
@@ -200,29 +200,24 @@ fn moved_line(o: &Outcome) -> String {
     if o.shortened > 0 {
         parts.push(format!(
             "{} shortened",
-            plural(o.shortened, "index line", "index lines")
+            plural(o.shortened, "line", "lines")
         ));
     }
     if parts.is_empty() {
         "Nothing moved in the index.".into()
     } else {
-        format!("Index: {}.", parts.join(", "))
+        format!("Index changes: {}.", parts.join(", "))
     }
 }
 
-/// The sentences about a run, in the order they are read.
-pub fn lines(run: &Run, rec: &Record, st: &Status) -> Vec<String> {
-    let mut out = vec![];
+/// What a run found, without saying what happens next: the sentences that stay true whatever
+/// state the run is in. This is what is kept with the run when its process ends, before its final
+/// state is known.
+pub fn facts(rec: &Record) -> Vec<String> {
     let Some(o) = &rec.outcome else {
-        out.push(size_line(&rec.before, None));
-        out.push(match st.state {
-            "waiting" => "Waiting for the run to finish.".into(),
-            _ => "The run did not finish, so there is nothing to apply.".into(),
-        });
-        return out;
+        return vec![size_line(&rec.before, None)];
     };
-    out.push(size_line(&rec.before, Some(&o.after)));
-    out.push(moved_line(o));
+    let mut out = vec![size_line(&rec.before, Some(&o.after)), moved_line(o)];
     let mut files = vec![];
     if !o.split.is_empty() {
         files.push(format!("{} split ({})", o.split.len(), list(&o.split)));
@@ -237,15 +232,14 @@ pub fn lines(run: &Run, rec: &Record, st: &Status) -> Vec<String> {
     if !files.is_empty() {
         out.push(format!("Files: {}.", files.join(", ")));
     }
-    if o.problems.is_empty() {
-        out.push(if o.checked {
-            "Checked against your folder: every line of every memory is still there, and nothing was deleted that is not a duplicate."
-                .into()
-        } else {
-            "Not checked: the copy could not be read.".into()
-        });
-    } else {
+    if !o.problems.is_empty() {
         out.push(format!("Not safe to apply: {}.", problems(&o.problems)));
+    } else if o.live_changed {
+        out.push("Not checked: your memory changed after the run started, so the copy no longer fits it.".into());
+    } else if o.checked {
+        out.push("Checked against your folder: every line of every memory is still there, and nothing was deleted that is not a duplicate.".into());
+    } else {
+        out.push("Not checked: the copy could not be read.".into());
     }
     if !o.near_duplicates.is_empty() {
         out.push(format!(
@@ -259,15 +253,20 @@ pub fn lines(run: &Run, rec: &Record, st: &Status) -> Vec<String> {
             pairs(&o.contradictions)
         ));
     }
+    out
+}
+
+/// The sentence that says what can be done now, for the state the run is in.
+fn next(run: &Run, rec: &Record, st: &Status) -> Option<String> {
     let id = run.id;
-    out.push(match (st.state, &rec.applied) {
+    Some(match (st.state, &rec.applied) {
         ("applied", Some(a)) => format!(
             "Applied {}. Your memory was backed up first as {}. Undo: eye memory tidy undo {id}.",
             crate::util::fmt_ts(a.at),
             a.backup
         ),
         ("undone", Some(a)) => format!(
-            "Applied {} and undone {}. It can be applied again.",
+            "Applied {} and undone {}. It can be applied again: eye memory tidy apply {id}.",
             crate::util::fmt_ts(a.at),
             a.undone_at.map_or_else(|| "?".into(), crate::util::fmt_ts)
         ),
@@ -275,15 +274,21 @@ pub fn lines(run: &Run, rec: &Record, st: &Status) -> Vec<String> {
             "Nothing is changed in your memory until you apply it: eye memory tidy apply {id}. It is backed up first, and eye memory tidy undo {id} puts it back."
         ),
         ("discarded", _) => "The run's copy was discarded.".into(),
-        _ => st.why_not.clone().map_or_else(String::new, |w| {
-            let mut w = w;
-            if let Some(f) = w.get(..1) {
-                w = format!("{}{}", f.to_uppercase(), &w[1..]);
-            }
-            format!("{w}.")
-        }),
-    });
-    out.retain(|l| !l.is_empty());
+        ("waiting", _) => "Waiting for the run to finish.".into(),
+        ("failed", _) => "The run did not finish, so there is nothing to apply.".into(),
+        _ => {
+            let w = st.why_not.clone()?;
+            let mut chars = w.chars();
+            let first = chars.next()?.to_uppercase().collect::<String>();
+            format!("{first}{}.", chars.as_str())
+        }
+    })
+}
+
+/// The sentences about a run, in the order they are read: what it found, then what can be done.
+pub fn lines(run: &Run, rec: &Record, st: &Status) -> Vec<String> {
+    let mut out = facts(rec);
+    out.extend(next(run, rec, st));
     out
 }
 

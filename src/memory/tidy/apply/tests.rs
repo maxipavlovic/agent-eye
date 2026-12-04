@@ -39,9 +39,7 @@ fn finished() -> Fx {
     offer_p01(&fx);
     tidied(&fx);
     let (report, _) = finish(&fx.paths, &fx.agents, &fx.run);
-    assert!(report
-        .unwrap()
-        .contains("Nothing is changed in your memory until you apply it"));
+    assert!(report.unwrap().contains("Checked against your folder"));
     fx
 }
 

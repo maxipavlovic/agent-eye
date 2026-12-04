@@ -1,10 +1,10 @@
 //! A made-up memory store with a run that tidies it, for the tests of this module: Claude Code's
 //! folder in a temporary home whose settings name the memory folder, the run's row, and the copy
-//! `prepare` makes. The text is made up and holds [`CANARY`].
+//! `prepare` makes. The text is made up and holds the canary of `memory::testing`.
 
 use super::{prepare, Record, KIND};
-use crate::agents::{Agents, MemoryStore};
-use crate::memory::testing::{write_store, World, CANARY, NOW};
+use crate::agents::Agents;
+use crate::memory::testing::{write_store, World, NOW};
 use crate::night::Run;
 use crate::paths::Paths;
 use std::path::{Path, PathBuf};
@@ -74,11 +74,6 @@ impl Fx {
         Record::load(&self.paths, self.run.id).unwrap().unwrap()
     }
 
-    /// The store, as the agent lists it.
-    pub fn store(&self) -> MemoryStore {
-        self.agents[0].memory_stores().remove(0)
-    }
-
     /// What the agent in the copy wrote, replacing a file of the copy.
     pub fn write(&self, name: &str, text: &str) {
         let p = self.copy.join(name);
@@ -115,9 +110,4 @@ impl Fx {
         out.sort();
         out
     }
-}
-
-/// `text` is made-up memory text: it holds the canary.
-pub fn canary(s: &str) -> bool {
-    s.contains(CANARY)
 }

@@ -5,7 +5,7 @@ use super::check;
 use super::measure;
 use super::prompt;
 use super::record::{Counts, Outcome, Record};
-use super::report::{self, Now};
+use super::report;
 use super::tree::{self, Tree};
 use super::{canonical, copy_dir, label, COPY, KIND, NOTES};
 use crate::agents::{AgentRef, Agents, MemoryLimit, MemoryStore};
@@ -298,27 +298,17 @@ pub fn finish(paths: &Paths, agents: &Agents, run: &Run) -> (Option<String>, Str
             String::new(),
         );
     };
-    let outcome = measure_outcome(agents, run, &rec);
-    let (stat, text) = match &outcome {
-        Some((o, stat)) => {
-            rec.outcome = Some(o.clone());
-            let st = report::status(
-                run,
-                &rec,
-                &Now {
-                    live_unchanged: Some(!o.live_changed),
-                    copy_there: true,
-                },
-            );
-            (stat.clone(), report::lines(run, &rec, &st).join("\n"))
-        }
-        None => (
+    let Some((outcome, stat)) = measure_outcome(agents, run, &rec) else {
+        return (
+            Some("The run left no copy to check, so there is nothing to apply.".into()),
             String::new(),
-            "The run left no copy to check, so there is nothing to apply.".to_string(),
-        ),
+        );
     };
+    rec.outcome = Some(outcome);
     let _ = rec.save(paths, run.id);
-    (Some(text), stat)
+    // what to do next depends on how the run ended, which is not known yet: `eye memory tidy
+    // show` and the board say it, from the state as it is then
+    (Some(report::facts(&rec).join("\n")), stat)
 }
 
 /// The outcome and the diff stat, or None when the copy is not there.
@@ -386,3 +376,6 @@ fn measure_outcome(agents: &Agents, run: &Run, rec: &Record) -> Option<(Outcome,
     o.contradictions = notes_pairs(&work, "contradictions", &copy);
     Some((o, stat))
 }
+
+#[cfg(test)]
+mod tests;
