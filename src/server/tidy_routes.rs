@@ -149,6 +149,14 @@ mod tests {
     use serde_json::json;
     use std::path::PathBuf;
 
+    /// An app that plans a Claude night run where its sandbox is missing too (Linux CI has no
+    /// socat), as the plan's own tests do.
+    fn env() -> Env {
+        let mut cfg = crate::config::Config::default();
+        cfg.night.allow_unsandboxed = true;
+        env_cfg(cfg)
+    }
+
     /// An app whose Claude folder names a made-up memory folder of four notes.
     fn with_memory(e: &Env) -> PathBuf {
         let mem = e._tmp.path().join("memory");
