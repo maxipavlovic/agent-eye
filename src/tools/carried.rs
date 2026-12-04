@@ -178,7 +178,8 @@ impl Facts {
         Ok(f)
     }
 
-    /// In how many of `sessions` a server was called, when the agent's calls are reported.
+    /// In how many sessions a server was called (of those in `among`, when given), when the
+    /// agent's calls are reported.
     fn server_used(
         &self,
         agent: &str,
@@ -196,7 +197,7 @@ impl Facts {
         }))
     }
 
-    /// In how many of `sessions` a skill ran.
+    /// In how many of the sessions in `among` a skill ran.
     fn skill_used(&self, agent: &str, name: &str, among: &BTreeMap<String, i64>) -> i64 {
         self.ran
             .get(&(agent.to_string(), name.to_string()))
@@ -238,6 +239,9 @@ fn tokens(chars: i64) -> Option<i64> {
 fn sessions_text(n: i64) -> String {
     format!("{} session{}", commas(n), if n == 1 { "" } else { "s" })
 }
+
+/// `(agent, kind, name or server id)`.
+type Key = (String, &'static str, String);
 
 /// The rows for what the sessions of the window listed.
 fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row> {
@@ -288,9 +292,6 @@ fn loaded_rows(f: &Facts, configured: &[(String, Carried)]) -> BTreeMap<Key, Row
     }
     rows
 }
-
-/// `(agent, kind, name or server id)`.
-type Key = (String, &'static str, String);
 
 /// Build the rows for the sessions of the window `from` to `to` (local days, `days` of them).
 pub fn build(
