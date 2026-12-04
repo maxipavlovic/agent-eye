@@ -1,7 +1,8 @@
-// The HOURS panel, answered from the face's synthetic clock data, and the header around its hint.
+// The HOURS panel, answered from the face's synthetic clock data, and the mark on its button.
+import type { Page } from '@playwright/test';
 import { demoClock, emptyClock } from '../../face/src/data/clockSample';
 import { hintClock, tooFewClock } from '../../face/src/data/clockStates';
-import { answerClock, expect, test } from '../support';
+import { answerClock, expect, settled, test } from '../support';
 
 test.describe('hours', () => {
   test('data: the verdict, the diagram and a tooltip per hour', async ({ board }) => {
@@ -39,16 +40,32 @@ test.describe('hours', () => {
   });
 });
 
-// The longest hint the engine words (a break's, at the biggest ratio) must not push the gear or + IDEA out of the header.
+// The clock's hint is a mark on HOURS, not a box in the header: with it the row takes exactly the room it takes
+// without, even with the longest hint the engine words (a break's, at the biggest ratio), and the words are in HOURS.
+const LONGEST = 'An hour or more since a break: your corrections usually run 9.9x now.';
+const withHint = (text: string) => {
+  const c = hintClock();
+  return { ...c, now: { ...c.now, hint: { text, offer: true } } };
+};
+const hoursButton = (board: Page) => board.locator('.hd button', { hasText: /^HOURS$/ });
+const headerBoxes = (board: Page) => board.locator('.hd button').evaluateAll((els) => els.map((el) => {
+  const r = el.getBoundingClientRect();
+  return { name: el.textContent || el.getAttribute('aria-label'), left: Math.round(r.left), right: Math.round(r.right) };
+}));
+
 test.describe('the header with the longest hint', () => {
   for (const width of [1000, 1280, 1440, 1600]) {
-    test(`keeps every header button in view at ${width}`, async ({ board }) => {
+    test(`has no box for it, keeps every button where it was and in view at ${width}`, async ({ board }) => {
       await board.setViewportSize({ width, height: 900 });
-      const c = hintClock();
-      const text = 'An hour or more since a break: your corrections usually run 9.9x now.';
-      await answerClock(board, { ...c, now: { ...c.now, hint: { text, offer: true } } });
+      await expect(board.getByRole('button', { name: '+ IDEA' })).toBeVisible();
+      await expect(board.locator('.hmark')).toHaveCount(0);
+      await settled(board);
+      const without = await headerBoxes(board);
+      await answerClock(board, withHint(LONGEST));
       await board.reload();
-      await expect(board.locator('.hourhint')).toBeVisible();
+      await expect(board.locator('.hd .hmark')).toBeVisible();
+      await settled(board);
+      await expect(board.locator('.hourhint')).toHaveCount(0);
       await expect(board.getByRole('button', { name: 'Settings', exact: true })).toBeInViewport({ ratio: 1 });
       await expect(board.getByRole('button', { name: '+ IDEA' })).toBeInViewport({ ratio: 1 });
       const out = await board.locator('.hd button').evaluateAll((els) => els.flatMap((el) => {
@@ -56,8 +73,94 @@ test.describe('the header with the longest hint', () => {
         return r.width > 0 && (r.left < 0 || r.right > window.innerWidth) ? [`${el.textContent || el.getAttribute('aria-label')} ${Math.round(r.left)}-${Math.round(r.right)}`] : [];
       }));
       expect(out).toEqual([]);
+      // the mark takes no room: every button is where it was without the hint (the accessible name of HOURS is the one thing that differs)
+      const named = (boxes: typeof without) => boxes.map((b) => ({ ...b, name: b.name === `HOURS: ${LONGEST}` ? 'HOURS' : b.name }));
+      expect(named(await headerBoxes(board))).toEqual(named(without));
     });
   }
+});
+
+test.describe('the hint on HOURS', () => {
+  test('is one accent-coloured mark on the button, with the words in its tooltip and accessible name', async ({ board }) => {
+    await answerClock(board, withHint(LONGEST));
+    await board.reload();
+    const mark = hoursButton(board).locator('.hmark');
+    await expect(mark).toBeVisible();
+    await expect(board.getByRole('button', { name: `HOURS: ${LONGEST}`, exact: true })).toHaveAttribute('title', `HOURS: ${LONGEST}`);
+    // no text beside it, and nothing else in the header is a hint
+    await expect(hoursButton(board)).toHaveText('HOURS');
+    await expect(board.locator('.hd .hourhint')).toHaveCount(0);
+    // the same accent as the rest of the look draws with, and it sits on the button's top edge
+    const { colour, accent, top, box } = await mark.evaluate((el) => {
+      const probe = document.createElement('i');
+      probe.style.background = 'var(--accent)';
+      document.body.appendChild(probe);
+      const accent = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const m = el.getBoundingClientRect();
+      const b = el.parentElement!.getBoundingClientRect();
+      return { colour: getComputedStyle(el).backgroundColor, accent, top: m.top + m.height / 2 - b.top, box: { w: m.width, h: m.height } };
+    });
+    expect(colour).toBe(accent);
+    expect(top).toBeLessThan(16);
+    expect(box.w).toBeLessThanOrEqual(10);
+    expect(box.h).toBeLessThanOrEqual(10);
+  });
+
+  test('has no mark when the clock has no hint', async ({ board }) => {
+    await answerClock(board, demoClock(4));
+    await board.reload();
+    await expect(hoursButton(board)).toBeVisible();
+    await settled(board);
+    await expect(board.locator('.hmark')).toHaveCount(0);
+    await expect(board.getByRole('button', { name: 'HOURS', exact: true })).not.toHaveAttribute('aria-label');
+  });
+
+  test('opens with the whole hint on top, wrapped and never cut', async ({ board }) => {
+    await answerClock(board, withHint(LONGEST));
+    await board.reload();
+    await board.getByRole('button', { name: `HOURS: ${LONGEST}`, exact: true }).click();
+    const panel = board.getByRole('complementary', { name: 'Hours' });
+    const line = panel.locator('.hhint');
+    await expect(line).toHaveText(LONGEST);
+    await expect(panel.locator('.cdiagram')).toBeVisible();
+    const m = await line.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const title = el.closest('header')!.querySelector('h2')!.getBoundingClientRect();
+      const panelBox = el.closest('.pagewrap')!.getBoundingClientRect();
+      return { right: r.right, panelRight: panelBox.right, above: title.top - r.bottom, cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight, overflow: getComputedStyle(el).textOverflow };
+    });
+    expect(m.cut).toBe(false);
+    expect(m.overflow).toBe('clip');
+    expect(m.right).toBeLessThanOrEqual(m.panelRight);
+    expect(m.above).toBeGreaterThanOrEqual(0);
+  });
+
+  test('wraps on a phone, inside the screen', async ({ board }) => {
+    await board.setViewportSize({ width: 360, height: 800 });
+    await answerClock(board, withHint(LONGEST));
+    await board.reload();
+    await board.getByRole('button', { name: `HOURS: ${LONGEST}`, exact: true }).click();
+    const line = board.getByRole('complementary', { name: 'Hours' }).locator('.hhint');
+    await expect(line).toHaveText(LONGEST);
+    const m = await line.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)), cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight };
+    });
+    expect(m.left).toBeGreaterThanOrEqual(0);
+    expect(m.right).toBeLessThanOrEqual(360);
+    expect(m.lines).toBeGreaterThanOrEqual(2);
+    expect(m.cut).toBe(false);
+  });
+
+  test('has no line in the panel when there is no hint', async ({ board }) => {
+    await answerClock(board, demoClock(4));
+    await board.reload();
+    await board.getByRole('button', { name: 'HOURS', exact: true }).click();
+    const panel = board.getByRole('complementary', { name: 'Hours' });
+    await expect(panel.locator('.cdiagram')).toBeVisible();
+    await expect(panel.locator('.hhint')).toHaveCount(0);
+  });
 });
 
 test.describe('on a touch screen', () => {

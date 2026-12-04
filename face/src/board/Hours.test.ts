@@ -222,24 +222,75 @@ describe.each(LOOKS)('$name', ({ Root }) => {
     });
   });
 
-  describe('the hint beside HOURS', () => {
-    it('is a quiet mark with its words, only while the clock has one, and it opens HOURS', async () => {
-      const { root } = await mount({ clock: async () => hintClock() });
-      const mark = await vi.waitFor(() => {
-        const m = root.querySelector<HTMLButtonElement>('header.hd .hourhint');
-        expect(m).not.toBeNull();
-        return m!;
-      });
-      expect(mark.textContent).toBe('Your corrections usually rise now');
-      expect(mark.title).toBe('Your corrections usually rise now');
-      mark.click();
-      await vi.waitFor(() => expect(root.querySelector('.hours')).not.toBeNull());
+  describe('the hint on HOURS', () => {
+    // the longest hint the engine words (a break's, at the biggest ratio)
+    const LONG = 'An hour or more since a break: your corrections usually run 9.9x now.';
+    const hinted = (text: string) => async () => {
+      const c = hintClock();
+      return { ...c, now: { ...c.now, hint: { text, offer: true } } };
+    };
+    const hoursButton = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('header.hd button')].find((b) => b.textContent === 'HOURS')!;
+    const waitForMark = (root: HTMLElement) => vi.waitFor(() => expect(root.querySelector('header.hd .btn.hinted .hmark')).not.toBeNull());
+    const describedBy = 'When you steer well or badly, and whether it is you or the model';
+
+    it('is a small mark on HOURS while the clock has a hint: no box and no text in the header', async () => {
+      const plain = await mount({ clock: async () => demoClock(4) });
+      await new Promise((r) => setTimeout(r, 20));
+      const before = plain.root.querySelectorAll('header.hd > *').length;
+      const { root } = await mount({ clock: hinted(LONG) });
+      await waitForMark(root);
+      expect(root.querySelector('.hourhint')).toBeNull();
+      expect(hoursButton(root).textContent).toBe('HOURS');
+      expect(root.querySelector('header.hd')!.textContent).not.toContain('An hour or more');
+      // nothing was added to the row, so nothing can change its width
+      expect(root.querySelectorAll('header.hd > *')).toHaveLength(before);
     });
 
-    it('is not there when there is no hint', async () => {
-      const { root } = await mount({ clock: async () => demoClock(4) });
-      await new Promise((r) => setTimeout(r, 20));
-      expect(root.querySelector('.hourhint')).toBeNull();
+    it('puts its words in the tooltip and the accessible name of HOURS', async () => {
+      const { root } = await mount({ clock: hinted(LONG) });
+      await waitForMark(root);
+      const b = hoursButton(root);
+      expect(b.title).toBe(`HOURS: ${LONG}`);
+      expect(b.getAttribute('aria-label')).toBe(`HOURS: ${LONG}`);
+      expect(b.getAttribute('aria-haspopup')).toBe('dialog');
+    });
+
+    it('opens HOURS with the whole hint as its first line, above the title', async () => {
+      const { root } = await mount({ clock: hinted(LONG) });
+      await waitForMark(root);
+      hoursButton(root).click();
+      await vi.waitFor(() => expect(root.querySelector('.hours .hhint')).not.toBeNull());
+      const line = root.querySelector('.hours .hhint')!;
+      expect(line.textContent).toBe(LONG);
+      expect(root.querySelector('.hours header.dh')!.firstElementChild!.firstElementChild).toBe(line);
+      expect(root.querySelector('.hours h2')!.textContent).toBe('Hours');
+    });
+
+    it('shows the hint over a clock with too little data too', async () => {
+      const c = tooFewClock();
+      const { root } = await mount({ clock: async () => ({ ...c, hints: true, now: { ...c.now, hint: { text: LONG, offer: false } } }) });
+      await waitForMark(root);
+      hoursButton(root).click();
+      await vi.waitFor(() => expect(root.querySelector('.hours .hhint')!.textContent).toBe(LONG));
+      expect(hoursText(root)).toContain('Not enough data yet');
+    });
+
+    it('is not there when hints are off or the clock has none: no mark, the plain tooltip, no line in the panel', async () => {
+      for (const clock of [async () => demoClock(4), async () => ({ ...hintClock(), hints: false })]) {
+        const { root } = await mount({ clock });
+        await new Promise((r) => setTimeout(r, 20));
+        const b = hoursButton(root);
+        expect(root.querySelector('.hmark')).toBeNull();
+        expect(root.querySelector('.hourhint')).toBeNull();
+        expect(b.classList.contains('hinted')).toBe(false);
+        expect(b.title).toBe(describedBy);
+        expect(b.hasAttribute('aria-label')).toBe(false);
+        b.click();
+        await vi.waitFor(() => expect(root.querySelector('.hours')).not.toBeNull());
+        expect(root.querySelector('.hours .hhint')).toBeNull();
+        b.click();
+        await vi.waitFor(() => expect(root.querySelector('.hours')).toBeNull());
+      }
     });
   });
 });

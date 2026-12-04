@@ -71,6 +71,8 @@ a.btn { display: inline-block; text-decoration: none; }
 .btn.big:hover { background: var(--paper); color: var(--ink); }
 .btn.plus { background: var(--ink); color: var(--paper); height: 40px; padding: 0 14px; }
 .btn.plus:hover { background: var(--paper); color: var(--ink); }
+/* the clock's hint: a square pinned on HOURS's top edge, the paper around it breaking the line */
+.hmark { top: -6px; right: 8px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--paper); }
 
 .err { font: 400 16px/1 var(--f-label); padding: 10px 24px; }
 .paste input { background: var(--paper); border: var(--line); padding: 8px 10px; font: 500 17px/1.3 var(--f-body); }

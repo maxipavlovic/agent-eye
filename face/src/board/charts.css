@@ -66,10 +66,8 @@
 .cfacts { list-style: none; margin: 10px 0 0; padding: 0; max-width: 62ch; font: 400 16px/1.5 var(--f-body); color: var(--ink); }
 .cfacts li { padding: 2px 0 2px 14px; position: relative; }
 .cfacts li::before { content: ''; position: absolute; left: 0; top: 0.75em; width: 6px; height: 1px; background: var(--ink); }
-.hourhint { display: inline-flex; align-items: center; gap: 8px; max-width: 28ch; white-space: nowrap; background: none; border: 0; padding: 4px 6px; font: 400 14px/1.2 var(--f-body); color: var(--ink); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.hd .hourhint { flex: 0 1 auto; min-width: 34px; }
-.hourhint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.hourhint i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.hhint { display: flex; gap: 10px; margin: 0 0 14px; max-width: 62ch; font: 500 17px/1.45 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
+.hhint i { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: calc(.725em - 4px); background: var(--accent); }
 
 /* on a phone the drawings are 320 wide (see useNarrow), so these sizes are close to what is seen; at 720 wide the
    drawing is shown at about its own size, so 15px words read at 13 to 15 */

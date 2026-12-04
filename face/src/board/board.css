@@ -24,6 +24,8 @@ a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
 .btn { color: var(--ink); white-space: nowrap; }
 .btn:hover { background: var(--ink); color: var(--paper); }
 .btn.big { background: var(--ink); color: var(--paper); }
+.btn.hinted { position: relative; }
+.hmark { position: absolute; width: 8px; height: 8px; background: var(--accent); pointer-events: none; }
 .err { background: var(--accent); color: var(--on-accent); border-bottom: var(--line-heavy); }
 .paste { border-bottom: var(--line); }
 .paste input { color: var(--ink); }

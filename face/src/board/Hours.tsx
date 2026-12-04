@@ -8,7 +8,7 @@ import { agentRow, clockNote, judgingNote, pendingNote } from './clockModel';
 import { Sec } from './Sections';
 import { usePanelEsc } from './panelEsc';
 
-/** Is the HOURS panel open? The header button sets it (and the hint beside it). */
+/** Is the HOURS panel open? The header button sets it. */
 export const hoursPanel = signal(false);
 
 const WEEKS = [{ weeks: 2, label: '2 WEEKS' }, { weeks: 4, label: '4 WEEKS' }, { weeks: 8, label: '8 WEEKS' }];
@@ -34,6 +34,11 @@ function AgentTable({ c, store }: { c: ClockReport; store: Store }) {
 function Facts({ c }: { c: ClockReport }) {
   if (c.facts.length === 0) return null;
   return <ul class="cfacts">{c.facts.map((f) => <li key={f}>{f}</li>)}</ul>;
+}
+
+/** The clock's hint, in full at the top of the panel: the words the header's mark on HOURS stands for. */
+function Hint({ text }: { text: string }) {
+  return <p class="hhint"><i aria-hidden="true" />{text}</p>;
 }
 
 /** The panel body for a clock that has something to say: the verdict, the facts, the diagram, the break chart, each agent. */
@@ -87,6 +92,7 @@ export function HoursHost({ store }: { store: Store }) {
   useEffect(() => { data.value = null; }, [open]);
   usePanelEsc(hoursPanel);
   if (!open) return null;
+  const hint = store.clockHint.value?.text;
   const close = () => { hoursPanel.value = false; };
   const c = data.value;
   const note = c ? clockNote(c) : null;
@@ -96,7 +102,7 @@ export function HoursHost({ store }: { store: Store }) {
       <aside class="pagewrap" aria-label="Hours">
         <div class="page usage hours">
           <button class="x" onClick={close} aria-label="Close (Esc)">ESC ✕</button>
-          <header class="dh"><div><h2>Hours</h2><p class="umeta">When you steer well and when you do not, from timing eye already sees. Never what you type.</p></div></header>
+          <header class="dh"><div>{hint && <Hint text={hint} />}<h2>Hours</h2><p class="umeta">When you steer well and when you do not, from timing eye already sees. Never what you type.</p></div></header>
           <div class="acts">
             {WEEKS.map((w) => (
               <button key={w.weeks} class={`btn sm${weeks.value === w.weeks ? '' : ' ghost'}`} aria-pressed={weeks.value === w.weeks} onClick={() => { weeks.value = w.weeks; }}>{w.label}</button>

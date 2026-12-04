@@ -85,6 +85,9 @@ a { text-decoration-thickness: var(--hair); }
 :root[data-theme='dark'] .hd > .btn.plus { background: none; color: var(--ink); }
 :root[data-theme='dark'] .hd > .btn.plus:hover { background: var(--lit); }
 .hd > .btn.tonight[aria-pressed='true'] { background: var(--lit); }
+/* the clock's hint: a dot on HOURS's top edge, as a card's marks hang from its own */
+.hmark { top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; }
+.hhint i { border-radius: 50%; }
 
 /* the settings gear, and the eight accent swatches in the panel */
 .hd > .btn.gear { padding: 0 14px; }

@@ -155,30 +155,39 @@ for (const scheme of SCHEMES) {
   });
 }
 
-// The clock's hint: the header mark on the board itself (the card's own mark shows only with its panel open, which
-// covers the header, so hours.spec checks that one), then the menu with Continue tonight first. Light; 1440 wide and 1280, where both looks are still on one row, so the
-// mark has to shrink to keep the gear and + IDEA in view.
+// The clock's hint: the mark on HOURS in the header (the card's own mark shows only with its panel open, which
+// covers the header, so hours.spec checks that one), the menu with Continue tonight first, and HOURS opening with
+// the hint on top. Light; 1440 wide and 1280, where both looks are still on one row, so the header must hold
+// the same row with the mark as without it.
 const HINT = { text: 'Evening: your corrections usually run 1.8x now.', offer: true };
 for (const width of [1440, 1280]) {
   test.describe(`the clock hint light ${width}`, () => {
     test.use({ colorScheme: 'light', viewport: { width, height: 900 } });
-    for (const view of ['board', 'menu'] as const) {
+    for (const view of ['board', 'menu', 'hours'] as const) {
+      if (view === 'hours' && width !== 1440) continue;
       test(view, async ({ board }) => {
         const c = hintClock();
         await board.route('**/api/clock*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...c, now: { ...c.now, hint: HINT } }) }));
         await board.reload();
-        await expect(board.locator('.hourhint')).toBeVisible();
+        await expect(board.locator('.hd .hmark')).toBeVisible();
         await expect(board.getByRole('button', { name: 'Settings', exact: true })).toBeInViewport({ ratio: 1 });
         await expect(board.getByRole('button', { name: '+ IDEA' })).toBeInViewport({ ratio: 1 });
         if (view === 'menu') {
           await card(board, /Fix stale tokens/).click({ button: 'right' });
           await expect(board.getByRole('menu')).toBeVisible();
         }
+        if (view === 'hours') {
+          await board.getByRole('button', { name: `HOURS: ${HINT.text}`, exact: true }).click();
+          await expect(board.locator('.hours .hhint')).toHaveText(HINT.text);
+          await expect(board.locator('.hours .cdiagram')).toBeVisible();
+        }
         await settled(board);
         await board.evaluate(() => document.fonts.ready);
         await board.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
         await board.mouse.move(width - 5, 895);
-        await expect(board).toHaveScreenshot(`hint-${view}-light-${width}.png`, { mask: [board.locator('.brand'), board.locator('.conn')] });
+        // the panel covers the connection state, and a mask would draw over the hint it opens with
+        const mask = view === 'hours' ? [board.locator('.brand')] : [board.locator('.brand'), board.locator('.conn')];
+        await expect(board).toHaveScreenshot(`hint-${view}-light-${width}.png`, { mask });
       });
     }
   });
