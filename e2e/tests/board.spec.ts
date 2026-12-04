@@ -13,6 +13,18 @@ test.describe('board', () => {
     expect(problems(board)).toEqual([]);
   });
 
+  test('a page that stays busy fails with the requests still in flight, not with a bare timeout', async ({ board }) => {
+    // a route that never answers keeps its request open for good
+    await board.route('**/api/usage*', () => new Promise(() => {}));
+    await board.getByRole('button', { name: 'USAGE' }).click();
+    const failure = await settled(board, 1_500).then(() => '', (e: Error) => e.message);
+    expect(failure).toMatch(/still busy after 1\.5 s/);
+    expect(failure).toMatch(/In flight: GET \/api\/usage\?[^ ]* \(\d\.\d s\)/);
+    // the finished ones are there with their times, and the event stream is not one of them
+    expect(failure).toMatch(/Slowest finished of \d+: GET \/\S+ \(\d+ ms\)/);
+    expect(failure).not.toContain('/api/events');
+  });
+
   test('both agents, a remote session and the long project name show on their cards', async ({ board }) => {
     await expect(lane(board, /^running/i).getByText(/codex/i).first()).toBeVisible();
     // Remote Control is a mark on the card's top edge: its icon, its words in the title

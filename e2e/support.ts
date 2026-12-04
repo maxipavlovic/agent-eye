@@ -124,13 +124,19 @@ export const test = base.extend<{ look: string; eye: Eye; board: Page }>({
     page.on('requestfailed', (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
     page.on('response', (r) => { if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`); });
     (page as Page & { problems: string[] }).problems = problems;
-    // what is in flight, but the event stream, which stays open for good (see `settled`)
-    const inflight = new Set<Request>();
+    // what is in flight, but the event stream, which stays open for good (see `settled`), and how long the rest took
+    const flight: Flight = { open: new Map(), done: [] };
     const stream = (r: Request) => new URL(r.url()).pathname === '/api/events';
-    page.on('request', (r) => { if (!stream(r)) inflight.add(r); });
-    page.on('requestfinished', (r) => inflight.delete(r));
-    page.on('requestfailed', (r) => inflight.delete(r));
-    (page as Page & { inflight: Set<Request> }).inflight = inflight;
+    page.on('request', (r) => { if (!stream(r)) flight.open.set(r, Date.now()); });
+    const ended = (r: Request) => {
+      const at = flight.open.get(r);
+      if (at === undefined) return;
+      flight.open.delete(r);
+      flight.done.push({ what: what(r), ms: Date.now() - at });
+    };
+    page.on('requestfinished', ended);
+    page.on('requestfailed', ended);
+    (page as Page & { flight: Flight }).flight = flight;
     await page.clock.setFixedTime(NOW);
     await page.goto(look === 'ink' ? eye.url : `${eye.url}&look=${look}`);
     // every test checks it really runs in its look, not in the default
@@ -142,18 +148,43 @@ export const test = base.extend<{ look: string; eye: Eye; board: Page }>({
 
 export const problems = (p: Page) => (p as Page & { problems: string[] }).problems;
 
+/** The requests of a page that are not the event stream: when each open one started, and what the finished ones took. */
+interface Flight {
+  open: Map<Request, number>;
+  done: { what: string; ms: number }[];
+}
+
+/** A request as a line of a failure: its method and path, and no one-time code. */
+const what = (r: Request) => {
+  const u = new URL(r.url());
+  return `${r.method()} ${u.pathname}${u.search.replace(/code=[0-9a-f]+/, 'code=...')}`;
+};
+
+/** The longest a page may stay busy before `settled` gives up: the suite's own `expect` timeout. */
+const BUSY_MS = 8_000;
+
 /**
  * Wait until the page has nothing in flight for half a second: what `networkidle` means, but the
  * event stream, which the page reads with `fetch` and keeps open, does not count (the browser would
- * never call the page idle).
+ * never call the page idle). A page that stays busy for `busyMs` fails with the requests still in
+ * flight and their ages, and the slowest that finished, so a flake names its route.
  */
-export async function settled(p: Page) {
-  const inflight = (p as Page & { inflight: Set<Request> }).inflight;
+export async function settled(p: Page, busyMs = BUSY_MS) {
+  const { open, done } = (p as Page & { flight: Flight }).flight;
   await p.waitForLoadState('load');
   for (;;) {
-    await expect.poll(() => inflight.size).toBe(0);
+    const until = Date.now() + busyMs;
+    while (open.size > 0) {
+      if (Date.now() > until) {
+        const now = Date.now();
+        const stuck = [...open].map(([r, at]) => `${what(r)} (${((now - at) / 1000).toFixed(1)} s)`);
+        const slow = [...done].sort((a, b) => b.ms - a.ms).slice(0, 5).map((d) => `${d.what} (${d.ms} ms)`);
+        throw new Error(`the page was still busy after ${busyMs / 1000} s.\nIn flight: ${stuck.join(', ')}.\nSlowest finished of ${done.length}: ${slow.join(', ') || 'none'}.`);
+      }
+      await p.waitForTimeout(50);
+    }
     await p.waitForTimeout(500);
-    if (inflight.size === 0) return;
+    if (open.size === 0) return;
   }
 }
 
