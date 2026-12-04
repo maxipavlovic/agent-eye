@@ -4,6 +4,7 @@ import type { ClockReport } from './clock';
 import type { DecisionStatus, OpenQuestions, QuestionStatus } from './decisions';
 import type { NightPlanInput, NightRun, NightState } from './night';
 import type { RemindSettings, SettingsInput, SettingsState } from './settings';
+import type { TidySource } from './tidy';
 import type { ToolsReport } from './tools';
 import type { CardUsage, UsageReport } from './usage';
 
@@ -354,7 +355,7 @@ export interface StartPlan extends ResumePlan {
 }
 
 /** Where the store gets its data: the live API or a local fixture. */
-export interface Source {
+export interface Source extends TidySource {
   readonly name: 'live' | 'fixture';
   board(): Promise<Board>;
   card(id: string): Promise<CardDetail>;

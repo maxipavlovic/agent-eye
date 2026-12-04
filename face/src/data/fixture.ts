@@ -1,6 +1,7 @@
 import { demoClock, emptyClock } from './clockSample';
 import { demoTools, emptyTools } from './toolsSample';
 import { demoUsage, emptyUsage } from './usageSample';
+import { tidySource } from './tidySample';
 import type {
   Agent, ArchivePage, NightRun, NightState, Board, Card, CardDetail, ColumnId, ConversationPage, FolderCheck, Idea, LooseEnd, Message, SearchHit, SettingsState, Source, StartPlan, Tokens,
 } from '../api/types';
@@ -345,6 +346,11 @@ export function fixtureSource(demo = false): Source {
       nightState.recent.push(run);
     }
   }
+  // a finished tidy of memory on a second card, and the calls that plan, show, apply and undo one
+  const tidy = tidySource(
+    { state: nightState, run: nightRun, count: () => { nightState.planned = nightState.open.filter((r) => r.status === 'planned').length; }, details },
+    demo && files === sample ? board.columns.find((x) => x.id === 'needs_you')?.cards.filter((x) => x.kind !== 'idea')[1] : undefined,
+  );
   const nightClone = () => structuredClone(nightState);
   const nightCount = () => { nightState.planned = nightState.open.filter((r) => r.status === 'planned').length; };
 
@@ -561,6 +567,11 @@ export function fixtureSource(demo = false): Source {
       return delay({ ok: true, note: `branch ${r.branch} is now in ${r.folder} (fixture)` });
     },
     nightOpen: () => delay({ ok: true }),
+    tidyStores: () => tidy.tidyStores(),
+    tidyPlan: (input) => tidy.tidyPlan(input),
+    tidyDiff: (id) => tidy.tidyDiff(id),
+    tidyApply: (id) => tidy.tidyApply(id),
+    tidyUndo: (id, evenIfChanged) => tidy.tidyUndo(id, evenIfChanged),
     settings: () => delay(structuredClone(SETTINGS)),
     saveSettings: () => Promise.reject(new Error('The sample board cannot save settings')),
     exportSession: () => Promise.reject(new Error('The sample board has nothing to export')),

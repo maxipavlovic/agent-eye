@@ -5,13 +5,14 @@ import { ApiError } from './data/live';
 import { ideaActions } from './store/ideas';
 import { looseActions } from './store/loose';
 import { nightActions } from './store/night';
+import { tidyActions } from './store/tidy';
 import { planNote } from './store/plan';
 import { settingsActions } from './store/settings';
 import { failure, type State, type Toast } from './store/state';
 import { signal, computed, effect, batch, type Signal, type ReadonlySignal } from '@preact/signals';
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, IdeaInput, MoveTarget,
-  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, ToolsReport, UsageReport,
+  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, TidyPlanInput, TidyStore, ToolsReport, UsageReport,
 } from './api/types';
 
 /** The weeks the hint is worked out over: the window HOURS and the picker use by default. */
@@ -105,6 +106,17 @@ export interface Store {
   nightOpen(id: number): Promise<boolean>;
   /** Puts a repo copy's night branch into the original repo; the page asked first. */
   nightBring(id: number): Promise<boolean>;
+  /** The memory stores that can be tidied and where their latest tidy stands: null until loaded, and when the engine has none. */
+  tidyStores: ReadonlySignal<TidyStore[] | null>;
+  loadTidyStores(): void;
+  /** Plans a tidy of one store for tonight; true when planned, else a toast says why. */
+  tidyPlan(input: TidyPlanInput): Promise<boolean>;
+  /** What a tidy changed, as text (it holds the text of memories), or null after a toast says why. */
+  tidyDiff(id: number): Promise<string | null>;
+  /** Backs your memory up and replaces it with the result; the page asked first. */
+  tidyApply(id: number): Promise<boolean>;
+  /** Puts back the backup APPLY made; the page asked first. `evenIfChanged`: also when the memory changed since (it is backed up first). */
+  tidyUndo(id: number, evenIfChanged: boolean): Promise<boolean>;
   /** Reads the desktop notice setting into `notice`; an engine without it leaves `notice` null, quietly. */
   loadNotice(): void;
   /** Asks the clock whether to show its hint now; it asks again every few minutes while hints are on. */
@@ -188,6 +200,7 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
   const fail = failure(toast);
   const state: State = { night, notice, refresh };
   const nights = nightActions(src, state, toast);
+  const tidies = tidyActions(src, state, toast);
 
   async function refresh() {
     try {
@@ -393,6 +406,7 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
 
   return {
     ...nights,
+    ...tidies,
     ...looseActions(src, state, toast),
     ...ideaActions(src, state, toast),
     ...settingsActions(src, state, toast),

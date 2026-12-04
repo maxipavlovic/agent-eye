@@ -1,11 +1,14 @@
 // Shapes of the night shift (GET /api/night and the calls that change it, docs/api.md).
 
+import type { Tidy } from './tidy';
+
 export type NightIsolation = 'worktree' | 'copy';
 
 /** One night-shift run (GET /api/night, a card's `night`). The report is untrusted output: render it as text. */
 export interface NightRun {
   id: number;
-  kind: 'idea' | 'session';
+  /** `memory`: a tidy of a memory store (see `tidy`). Its `folder` and `prompt` hold a label, never the memory folder's path. */
+  kind: 'idea' | 'session' | 'memory';
   idea_id: number | null;
   session_id: string | null;
   agent: string;
@@ -29,6 +32,8 @@ export interface NightRun {
   created_at: number;
   /** How the run keeps the folder safe: a git worktree of the repo, or a separate copy (the original fully locked). */
   isolation: NightIsolation;
+  /** A tidy of memory (kind `memory`): its state, counts, names and sentences. */
+  tidy?: Tidy;
   /** Detail cards only: tokens the run's session used, and whether its worktree has uncommitted changes. */
   tokens?: number;
   uncommitted?: boolean;

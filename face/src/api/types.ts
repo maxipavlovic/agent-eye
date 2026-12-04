@@ -7,5 +7,6 @@ export type * from './decisions';
 export type * from './memory';
 export type * from './night';
 export type * from './settings';
+export type * from './tidy';
 export type * from './tools';
 export type * from './usage';

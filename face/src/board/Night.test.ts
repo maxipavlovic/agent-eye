@@ -223,7 +223,8 @@ describe.each(LOOKS)('$name', ({ Root }) => {
     it('a card made by a night run has a night mark on its top edge, and no other card does', async () => {
       const m = await mount();
       const marks = m.$$('.card .tab.night');
-      expect(marks.length).toBe(1);
+      // the demo has two: a run in a worktree and a tidy of memory
+      expect(marks.length).toBe(2);
       expect(marks[0]!.getAttribute('aria-label')).toMatch(/night-shift run/);
     });
 

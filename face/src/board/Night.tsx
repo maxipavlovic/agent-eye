@@ -7,6 +7,7 @@ import { useLook } from './look';
 import { Sec, Fold, openFold } from './Sections';
 import { tokensText } from './usageText';
 import { usePanelEsc } from './panelEsc';
+import { TidyMemoryList, TidyReport, tidyState } from './Tidy';
 
 /** Is the Tonight list open? The header chip sets it. */
 export const nightPanel = signal(false);
@@ -183,6 +184,7 @@ export function ContinueTonight({ d, store }: { d: CardDetail; store: Store }) {
 
 /** The question before discarding: what goes, and that uncommitted work would be lost. */
 export function discardText(r: NightRun): string {
+  if (r.kind === 'memory') return 'Remove the run\'s copy of your memory? Your memory itself is not touched, and a backup APPLY made stays where it is.';
   const copy = r.isolation === 'copy';
   const what = r.branch ? (copy ? `the copy and its branch ${r.branch}` : `the worktree and the branch ${r.branch}`) : 'the copy of the folder';
   return `Remove ${what}? ${r.branch ? (copy ? 'Commits that are only in the copy are lost unless you brought the branch into your repo. ' : 'Commits that are only on that branch are lost. ') : ''}${r.uncommitted ? 'It has uncommitted changes that will be lost too.' : ''}`.trim();
@@ -199,7 +201,7 @@ export function changedText(diff: string | null): string | null {
 export function NightRunLine({ d }: { d: CardDetail }) {
   const r = d.night_run;
   if (!r) return null;
-  const parts = [runStatus(r), r.worktree ? changedText(r.diff_stat) : 'discarded', r.duration_ms != null ? durationText(r.duration_ms) : null].filter(Boolean);
+  const parts = [runStatus(r), r.kind === 'memory' ? tidyState(r.tidy) : r.worktree ? changedText(r.diff_stat) : 'discarded', r.duration_ms != null ? durationText(r.duration_ms) : null].filter(Boolean);
   const look = useLook().name;
   const review = () => {
     openFold(look, 'night-run');
@@ -235,21 +237,24 @@ export function NightRunSection({ d, store }: { d: CardDetail; store: Store }) {
     askBring.value = false;
   };
   const repoCopy = r.isolation === 'copy' && !!r.branch && !!folder;
+  const tidy = r.kind === 'memory';
   return (
-    <Fold name="night-run" t="NIGHT RUN" sum={runStatus(r)} text={r.report ?? undefined}>
+    <Fold name="night-run" t="NIGHT RUN" sum={runStatus(r)} text={(tidy ? r.tidy?.text.join('\n') : r.report) ?? undefined}>
       <dl class="nrun">
         <dt>Status</dt><dd>{runStatus(r)}</dd>
         {r.started_at != null && <><dt>Started</dt><dd>{clock(r.started_at)}</dd></>}
         {r.ended_at != null && <><dt>Ended</dt><dd>{clock(r.ended_at)}</dd></>}
         {r.duration_ms != null && <><dt>Took</dt><dd>{durationText(r.duration_ms)}</dd></>}
         {r.tokens != null && <><dt>Tokens</dt><dd>{tokensText({ total: r.tokens } as never)}</dd></>}
-        <dt>Worked in</dt><dd>{r.isolation === 'copy' ? 'A separate copy (your folder was fully locked)' : 'A worktree of your repo'}</dd>
+        <dt>Worked in</dt><dd>{tidy ? 'A copy of your memory (the real folder was fully locked)' : r.isolation === 'copy' ? 'A separate copy (your folder was fully locked)' : 'A worktree of your repo'}</dd>
         <dt>Limit</dt><dd>{r.limit ? `${r.limit.text}${stoppedByLimit ? ': it stopped the run' : r.status === 'done' ? ': not reached' : ''}` : 'none'}</dd>
       </dl>
-      {r.report && <><h4 class="nhead">REPORT</h4><pre class="nreport">{r.report}</pre></>}
-      {r.diff_stat && <><h4 class="nhead">WHAT IT CHANGED</h4><pre class="nreport">{r.diff_stat}</pre></>}
-      {folder && <p class="nwhere">{r.branch ? <>Branch <b>{r.branch}</b> in </> : <>Copy in </>}<code>{folder}</code></p>}
-      {!folder && <p class="dim">Discarded: its worktree and branch are gone.</p>}
+      {tidy ? <TidyReport r={r} store={store} /> : <>
+        {r.report && <><h4 class="nhead">REPORT</h4><pre class="nreport">{r.report}</pre></>}
+        {r.diff_stat && <><h4 class="nhead">WHAT IT CHANGED</h4><pre class="nreport">{r.diff_stat}</pre></>}
+        {folder && <p class="nwhere">{r.branch ? <>Branch <b>{r.branch}</b> in </> : <>Copy in </>}<code>{folder}</code></p>}
+      </>}
+      {!folder && <p class="dim">{tidy ? 'Discarded: the run\'s copy is gone.' : 'Discarded: its worktree and branch are gone.'}</p>}
       {askBring.value ? (
         <div class="lask" role="alertdialog" aria-label="Bring the branch into your repo">
           <p>Fetch the branch {r.branch} from the copy into your repo? It is added as a new branch; nothing you have checked out changes.</p>
@@ -264,9 +269,9 @@ export function NightRunSection({ d, store }: { d: CardDetail; store: Store }) {
         </div>
       ) : (
         <div class="acts">
-          {d.resumable && <button class="btn" title="Open the session in its worktree" onClick={() => void store.resume(d.id)}>RESUME</button>}
+          {d.resumable && !tidy && <button class="btn" title="Open the session in its worktree" onClick={() => void store.resume(d.id)}>RESUME</button>}
           {repoCopy && r.status !== 'running' && <button class="btn" title="Fetch the night branch from the copy into your repo" onClick={() => { askBring.value = true; }}>BRING INTO MY REPO</button>}
-          {folder && <button class="btn" onClick={() => void store.nightOpen(r.id)}>OPEN FOLDER</button>}
+          {folder && !tidy && <button class="btn" onClick={() => void store.nightOpen(r.id)}>OPEN FOLDER</button>}
           {folder && r.status !== 'running' && <button class="btn ghost" onClick={() => { ask.value = true; }}>DISCARD</button>}
         </div>
       )}
@@ -285,8 +290,8 @@ function RunRow({ r, store }: { r: NightRun; store: Store }) {
   return (
     <li class={`trow ${r.status}`}>
       <div class="nt">
-        <b>{r.kind === 'idea' ? 'Idea' : 'Continue'}</b> <span class="na">{r.agent}</span>
-        <span class="np">{r.prompt.length > 110 ? `${r.prompt.slice(0, 110)}…` : r.prompt}</span>
+        <b>{r.kind === 'idea' ? 'Idea' : r.kind === 'memory' ? 'Tidy memory' : 'Continue'}</b> <span class="na">{r.agent}</span>
+        <span class="np">{(() => { const p = r.kind === 'memory' ? r.prompt.replace(/^Tidy memory: /, '') : r.prompt; return p.length > 110 ? `${p.slice(0, 110)}…` : p; })()}</span>
       </div>
       <div class="ns">{runStatus(r)}{r.limit ? ` · limit ${r.limit.text}` : ''}{planned ? ` · night of ${r.night}` : ''}{r.started_at && !planned ? ` · started ${ago(r.started_at)}` : ''}</div>
       {edit.value ? (
@@ -310,7 +315,7 @@ function RunRow({ r, store }: { r: NightRun; store: Store }) {
 export function NightHost({ store }: { store: Store }) {
   const open = nightPanel.value;
   const win = useSignal('');
-  useEffect(() => { if (open) { store.loadNight(); win.value = store.night.value?.window ?? ''; } }, [open]);
+  useEffect(() => { if (open) { store.loadNight(); store.loadTidyStores(); win.value = store.night.value?.window ?? ''; } }, [open]);
   usePanelEsc(nightPanel);
   const n = store.night.value;
   if (!open || !n) return null;
@@ -344,6 +349,7 @@ export function NightHost({ store }: { store: Store }) {
           <Sec t="PLANNED AND RUNNING" n={n.open.length}>
             {n.open.length === 0 ? <p class="dim">Nothing planned. Use TONIGHT on an idea, or CONTINUE TONIGHT on a session.</p> : <ul class="nlist">{n.open.map((r) => <RunRow key={r.id} r={r} store={store} />)}</ul>}
           </Sec>
+          <TidyMemoryList store={store} />
           {n.recent.length > 0 && <Sec t="RECENT" n={n.recent.length}><ul class="nlist">{n.recent.slice(0, 8).map((r) => <RunRow key={r.id} r={r} store={store} />)}</ul></Sec>}
         </div>
         <div class="dis" />
