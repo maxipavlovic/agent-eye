@@ -211,3 +211,29 @@ fn a_tool_name_that_is_too_long_is_cut() {
     .unwrap();
     assert_eq!(rows(&db, "s")[0].0.chars().count(), MAX_TOOL_NAME);
 }
+
+#[test]
+fn a_tool_name_that_reads_as_a_path_or_holds_a_line_break_is_one_row_named_unknown() {
+    // `src/tools/store.rs` of the v0.6 review: names only, by construction
+    let db = Db::open_memory().unwrap();
+    let calls: Vec<ToolCall> = [
+        "./scripts/deploy.sh",
+        "C:\\tools\\x.exe",
+        "two\nlines",
+        "bash",
+        "mcp__claude_ai_Gmail-get_thread",
+    ]
+    .iter()
+    .map(|t| call(D0, t, ToolOutcome::Unknown, &[]))
+    .collect();
+    replace(&db.conn, "claude", "s", &calls, &[]).unwrap();
+    let got: Vec<(String, i64)> = rows(&db, "s").into_iter().map(|r| (r.0, r.2)).collect();
+    assert_eq!(
+        got,
+        vec![
+            ("(unknown)".to_string(), 3),
+            ("bash".to_string(), 1),
+            ("mcp__claude_ai_Gmail-get_thread".to_string(), 1),
+        ]
+    );
+}

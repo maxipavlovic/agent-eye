@@ -14,6 +14,17 @@ pub mod testing;
 
 use serde::{Deserialize, Serialize};
 
+/// What a tool name that is not a name is kept as.
+pub const NO_NAME: &str = "(unknown)";
+
+/// Is this a name worth keeping: no path separator and no control character? The one rule for the
+/// names the tables keep (a tool's, an MCP server's, a skill's), so that "names only" holds by
+/// construction and not by luck. A model can call a tool anything, and a path or a line of text is
+/// not a name.
+pub fn is_name(name: &str) -> bool {
+    !name.contains(['/', '\\']) && !name.chars().any(char::is_control)
+}
+
 /// How one tool call ended. The wording is the same for every agent; how an agent's own records
 /// map to it is in `docs/agents.md`. An agent that cannot see an outcome never reports it, which is
 /// not the same as zero.

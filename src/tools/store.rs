@@ -11,7 +11,8 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 
-/// The longest tool name kept: a model can call a tool anything.
+/// The longest tool name kept: a model can call a tool anything. A name that is not one
+/// (`tools::is_name`) is kept as `tools::NO_NAME`.
 const MAX_TOOL_NAME: usize = 120;
 
 /// The calls of one tool on one day, split by how they ended. Every call is in exactly one of the
@@ -76,7 +77,11 @@ impl Daily {
     pub fn add(&mut self, calls: &[ToolCall], sub: bool, offset: &dyn Fn(i64) -> i64) {
         for c in calls {
             let day = crate::usage::day_of(c.ts, offset);
-            let tool = head_chars(&c.tool, MAX_TOOL_NAME);
+            let tool = if super::is_name(&c.tool) {
+                head_chars(&c.tool, MAX_TOOL_NAME)
+            } else {
+                super::NO_NAME.to_string()
+            };
             self.tools
                 .entry((day.clone(), tool, sub))
                 .or_default()

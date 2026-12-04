@@ -73,7 +73,7 @@ impl ContextReader {
 
     fn put(&mut self, kind: ContextKind, name: &str, items: i64, chars: i64) {
         // names only: nothing a model or a user typed that reads as a path
-        if name.contains(['/', '\\']) || name.chars().any(char::is_control) {
+        if !crate::tools::is_name(name) {
             return;
         }
         let name = head_chars(name, MAX_NAME);
