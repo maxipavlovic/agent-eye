@@ -3,6 +3,10 @@
 //! and the first word of each part names its program. Nothing else of the line is kept: no
 //! argument, path or flag ever leaves this function.
 //!
+//! A program either starts a command (it follows `&&`, `||`, `;`, `&` or a new line, or is the
+//! line's first) or only filters one: it comes after a `|` or `|&`, as `head` does in `git log |
+//! head`. The line reports both, so the counts can rank programs by what starts each command.
+//!
 //! What is not a program is skipped: `cd`, variable assignments, redirections, the keywords that
 //! only start a clause (`do`, `then`, ...), the body of a heredoc, and the wrappers that run another
 //! command (`env`, `sudo`, `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`,
@@ -33,22 +37,42 @@ const WRAPPERS: [&str; 12] = [
 /// Stands in a word for a command substitution, whose commands are read apart.
 const SUBSTITUTION: char = '\u{1}';
 
-/// The programs of a shell line, each once, in the order their commands end.
-pub fn programs(line: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
+/// The programs of one shell line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Programs {
+    /// Every program the line runs, each once, in the order their commands end.
+    pub all: Vec<String>,
+    /// The programs that start a command somewhere in the line, each once: not those that only
+    /// come after a pipe. A program that does both is in this list too.
+    pub starts: Vec<String>,
+}
+
+/// The programs of a shell line.
+pub fn programs(line: &str) -> Programs {
+    let mut out = Programs::default();
     for seg in segments(line) {
-        if let Some(p) = program_of(&seg) {
-            if !out.contains(&p) {
-                out.push(p);
-            }
+        let Some(p) = program_of(&seg.words) else {
+            continue;
+        };
+        if !seg.piped && !out.starts.contains(&p) {
+            out.starts.push(p.clone());
+        }
+        if !out.all.contains(&p) {
+            out.all.push(p);
         }
     }
     out
 }
 
-/// The words of every command of the text, quotes taken off, one list per command. A command
-/// substitution is a command of its own.
-fn segments(src: &str) -> Vec<Vec<String>> {
+/// One command of a line: its words, quotes taken off, and whether a pipe feeds it.
+struct Segment {
+    words: Vec<String>,
+    piped: bool,
+}
+
+/// Every command of the text. A command substitution is a command of its own, and starts one even
+/// inside a pipeline.
+fn segments(src: &str) -> Vec<Segment> {
     let chars: Vec<char> = src.chars().collect();
     let mut lexer = Lexer {
         chars: &chars,
@@ -57,6 +81,7 @@ fn segments(src: &str) -> Vec<Vec<String>> {
         cur: vec![],
         word: String::new(),
         in_word: false,
+        after_pipe: false,
         heredocs: vec![],
     };
     lexer.run();
@@ -66,10 +91,13 @@ fn segments(src: &str) -> Vec<Vec<String>> {
 struct Lexer<'a> {
     chars: &'a [char],
     at: usize,
-    segs: Vec<Vec<String>>,
+    segs: Vec<Segment>,
     cur: Vec<String>,
     word: String,
     in_word: bool,
+    /// A `|` was read and the command it feeds has not ended yet. It stays through the line
+    /// breaks and brackets that come before that command.
+    after_pipe: bool,
     /// Heredocs opened on the line being read: the delimiter, and whether `<<-` strips tabs.
     heredocs: Vec<(String, bool)>,
 }
@@ -89,7 +117,10 @@ impl Lexer<'_> {
     fn end_segment(&mut self) {
         self.end_word();
         if !self.cur.is_empty() {
-            self.segs.push(std::mem::take(&mut self.cur));
+            self.segs.push(Segment {
+                words: std::mem::take(&mut self.cur),
+                piped: std::mem::take(&mut self.after_pipe),
+            });
         }
     }
 
@@ -139,6 +170,8 @@ impl Lexer<'_> {
                 }
                 '|' => {
                     self.end_segment();
+                    // `||` is "or", the only one of these that does not pipe
+                    self.after_pipe = self.peek(1) != Some('|');
                     self.at += if matches!(self.peek(1), Some('|' | '&')) {
                         2
                     } else {

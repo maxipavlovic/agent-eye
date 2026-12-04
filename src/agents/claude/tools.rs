@@ -20,7 +20,7 @@ use super::super::outputs::cap_str;
 use super::transcript::{line_type, result_text};
 use super::turns::is_interrupt;
 use crate::agents::append_only::for_each_line;
-use crate::tools::programs::programs;
+use crate::tools::programs::{programs, Programs};
 use crate::tools::{ToolCall, ToolOutcome};
 use crate::util::iso_to_ms;
 use anyhow::Result;
@@ -69,6 +69,8 @@ struct Call {
     ts: i64,
     tool: String,
     programs: Vec<String>,
+    #[serde(default)]
+    starts: Vec<String>,
     out_bytes: i64,
 }
 
@@ -79,6 +81,7 @@ impl Call {
             tool: self.tool,
             outcome,
             programs: self.programs,
+            starts: self.starts,
             out_bytes: self.out_bytes,
         }
     }
@@ -164,16 +167,17 @@ impl Tools {
             ) else {
                 continue;
             };
-            let programs = match (name, b.pointer("/input/command").and_then(Value::as_str)) {
+            let ran = match (name, b.pointer("/input/command").and_then(Value::as_str)) {
                 ("Bash", Some(cmd)) => programs(cmd),
-                _ => vec![],
+                _ => Programs::default(),
             };
             self.carry.open.push((
                 id.to_string(),
                 Call {
                     ts,
                     tool: name.to_string(),
-                    programs,
+                    programs: ran.all,
+                    starts: ran.starts,
                     out_bytes: 0,
                 },
             ));

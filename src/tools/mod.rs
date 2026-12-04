@@ -69,6 +69,8 @@ pub struct ToolCall {
     /// The bare names of the programs a shell tool ran, each once per call (arguments are never
     /// kept). Empty for a tool that is not a shell.
     pub programs: Vec<String>,
+    /// The ones of `programs` that started a command, and did not only come after a pipe.
+    pub starts: Vec<String>,
     /// The size of the result in bytes: what the call put back into the context.
     pub out_bytes: i64,
 }

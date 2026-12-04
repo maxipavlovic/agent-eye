@@ -53,12 +53,21 @@ impl Counts {
     }
 }
 
+/// The shell lines that ran one program on one day.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Lines {
+    /// Every line that used it.
+    pub lines: i64,
+    /// The lines in which it started a command, and not only came after a pipe.
+    pub starts: i64,
+}
+
 /// What the calls come to by local day: per `(day, tool, sub)` the outcomes, and per `(day,
 /// program)` the lines that ran it. `sub` says the calls were made inside sub-agents.
 #[derive(Debug, Default)]
 pub struct Daily {
     pub tools: BTreeMap<(String, String, bool), Counts>,
-    pub programs: BTreeMap<(String, String), i64>,
+    pub programs: BTreeMap<(String, String), Lines>,
 }
 
 impl Daily {
@@ -72,7 +81,9 @@ impl Daily {
                 .or_default()
                 .add(c.outcome, c.out_bytes);
             for p in &c.programs {
-                *self.programs.entry((day.clone(), p.clone())).or_default() += 1;
+                let n = self.programs.entry((day.clone(), p.clone())).or_default();
+                n.lines += 1;
+                n.starts += i64::from(c.starts.contains(p));
             }
         }
     }
@@ -119,11 +130,12 @@ fn insert(tx: &Connection, agent: &str, sid: &str, daily: &Daily) -> Result<()> 
             ],
         )?;
     }
-    for ((day, program), lines) in &daily.programs {
+    for ((day, program), n) in &daily.programs {
         tx.execute(
-            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,?2,?3,?4)
-             ON CONFLICT(session_id, day, program) DO UPDATE SET lines=lines+excluded.lines",
-            params![sid, day, program, lines],
+            "INSERT INTO program_day(session_id, day, program, lines, starts) VALUES(?1,?2,?3,?4,?5)
+             ON CONFLICT(session_id, day, program) DO UPDATE SET lines=lines+excluded.lines,
+               starts=starts+excluded.starts",
+            params![sid, day, program, n.lines, n.starts],
         )?;
     }
     Ok(())

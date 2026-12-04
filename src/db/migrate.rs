@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS tool_day(session_id TEXT NOT NULL, day TEXT NOT NULL,
   PRIMARY KEY(session_id, day, tool, sub)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_tool_day_day ON tool_day(day);
 CREATE TABLE IF NOT EXISTS program_day(session_id TEXT NOT NULL, day TEXT NOT NULL, program TEXT NOT NULL, lines INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(session_id, day, program)) WITHOUT ROWID;
+  starts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, day, program)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS context_seen(session_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, items INTEGER NOT NULL DEFAULT 1,
   chars INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id, kind, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS tool_state(session_id TEXT PRIMARY KEY, unreadable INTEGER NOT NULL DEFAULT 0);
@@ -244,6 +244,8 @@ impl Db {
         // without tool calls get them from `tools::backfill`, from their transcripts. An older build
         // ignores them. `decision_state` (how many messages of a session the decisions pass has
         // read) is created empty with them and filled by a later part.
+        // `program_day.starts` is in the CREATE TABLE above and not added to an existing table:
+        // schema 19 is not released yet, so only a development build of it lacks the column.
         if cur == 1 || (cur > 0 && cur < 4) {
             // v2 keeps pending tool_use ids and Jira candidates, v4 token counts: re-read every
             // transcript once.

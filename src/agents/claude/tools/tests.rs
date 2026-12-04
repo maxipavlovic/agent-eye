@@ -119,6 +119,25 @@ fn only_a_shell_call_has_programs_and_a_heredoc_is_no_command() {
             vec!["sleep", "echo"],
         ]
     );
+    // the ones that started a command: `head` and `tail` only filter a pipe
+    let starts: Vec<Vec<&str>> = calls
+        .iter()
+        .filter(|c| !c.programs.is_empty())
+        .map(|c| c.starts.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(
+        starts,
+        vec![
+            vec!["git"],
+            vec!["cat", "python3"],
+            vec!["rm", "make"],
+            vec!["npm"],
+            vec!["(script)"],
+            vec!["git"],
+            vec!["ls"],
+            vec!["sleep", "echo"],
+        ]
+    );
     // a lower-case `bash` is no shell, and no tool but Bash is read for programs
     assert!(calls
         .iter()
@@ -128,7 +147,21 @@ fn only_a_shell_call_has_programs_and_a_heredoc_is_no_command() {
         asked("e", "Edit", serde_json::json!({"command": "rm -rf /"})),
         result("e", "ok", false),
     ]);
-    assert!(edit.0[0].programs.is_empty());
+    assert!(edit.0[0].programs.is_empty() && edit.0[0].starts.is_empty());
+}
+
+#[test]
+fn a_carry_from_before_starts_were_kept_still_reads() {
+    let carry = serde_json::json!({
+        "open": [["a", {"ts": 5, "tool": "Bash", "programs": ["git", "head"], "out_bytes": 0}]],
+        "held": []
+    });
+    let mut t = Tools::resume(Some(&carry), false);
+    feed(&mut t, result("a", "ok", false).to_string().as_bytes());
+    let (calls, _) = t.finish();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].programs, ["git", "head"]);
+    assert!(calls[0].starts.is_empty());
 }
 
 #[test]

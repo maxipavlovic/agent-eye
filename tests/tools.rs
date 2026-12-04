@@ -96,17 +96,24 @@ impl World {
             .unwrap()
     }
 
-    fn programs(&self) -> Vec<(String, i64)> {
+    /// The session's programs, whatever day: `(program, lines, starts)`.
+    fn programs(&self) -> Vec<(String, i64, i64)> {
         self.db
             .conn
             .prepare(
-                "SELECT program, sum(lines) FROM program_day WHERE session_id=?1 GROUP BY program ORDER BY program",
+                "SELECT program, sum(lines), sum(starts) FROM program_day WHERE session_id=?1
+                 GROUP BY program ORDER BY program",
             )
             .unwrap()
-            .query_map([SID], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map([SID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
+    }
+
+    /// Everything the session's calls came to: its tools and its programs.
+    fn counted(&self) -> Counted {
+        (self.calls(), self.programs())
     }
 
     fn all_rows(&self) -> i64 {
@@ -128,6 +135,9 @@ fn append(path: &Path, text: &str) {
     let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
     f.write_all(text.as_bytes()).unwrap();
 }
+
+/// The calls and the programs of a session, as `World::calls` and `World::programs` give them.
+type Counted = (Vec<(String, i64, [i64; 7])>, Vec<(String, i64, i64)>);
 
 /// What the fixtures hold once every call has its result: 13 calls of the session's own and 3 of
 /// its sub-agent (each file ends with a call that has none yet).
@@ -192,25 +202,26 @@ fn a_session_read_for_the_first_time_is_counted_by_the_backfill_with_its_sub_age
     let pass = e.backfill();
     assert_eq!((pass.counted, pass.unreadable, pass.left), (1, 0, 0));
     assert_eq!(matching(&e.calls()), the_fixtures());
-    // a name is counted once per line that ran it
-    let programs: Vec<(String, i64)> = [
-        ("(script)", 1),
-        ("cat", 1),
-        ("echo", 1),
-        ("git", 2),
-        ("grep", 1),
-        ("head", 1),
-        ("ls", 1),
-        ("make", 1),
-        ("npm", 1),
-        ("python3", 1),
-        ("rm", 1),
-        ("sleep", 1),
-        ("tail", 1),
-        ("wc", 1),
+    // a name is counted once per line that ran it, and once more as a start when it began a
+    // command: `head`, `tail` and `wc` only came after a pipe
+    let programs: Vec<(String, i64, i64)> = [
+        ("(script)", 1, 1),
+        ("cat", 1, 1),
+        ("echo", 1, 1),
+        ("git", 2, 2),
+        ("grep", 1, 1),
+        ("head", 1, 0),
+        ("ls", 1, 1),
+        ("make", 1, 1),
+        ("npm", 1, 1),
+        ("python3", 1, 1),
+        ("rm", 1, 1),
+        ("sleep", 1, 1),
+        ("tail", 1, 0),
+        ("wc", 1, 0),
     ]
     .iter()
-    .map(|(p, n)| (p.to_string(), *n))
+    .map(|(p, n, s)| (p.to_string(), *n, *s))
     .collect();
     assert_eq!(e.programs(), programs);
     // done once: another pass finds nothing, and writes the mark
@@ -223,40 +234,35 @@ fn a_scan_that_finds_nothing_new_changes_nothing() {
     let mut e = env(MAIN, SUB);
     e.scan();
     e.backfill();
-    let before = (e.calls(), e.programs());
+    let before = e.counted();
     e.scan();
     e.scan();
     scan(&mut e.db, &e.cfg, false).unwrap();
-    assert_eq!((e.calls(), e.programs()), before);
+    assert_eq!(e.counted(), before);
 }
 
 #[test]
 fn a_counted_session_that_grows_gets_only_what_is_new_from_the_normal_read() {
-    let whole = {
-        let mut e = env(MAIN, SUB);
-        e.scan();
-        e.backfill();
-        e.calls()
-    };
+    let whole = whole_read();
     let mut e = env(&head(MAIN, 12), &head(SUB, 4));
     e.scan();
     e.backfill();
-    assert_ne!(e.calls(), whole);
+    assert_ne!(e.calls(), whole.0);
     append(&e.transcript(), &tail(MAIN, 12));
     append(&e.sub(), &tail(SUB, 4));
     e.scan();
-    assert_eq!(e.calls(), whole);
+    assert_eq!(e.counted(), whole);
     e.scan();
-    assert_eq!(e.calls(), whole);
+    assert_eq!(e.counted(), whole);
 }
 
 /// What a session that was read, lost its tool calls (as before the upgrade) and then grew holds
 /// when the whole files are read at once.
-fn whole_read() -> Vec<(String, i64, [i64; 7])> {
+fn whole_read() -> Counted {
     let mut e = env(MAIN, SUB);
     e.scan();
     e.backfill();
-    e.calls()
+    e.counted()
 }
 
 /// A session read up to `main_at` lines of its transcript and `sub_at` of its sub-agent's, without
@@ -272,14 +278,14 @@ fn grown_without_tools(main_at: usize, sub_at: usize) -> World {
 }
 
 /// Every order of the scan, the backfill and a file that grows: each gives the whole read.
-fn assert_every_order_gives(whole: &[(String, i64, [i64; 7])], main_at: usize, sub_at: usize) {
+fn assert_every_order_gives(whole: &Counted, main_at: usize, sub_at: usize) {
     let at = format!("main split after line {main_at}, sub-agent after {sub_at}");
     // the scan first: it adds nothing to a session without tool calls, the backfill then reads it whole
     let mut e = grown_without_tools(main_at, sub_at);
     e.scan();
     e.backfill();
     e.scan();
-    assert_eq!(e.calls(), whole, "scan first, {at}");
+    assert_eq!(&e.counted(), whole, "scan first, {at}");
 
     // the backfill first: it waits for the scan if that has not read the new lines yet
     let mut e = grown_without_tools(main_at, sub_at);
@@ -287,7 +293,7 @@ fn assert_every_order_gives(whole: &[(String, i64, [i64; 7])], main_at: usize, s
     e.scan();
     e.backfill();
     e.scan();
-    assert_eq!(e.calls(), whole, "backfill first, {at}");
+    assert_eq!(&e.counted(), whole, "backfill first, {at}");
 
     // counted early, the rest read by the normal read
     let mut e = env(&head(MAIN, main_at), &head(SUB, sub_at));
@@ -298,7 +304,7 @@ fn assert_every_order_gives(whole: &[(String, i64, [i64; 7])], main_at: usize, s
     e.scan();
     e.backfill();
     e.scan();
-    assert_eq!(e.calls(), whole, "counted early, {at}");
+    assert_eq!(&e.counted(), whole, "counted early, {at}");
 }
 
 #[test]

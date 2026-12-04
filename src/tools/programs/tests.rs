@@ -1,7 +1,12 @@
 use super::*;
 
 fn p(line: &str) -> Vec<String> {
-    programs(line)
+    programs(line).all
+}
+
+/// The programs that start a command somewhere in the line.
+fn s(line: &str) -> Vec<String> {
+    programs(line).starts
 }
 
 #[test]
@@ -193,5 +198,93 @@ fn a_line_cut_in_the_middle_of_a_quote_or_a_substitution_does_not_panic() {
         "\\",
     ] {
         let _ = p(line);
+    }
+}
+
+#[test]
+fn a_program_starts_a_command_after_a_separator_and_filters_one_after_a_pipe() {
+    // as written on Max's machine: a `cd`, a chain, a pipe, and a command after it
+    let line = "cd x && git log | head && cargo test";
+    assert_eq!(p(line), ["git", "head", "cargo"]);
+    assert_eq!(s(line), ["git", "cargo"]);
+    assert_eq!(s("make || echo failed"), ["make", "echo"]);
+    assert_eq!(s("sleep 5 & echo hi"), ["sleep", "echo"]);
+    assert_eq!(s("ls; pwd"), ["ls", "pwd"]);
+    assert_eq!(s("ls\npwd"), ["ls", "pwd"]);
+    assert_eq!(s("a | b || c"), ["a", "c"]);
+}
+
+#[test]
+fn a_line_that_is_only_a_pipeline_starts_with_its_first_program() {
+    assert_eq!(s("ps aux | grep node | wc -l"), ["ps"]);
+    assert_eq!(s("grep a f | grep b | grep c"), ["grep"]);
+    assert_eq!(s("make 2>&1 | tail -5"), ["make"]);
+    assert_eq!(s("a |& b"), ["a"]);
+    // a line break after the pipe goes on with the pipeline
+    assert_eq!(s("git log |\n  head"), ["git"]);
+    assert_eq!(s("git log\nhead x"), ["git", "head"]);
+    assert_eq!(s("cat > /tmp/x <<EOF\nhi\nEOF\nwc x"), ["cat", "wc"]);
+}
+
+#[test]
+fn a_program_that_starts_a_command_and_filters_another_is_both() {
+    let got = programs("git log | head && head -3 x");
+    assert_eq!(got.all, ["git", "head"]);
+    assert_eq!(got.starts, ["git", "head"]);
+    // the pipe first and the start after it make no difference
+    assert_eq!(s("git log | head; head x"), ["git", "head"]);
+    assert_eq!(s("head x; git log | head"), ["head", "git"]);
+}
+
+#[test]
+fn a_wrapper_is_taken_off_before_the_command_is_told_from_a_filter() {
+    assert_eq!(s("timeout 5 npm test"), ["npm"]);
+    assert_eq!(s("sudo -u root systemctl restart x"), ["systemctl"]);
+    assert_eq!(s("FOO=1 cargo test | tail"), ["cargo"]);
+    assert_eq!(s("git log | timeout 5 head"), ["git"]);
+    assert_eq!(s("git ls-files | xargs grep -l foo"), ["git"]);
+    assert_eq!(s("git log | rtk head"), ["git"]);
+    assert_eq!(s("rtk git log | head"), ["git"]);
+}
+
+#[test]
+fn a_command_substitution_starts_its_own_command_even_inside_a_pipeline() {
+    assert_eq!(s("echo $(git rev-parse HEAD | head -c 7)"), ["git", "echo"]);
+    assert_eq!(s("ls | echo $(date)"), ["ls", "date"]);
+    assert_eq!(s("diff <(sort a) <(sort b)"), ["sort", "diff"]);
+    assert_eq!(s("echo \"v: `date`\" | tr a b"), ["date", "echo"]);
+}
+
+#[test]
+fn a_clause_or_a_bracket_does_not_hide_the_pipe_that_feeds_a_command() {
+    assert_eq!(s("(cd x && make) | tee log"), ["make"]);
+    assert_eq!(s("a | (b; c)"), ["a", "c"]);
+    assert_eq!(s("cat x | while read l; do echo $l; done"), ["cat", "echo"]);
+    assert_eq!(s("{ ls; pwd; } | wc -l"), ["ls", "pwd"]);
+    assert_eq!(s("for f in *.md; do wc -l \"$f\"; done | sort"), ["wc"]);
+}
+
+#[test]
+fn every_start_is_a_program_of_the_line_and_a_line_with_no_program_has_no_start() {
+    for line in [
+        "cd x && git log | head && cargo test",
+        "grep a f | grep b | grep c",
+        "a |& b || c & d; e\nf | g",
+        "echo $(git log | head) | wc",
+        "timeout 5 npm test | tail",
+        "cd /a && cd ..",
+        "FOO=1",
+        "",
+        "# only a comment",
+        "echo \"abc",
+        "$(",
+        "ls |",
+    ] {
+        let got = programs(line);
+        assert!(
+            got.starts.iter().all(|p| got.all.contains(p)),
+            "{line}: {got:?}"
+        );
+        assert_eq!(got.all.is_empty(), got.starts.is_empty(), "{line}: {got:?}");
     }
 }

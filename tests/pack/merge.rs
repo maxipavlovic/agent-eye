@@ -36,7 +36,7 @@ fn merging_adds_new_sessions_takes_newer_rows_and_adds_only_new_ideas() {
     for (db, id, calls) in [(&da, S2, 7), (&da, S1, 5), (&dc, S1, 1)] {
         for q in [
             "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls) VALUES(?1,'2026-11-01','claude','Bash',0,?2)",
-            "INSERT INTO program_day(session_id, day, program, lines) VALUES(?1,'2026-11-01','git',?2)",
+            "INSERT INTO program_day(session_id, day, program, lines, starts) VALUES(?1,'2026-11-01','git',?2,?2)",
             "INSERT INTO context_seen(session_id, kind, name, items, chars) VALUES(?1,'server','Slack',?2,900)",
         ] {
             db.conn.execute(q, rusqlite::params![id, calls]).unwrap();
@@ -147,6 +147,7 @@ fn merging_adds_new_sessions_takes_newer_rows_and_adds_only_new_ideas() {
     };
     assert_eq!(of("tool_day", "calls", S2), 7);
     assert_eq!(of("program_day", "lines", S2), 7);
+    assert_eq!(of("program_day", "starts", S2), 7);
     assert_eq!(of("context_seen", "items", S2), 7);
     assert_eq!(
         count(

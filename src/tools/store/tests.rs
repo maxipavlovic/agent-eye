@@ -3,14 +3,27 @@ use crate::db::Db;
 
 const D0: i64 = 20_000 * 86_400_000;
 
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|p| p.to_string()).collect()
+}
+
+/// A call whose programs all started a command.
 fn call(ts: i64, tool: &str, outcome: ToolOutcome, programs: &[&str]) -> ToolCall {
     ToolCall {
         ts,
         tool: tool.into(),
         outcome,
-        programs: programs.iter().map(|p| p.to_string()).collect(),
+        programs: names(programs),
+        starts: names(programs),
         out_bytes: 10,
     }
+}
+
+/// A shell call that ran `started` as commands of their own and `piped` only after a pipe.
+fn shell(ts: i64, outcome: ToolOutcome, started: &[&str], piped: &[&str]) -> ToolCall {
+    let mut c = call(ts, "Bash", outcome, &[started, piped].concat());
+    c.starts = names(started);
+    c
 }
 
 /// `(tool, sub, calls, errors, blocked, declined, interrupted, unknown, out_bytes)` of a session.
@@ -41,11 +54,14 @@ fn rows(db: &Db, sid: &str) -> Vec<Row> {
         .unwrap()
 }
 
-fn programs(db: &Db, sid: &str) -> Vec<(String, i64)> {
+/// `(program, lines, starts)` of a session.
+fn programs(db: &Db, sid: &str) -> Vec<(String, i64, i64)> {
     db.conn
-        .prepare("SELECT program, lines FROM program_day WHERE session_id=?1 ORDER BY program")
+        .prepare(
+            "SELECT program, lines, starts FROM program_day WHERE session_id=?1 ORDER BY program",
+        )
         .unwrap()
-        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap()
@@ -83,7 +99,7 @@ fn every_outcome_lands_in_its_own_column_and_every_call_in_calls() {
 #[test]
 fn a_replacing_store_counts_the_session_and_a_later_read_adds_to_it() {
     let db = Db::open_memory().unwrap();
-    let a = call(D0, "Bash", ToolOutcome::Ok, &["git", "head"]);
+    let a = shell(D0, ToolOutcome::Ok, &["git"], &["head"]);
     replace(&db.conn, "claude", "s", std::slice::from_ref(&a), &[]).unwrap();
     add(&db.conn, "claude", "s", std::slice::from_ref(&a), false).unwrap();
     add(
@@ -101,13 +117,31 @@ fn a_replacing_store_counts_the_session_and_a_later_read_adds_to_it() {
             ("Bash".to_string(), 1, 1, 1, 0, 0, 0, 0, 10),
         ]
     );
-    // each program once per line that ran it
+    // each program once per line that ran it, and once more in `starts` when it began a command
     assert_eq!(
         programs(&db, "s"),
-        vec![("git".to_string(), 3), ("head".to_string(), 2)]
+        vec![("git".to_string(), 3, 3), ("head".to_string(), 2, 0)]
     );
     replace(&db.conn, "claude", "s", &[a], &[]).unwrap();
     assert_eq!(rows(&db, "s").len(), 1);
+}
+
+#[test]
+fn a_program_that_starts_one_command_and_filters_another_in_a_line_starts_once() {
+    let db = Db::open_memory().unwrap();
+    let calls = [
+        // `git log | head && head -3 x`
+        shell(D0, ToolOutcome::Ok, &["git", "head"], &[]),
+        // `git log | head`
+        shell(D0, ToolOutcome::Ok, &["git"], &["head"]),
+        // `git log | head | head`
+        shell(D0, ToolOutcome::Ok, &["git"], &["head"]),
+    ];
+    replace(&db.conn, "claude", "s", &calls, &[]).unwrap();
+    assert_eq!(
+        programs(&db, "s"),
+        vec![("git".to_string(), 3, 3), ("head".to_string(), 3, 1)]
+    );
 }
 
 #[test]
