@@ -109,7 +109,10 @@ test.describe('settings', () => {
     // switched on, the pair that passed reads them
     await panel.getByRole('group', { name: 'Summaries' }).getByRole('button', { name: 'ON' }).click();
     await expect(panel).toContainText('On: eye reads whole sessions overnight for the decisions and the questions still open.');
+    // folded, the heading says what is inside
+    await panel.getByRole('button', { name: /^SUMMARIES/ }).click();
     await expect(panel.getByRole('button', { name: /^SUMMARIES/ })).toContainText('ON · sonnet · DECISIONS');
+    await panel.getByRole('button', { name: /^SUMMARIES/ }).click();
     // another agent's pair sets the agent with it
     await model.selectOption('codex|gpt-5.6-terra');
     await expect(model).toHaveValue('codex|gpt-5.6-terra');

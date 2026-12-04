@@ -45,7 +45,8 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await p.getByRole('button', { name: /^STILL OPEN/ }).click();
     await expect(p.getByText('Retry on every 4xx response')).toBeVisible();
     await expect(p.getByText('2 questions still open')).toBeVisible();
-    await p.locator('#decided').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    // STILL OPEN in the middle, so DECIDED above it is clear of the panel's top bar
+    await p.locator('#stillopen').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   },
   menu: async (p) => {
     // a card that is fully in view at 1000 px, so the click does not scroll the lanes
