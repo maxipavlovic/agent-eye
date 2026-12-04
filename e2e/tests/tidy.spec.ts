@@ -15,7 +15,7 @@ test.describe('tidy memory', () => {
     await done(board).click();
     await card(board, TITLE).click();
     await expect(board.getByRole('heading', { level: 2, name: TITLE })).toBeVisible();
-    await board.getByRole('button', { name: 'REVIEW' }).click();
+    await board.getByRole('button', { name: 'REVIEW', exact: true }).click();
     await expect(board.getByRole('button', { name: 'APPLY' })).toBeVisible();
   }
 
@@ -24,7 +24,9 @@ test.describe('tidy memory', () => {
     const lines = board.locator('.nreport.tidy li');
     await expect(lines.first()).toContainText(/^Index: \d+ → \d+ lines/);
     await expect(lines.filter({ hasText: 'Checked against your folder' })).toHaveCount(1);
-    await expect(board.getByRole('button', { name: 'RESUME' })).toHaveCount(0);
+    // a worktree run can be resumed in its worktree; a tidy has none, and its section says what it has instead
+    await expect(board.locator('#night-run').getByRole('button', { name: 'RESUME' })).toHaveCount(0);
+    await expect(board.locator('#night-run').getByRole('button', { name: 'APPLY' })).toBeVisible();
     // nothing on the card or in the API holds memory text, and none shows the memory folder
     const night = JSON.stringify(await eye.api('/api/night'));
     expect(night).not.toContain('finance can close the month');

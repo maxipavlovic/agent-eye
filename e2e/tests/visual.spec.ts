@@ -53,7 +53,7 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await done(p).click();
     await card(p, /Summarise the audit log export/).click();
     await expect(p.getByRole('heading', { level: 2, name: /Summarise the audit log export/ })).toBeVisible();
-    await p.getByRole('button', { name: 'REVIEW' }).click();
+    await p.getByRole('button', { name: 'REVIEW', exact: true }).click();
     await expect(p.getByRole('button', { name: 'APPLY' })).toBeVisible();
     await p.locator('#night-run').evaluate((el) => el.scrollIntoView({ block: 'start' }));
   },

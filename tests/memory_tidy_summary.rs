@@ -64,7 +64,7 @@ fn a_session_that_tidied_memory_gets_no_summary_unless_asked_for_by_id() {
     let bin = tmp.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("claude"), format!("#!/bin/sh\n{STUB}\n")).unwrap();
-    std::fs::set_permissions(&bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
     std::env::set_var("EYE_CLAUDE_BIN", bin.join("claude"));
     let paths = Paths {
         home: tmp.path().join("eye"),
