@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::{Asked, AskedStatus};
+use crate::agents::{Asked, AskedStatus, ContextItem, ContextKind};
 use crate::tools::ToolOutcome;
 use std::collections::{BTreeMap, HashSet};
 
@@ -300,6 +300,10 @@ fn a_sub_agent_file_counts_its_side_chain_lines() {
 /// of `claude-asked.jsonl` come while the agent call of `claude-tools.jsonl` still waits for its
 /// answer, so some reads end with a call waiting in each of the two carries. A question is a tool
 /// call too, and both readers see it. The end of the file leaves a call waiting in each as well.
+/// It also holds what a session lists (instruction files, tools, a server's instructions, skills, a
+/// later tool, a skill listed again) and a skill run by a slash command and by a call, so the
+/// reader of `context_seen` is read at every split point too. It keeps nothing in the carry: each
+/// record stands alone and the core merges the reads (`ContextItem::merge`).
 const BOTH: &str = include_str!("../../../../tests/fixtures/claude-tools-asked.jsonl");
 
 /// The read of `text` that goes on from `prev` (None: a first read), as the scanner does it.
@@ -331,6 +335,23 @@ fn questions(reads: &[&Delta]) -> BTreeMap<String, Asked> {
     out
 }
 
+/// What the store keeps of what several reads found a session listed and ran.
+fn context(reads: &[&Delta]) -> Vec<ContextItem> {
+    let mut by: BTreeMap<(ContextKind, String), ContextItem> = BTreeMap::new();
+    for i in reads.iter().flat_map(|d| &d.context) {
+        match by.get_mut(&(i.kind, i.name.clone())) {
+            Some(old) => old.merge(i),
+            None => {
+                by.insert((i.kind, i.name.clone()), i.clone());
+            }
+        }
+    }
+    by.into_values().collect()
+}
+
+/// The keys the carry of a read may have: one object for every reader that waits on something.
+const CARRY_KEYS: [&str; 5] = ["pending", "signals", "turn", "tools", "asked"];
+
 /// Does the carry of this read hold a waiting call of each reader?
 fn waits_in_both(d: &Delta) -> bool {
     d.carry
@@ -348,7 +369,8 @@ fn a_whole_read_gives_the_calls_and_the_questions_and_carries_both() {
         .map(|c| c.outcome)
         .collect();
     assert_eq!(ask_outcomes, [ToolOutcome::Ok, ToolOutcome::Declined]);
-    assert_eq!(whole.tool_calls.len(), 16);
+    // 16 calls of the tools and the questions, and the skill the agent ran
+    assert_eq!(whole.tool_calls.len(), 17);
     assert_eq!(whole.asked.len(), 7);
     assert!(waits_in_both(&whole), "{:?}", whole.carry);
     // the unanswered question is waiting in both: the first reader also holds the date call
@@ -356,10 +378,44 @@ fn a_whole_read_gives_the_calls_and_the_questions_and_carries_both() {
     assert_eq!(carry["tools"]["open"][0][0], "toolu_ask3");
     assert_eq!(carry["tools"]["open"][1][0], "t14");
     assert_eq!(carry["asked"][0][0], "toolu_ask3");
+    // one carry for every reader, and nothing of the context reader's in it
+    let keys: Vec<&str> = carry
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert!(keys.iter().all(|k| CARRY_KEYS.contains(k)), "{keys:?}");
+    for k in CARRY_KEYS {
+        assert!(keys.contains(&k), "{k} in {keys:?}");
+    }
 }
 
 #[test]
-fn every_split_point_gives_the_calls_and_the_questions_of_a_whole_read_with_both_in_the_carry() {
+fn a_whole_read_gives_what_the_session_listed_and_the_skills_it_ran() {
+    let whole = read_on(BOTH, None);
+    let items = context(&[&whole]);
+    let find = |kind, name: &str| items.iter().find(|i| i.kind == kind && i.name == name);
+    assert_eq!(
+        find(ContextKind::Server, "claude_ai_Slack").unwrap().items,
+        2
+    );
+    assert_eq!(find(ContextKind::Server, "late").unwrap().items, 1);
+    assert_eq!(find(ContextKind::Skill, "alpha").unwrap().items, 1);
+    assert_eq!(
+        find(ContextKind::Instructions, "CLAUDE.md (project)")
+            .unwrap()
+            .chars,
+        300
+    );
+    // by a call, and by a slash command
+    assert_eq!(find(ContextKind::SkillUsed, "alpha").unwrap().items, 1);
+    assert_eq!(find(ContextKind::SkillUsed, "demo:beta").unwrap().items, 1);
+}
+
+#[test]
+fn every_split_point_gives_the_calls_the_questions_and_the_context_of_a_whole_read_with_the_carry_shared(
+) {
     let whole = read_on(BOTH, None);
     let want = questions(&[&whole]);
     let lines: Vec<&str> = BOTH.lines().collect();
@@ -388,6 +444,22 @@ fn every_split_point_gives_the_calls_and_the_questions_of_a_whole_read_with_both
             carry["asked"], end["asked"],
             "asked carry, split after line {at}"
         );
+        assert_eq!(
+            context(&[&first, &second]),
+            context(&[&whole]),
+            "context, split after line {at}"
+        );
+        for d in [&first, &second] {
+            if let Some(c) = d.carry.as_ref() {
+                assert!(
+                    c.as_object()
+                        .unwrap()
+                        .keys()
+                        .all(|k| CARRY_KEYS.contains(&k.as_str())),
+                    "carry keys, split after line {at}: {c}"
+                );
+            }
+        }
     }
     // the splits did leave a call waiting in each reader, so this is the carry they share
     assert!(both_waited > 5, "{both_waited}");
@@ -401,6 +473,11 @@ fn every_split_point_gives_the_calls_and_the_questions_of_a_whole_read_with_both
         reads.push(d);
     }
     assert_eq!(calls, whole.tool_calls, "tool calls, one line at a time");
+    assert_eq!(
+        context(&reads.iter().collect::<Vec<_>>()),
+        context(&[&whole]),
+        "context, one line at a time"
+    );
     assert_eq!(
         questions(&reads.iter().collect::<Vec<_>>()),
         want,
