@@ -12,7 +12,9 @@ use agent_eye::paths::Paths;
 use agent_eye::util::now_ms;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
 
 const SID: &str = "c1e00001-0000-4000-8000-000000000000";
 
