@@ -81,6 +81,22 @@ starts: lines where the program began a command, after && || ; & or a new line. 
 
 The window is the same days as the tool calls. A session counts in it by its last activity, and a session whose transcript has no listing (an older Claude Code) is not counted for what it did not list. Hidden sessions, a quiet origin, `[exclude]` folders and agents that are switched off are left out, as for tool calls.
 
+### In the terminal and on the board
+
+`eye usage --by carried` prints that list as a table, the rows and their notes exactly as the server wrote them, carried but unused first:
+
+```
+2026-11-05 to 2026-12-04 (30 days), carried
+agent   kind  name         from       size              used       note
+Claude  mcp   Claude Data  connector  about 900 tokens  0 of 62    Loaded in 62 sessions, never used.
+Codex   mcp   docs         config     unknown           0 of 5     Configured, never used in 30 days.
+```
+
+- **size** is `unknown` when `tokens` is null, and **used** is `not reported` when `used` is null; neither is ever printed as 0. `0 of 62` means the server was loaded in 62 sessions and used in none.
+- `--days`, `--week`, `--month` and `--json` work as for the other `--by` values, and `--json` is the report `--by tool --json` prints. A help line under the table says where to switch things off.
+- The board shows the same list as CARRIED, the first part of the TOOLS view of its USAGE panel (`board.md`).
+
+
 ## Where the numbers come from
 
 Each agent's adapter reports the token use of every assistant message with its time and model (`Agent::usage_msgs` for a whole transcript, `Delta::usage_msgs` as the scanner reads it). The core adds them into local days per model in `usage_day` (schema 15). A session's sub-agents count toward the session, like `tok_sub`.

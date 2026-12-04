@@ -83,6 +83,16 @@ Every hour has a tooltip (hover, a tap, or the arrow keys: the chart is one cont
 
 USAGE draws the cost of every day as stacked columns, by project or by model (the top five keep their names, the rest are "other"), with a legend, a tooltip for each day and a TABLE view. A name keeps its colour while the panel is open. The columns are one control read with the arrow keys (or a hover or a tap), and on a phone the chart is laid out again at 320 wide with fewer day labels, as HOURS is. Every pair of the seven colours is told apart from every other, and they skip whichever ones sit near your accent colour, because the accent means "needs you"; change the accent and the chart is drawn again without them. A green accent leaves too few, so then the fifth colour may be one that is only a little nearer to the accent (never under 13, where 15 is "near"). Every pair is at least 15 apart for full colour vision and at least 6 apart under protan or deutan simulation, the floor for charts that also have a legend, a tooltip and a table.
 
+## The TOOLS view
+
+USAGE has two views, COST (the cost panel above) and TOOLS, and the WEEK and MONTH buttons set the window of both. TOOLS shows the tool calls of the window and what each agent carries, from `GET /api/tools`; every number and sentence in it is the server's, and the board only lays them out. It is wider than the cost view, and under 901 px it is the full screen and each table row stacks.
+
+- **CARRIED** leads. One table of what each agent loads into a session before you type: agent, kind (instructions, memory, MCP, skill), name, where it comes from, about how many tokens it takes ("unknown" when eye cannot see that) and in how many of its sessions it was used ("not reported" when eye cannot see use: never 0), with the server's note under the row. Carried but unused rows come first, and there is an agent filter. A help line says where to switch things off: `/doctor` in Claude Code, the config file in the other agents. eye only reports; it never switches anything off.
+- **CALLS** gives each agent the server's sentence about its calls, then a row per tool with a bar of its calls and the calls, failed and blocked counts. The tools of an MCP server are one folded row that adds them up; a press opens them. A tool that does not exist is marked "not a real tool". Every row has a tooltip (hover, focus or the arrow keys) that also says how many calls were declined, stopped by you or went to a tool that does not exist, and TABLE shows the same numbers with a column for each.
+- **PROGRAMS** ranks the shell programs by how often each one starts a command. The programs used mostly after a pipe are named in the server's one line under the list. A note says why there is no failure rate per program.
+
+The bars follow the chart rules: one axis, thin bars and a hairline baseline, a tooltip on every row, a table view, colours from the look's tokens and text in text colours.
+
 ## Settings
 
 The gear (or the `,` key) opens SETTINGS. Its sections fold: only LOOK is open when the panel opens, and a folded heading says what is inside (`SUMMARIES  ON · haiku`, `NIGHT SHIFT  OFF`, `AGENTS  Claude Code, Codex CLI`), so the panel reads at a glance. A heading opens or folds its section. Every change applies at once and the panel says **Saved**.

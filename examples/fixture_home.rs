@@ -312,6 +312,7 @@ fn main() -> Result<()> {
     outputs(&db)?;
     asked(&db)?;
     usage(&db)?;
+    tools(&db)?;
     loose(&db)?;
     night(&db, demo)?;
     worst_case(&db, demo)?;
@@ -674,6 +675,69 @@ fn usage(db: &Db) -> Result<()> {
             ],
         },
     )?;
+    Ok(())
+}
+
+/// Five days of tool calls and shell programs in the sessions that have usage: Claude's with a
+/// sub-agent, an MCP server and a name that never ran, and Codex's `shell`.
+fn tools(db: &Db) -> Result<()> {
+    // (session, tool, sub, [calls, errors, blocked, declined, interrupted, unknown])
+    let calls: [(usize, &str, i64, [i64; 6]); 7] = [
+        (0, "Bash", 0, [14, 1, 0, 0, 0, 0]),
+        (0, "Bash", 1, [30, 2, 1, 1, 0, 0]),
+        (0, "Read", 0, [9, 0, 0, 0, 0, 0]),
+        (
+            2,
+            "mcp__claude_ai_Slack__slack_search_public",
+            1,
+            [4, 0, 0, 1, 0, 0],
+        ),
+        (
+            2,
+            "mcp__claude_ai_Slack__slack_read_channel",
+            0,
+            [2, 0, 0, 0, 0, 0],
+        ),
+        (5, "bash", 0, [1, 1, 0, 0, 0, 1]),
+        (1, "shell", 0, [6, 1, 0, 0, 0, 0]),
+    ];
+    // (session, program, lines, starts)
+    let programs = [
+        (0usize, "git", 10i64, 10i64),
+        (0, "grep", 12, 4),
+        (0, "head", 20, 2),
+        (2, "npm", 5, 5),
+        (1, "cargo", 3, 3),
+    ];
+    for back in 0..5i64 {
+        let day = jiff::Timestamp::from_millisecond(NOW_MS - back * DAY)?
+            .strftime("%Y-%m-%d")
+            .to_string();
+        for (n, tool, sub, c) in &calls {
+            let agent: String =
+                db.conn
+                    .query_row("SELECT agent FROM session WHERE id=?1", [sid(*n)], |r| {
+                        r.get(0)
+                    })?;
+            db.conn.execute(
+                "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls, errors, blocked, declined, interrupted, unknown, out_bytes)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?6*2048)",
+                params![sid(*n), day, agent, tool, sub, c[0], c[1], c[2], c[3], c[4], c[5]],
+            )?;
+        }
+        for (n, program, lines, starts) in &programs {
+            db.conn.execute(
+                "INSERT INTO program_day(session_id, day, program, lines, starts) VALUES(?1,?2,?3,?4,?5)",
+                params![sid(*n), day, program, lines, starts],
+            )?;
+        }
+    }
+    for n in [0usize, 1, 2, 5] {
+        db.conn.execute(
+            "INSERT OR IGNORE INTO tool_state(session_id) VALUES(?1)",
+            [sid(n)],
+        )?;
+    }
     Ok(())
 }
 
