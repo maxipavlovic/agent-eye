@@ -116,6 +116,14 @@ describe('liveSource requests', () => {
     expect(f).toHaveBeenCalledWith('/api/usage?days=30', SIGNED);
   });
 
+  it('asks for the tool calls and what is carried over a number of days', async () => {
+    const f = vi.fn().mockResolvedValue(json(200, { days: 30, agents: [], carried: [] }));
+    vi.stubGlobal('fetch', f);
+    const r = await liveSource().tools(30);
+    expect(r.carried).toEqual([]);
+    expect(f).toHaveBeenCalledWith('/api/tools?days=30', SIGNED);
+  });
+
   it('asks for the steering clock over a number of weeks', async () => {
     const f = vi.fn().mockResolvedValue(json(200, { enabled: true, hours: [] }));
     vi.stubGlobal('fetch', f);

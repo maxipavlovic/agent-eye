@@ -358,3 +358,57 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .nlim { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lacts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
 .nline { margin: 18px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font: 400 17px/1.45 var(--f-body); }
+
+/* The TOOLS view of USAGE (Tools.tsx): bars of tool calls and shell programs, and the CARRIED table. Every class starts
+   with `tv`; the looks set the tokens (and the fonts of buttons and headings), so both draw the same shapes. The panel
+   is wider here, because the table has six columns; under 901px it is the full screen and each row stacks. */
+@media (min-width: 901px) { .pagewrap.wide { width: min(980px, 94vw); } }
+.usage .acts + .acts { margin-top: 10px; }
+.usage .acts.tvfilter { margin: 4px 0 14px; }
+.tvhelp { font: 400 16px/1.5 var(--f-body); color: var(--mute); max-width: 66ch; margin: 0 0 12px; }
+.tvline { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 0 0 10px; }
+.tvmore { margin: 10px 0 0; }
+.tvagent { margin-bottom: 22px; }
+.tvwrap { max-width: none; }
+.tvbars { list-style: none; margin: 0; padding: 0; font: 400 17px/1.5 var(--f-body); }
+.tvgrid { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr) repeat(3, 5.4em); gap: 4px 12px; align-items: center; }
+.tvgrid.c2 { grid-template-columns: minmax(0, 12em) minmax(0, 1fr) repeat(2, 5.4em); }
+.tvcols { font: 600 15px/1.3 var(--f-body); color: var(--ink); padding: 0 4px 6px; border-bottom: var(--hair, 1px) solid var(--c-base); }
+.tvrow { padding: 5px 4px; }
+.tvrow.act { background: var(--c-hover); }
+.tvrow.kid .tvname { padding-left: 22px; }
+.tvname { display: flex; align-items: baseline; gap: 8px; min-width: 0; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+.tvtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvmark { flex: none; font: 400 15px/1.3 var(--f-body); color: var(--mute); }
+.tvfold { cursor: pointer; }
+.tvfold::before { content: ''; display: inline-block; flex: none; width: 7px; height: 7px; margin-right: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); align-self: center; }
+.tvfold[aria-expanded='true']::before { transform: rotate(45deg); }
+.tvnum { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tvnum.main { font-weight: 600; }
+.tvtrack { display: block; height: 8px; border-left: var(--hair, 1px) solid var(--c-base); background: var(--c-band); }
+.tvtrack i { display: block; height: 100%; background: var(--ink); border-radius: 0 4px 4px 0; }
+.tvtab { font: 400 16px/1.45 var(--f-body); }
+.tvc { display: grid; grid-template-columns: 5.4em 6.8em minmax(0, 1fr) 6.8em 9.6em 8.2em; gap: 2px 12px; padding: 8px 0; border-bottom: var(--hair, 1px) solid var(--c-grid); }
+.tvc > span { min-width: 0; }
+.tvc.head { padding: 0 0 6px; font-weight: 600; border-bottom-color: var(--c-base); }
+.tvn { font-weight: 600; overflow-wrap: anywhere; }
+.tvt { grid-column: 3 / -1; color: var(--mute); }
+.tvhid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tvopen { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tvscroll { overflow-x: auto; }
+.tvscroll .ctable th:first-child { overflow-wrap: anywhere; min-width: 9em; }
+@media (max-width: 900px) {
+  .tvc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+  .tvc.head { display: none; }
+  .tvn { order: -1; flex: 1 1 100%; }
+  .tvt { flex: 1 1 100%; }
+}
+@media (max-width: 640px) {
+  .tvgrid { grid-template-columns: minmax(0, 1fr) repeat(3, 4.6em); gap: 2px 8px; }
+  .tvgrid.c2 { grid-template-columns: minmax(0, 1fr) repeat(2, 4.8em); }
+  .tvrow .tvtrack { grid-column: 1 / -1; order: 3; }
+  .tvcols .tvgap { display: none; }
+  .tvname { display: block; }
+  .tvtext { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+  .tvmark { display: block; }
+}

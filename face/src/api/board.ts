@@ -3,6 +3,7 @@
 import type { ClockReport } from './clock';
 import type { NightPlanInput, NightRun, NightState } from './night';
 import type { RemindSettings, SettingsInput, SettingsState } from './settings';
+import type { ToolsReport } from './tools';
 import type { CardUsage, UsageReport } from './usage';
 
 export type ColumnId = 'ideas' | 'running' | 'needs_you' | 'paused' | 'waiting' | 'done';
@@ -358,6 +359,8 @@ export interface Source {
   agents(): Promise<{ agents: Agent[] }>;
   /** Usage over the last `days` days (GET /api/usage); an older engine answers 404. */
   usage(days: number, series?: 'project' | 'model'): Promise<UsageReport>;
+  /** The tool calls of the last `days` days and what each agent carries (GET /api/tools); an older engine answers 404. */
+  tools(days: number): Promise<ToolsReport>;
   /** The steering clock over the last `weeks` weeks (GET /api/clock); an older engine answers 404. */
   clock(weeks: number): Promise<ClockReport>;
   move(id: string, column: MoveTarget): Promise<Card>;

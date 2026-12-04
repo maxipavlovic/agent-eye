@@ -1,4 +1,5 @@
 import { demoClock, emptyClock } from './clockSample';
+import { demoTools, emptyTools } from './toolsSample';
 import { demoUsage, emptyUsage } from './usageSample';
 import type {
   Agent, ArchivePage, NightRun, NightState, Board, Card, CardDetail, ColumnId, ConversationPage, FolderCheck, Idea, LooseEnd, Message, SearchHit, SettingsState, Source, StartPlan, Tokens,
@@ -364,6 +365,7 @@ export function fixtureSource(demo = false): Source {
     ideas: () => delay(structuredClone(ideas)),
     agents: () => delay({ agents: structuredClone(agents) }),
     usage: (days, series) => delay(demo ? demoUsage(days, series) : emptyUsage(days, series)),
+    tools: (days) => delay(demo ? demoTools(days) : emptyTools(days)),
     clock: (weeks) => delay(demo ? demoClock(weeks) : emptyClock(weeks)),
     move: (id, to) => {
       const c = find(id);

@@ -6,6 +6,7 @@ import type { Board, Card, ClockReport, Column, ColumnId, Source } from './api/t
 import { ApiError } from './data/live';
 import { demoClock } from './data/clockSample';
 import { hintClock } from './data/clockStates';
+import { demoTools } from './data/toolsSample';
 
 function card(id: string, column: ColumnId): Card {
   return {
@@ -33,6 +34,7 @@ function source(over: Partial<Source> = {}): Source {
     ideas: async () => ({ ideas: [] }),
     agents: async () => ({ agents: [{ id: 'claude', name: 'Claude Code', short: 'Claude', default: true }] }),
     usage: async () => { throw new Error('no usage'); },
+    tools: async () => { throw new Error('no tools'); },
     clock: async () => { throw new ApiError('not found', 404); },
     move: async (id) => card(id, 'done'),
     setHidden: async (id) => card(id, 'paused'),
@@ -530,5 +532,17 @@ describe('exportSession', () => {
     const refused = createStore(source({ exportSession: async () => { throw new Error('no such session'); } }));
     expect(await refused.exportSession('zzz')).toBeNull();
     expect(refused.toasts.value.at(-1)).toMatchObject({ tone: 'error', text: 'no such session' });
+  });
+});
+
+describe('tools', () => {
+  it('hands over the report for the window, and null (quietly) when the engine cannot say', async () => {
+    const tools = vi.fn(async (days: number) => demoTools(days));
+    const s = createStore(source({ tools }));
+    expect((await s.tools(30))?.days).toBe(30);
+    expect(tools).toHaveBeenCalledWith(30);
+    const old = createStore(source({ tools: async () => { throw new ApiError('not found', 404); } }));
+    expect(await old.tools(7)).toBeNull();
+    expect(old.toasts.value).toEqual([]);
   });
 });

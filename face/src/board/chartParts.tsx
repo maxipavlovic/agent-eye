@@ -51,7 +51,8 @@ if (typeof matchMedia === 'function') {
 }
 export const useNarrow = () => narrow.value;
 
-export interface TipState { left: number; lines: Array<{ key?: string; text: string; strong?: string }>; title: string }
+/** `top` (px from the top of the chart's box) is for a list of rows, where the tooltip sits under its row; a chart leaves it out and the tooltip stays at the top. */
+export interface TipState { left: number; top?: number; lines: Array<{ key?: string; text: string; strong?: string }>; title: string }
 
 /** One tooltip for a chart: where it sits (a share of the chart's width) and what it says. Shown on hover and on focus. */
 export function useTip() {
@@ -64,7 +65,7 @@ export function Tip({ tip }: { tip: TipState | null }) {
   if (!tip) return null;
   const right = tip.left > 55;
   return (
-    <div class="ctip" role="status" style={right ? `right:${100 - tip.left}%` : `left:${tip.left}%`}>
+    <div class="ctip" role="status" style={`${right ? `right:${100 - tip.left}%` : `left:${tip.left}%`}${tip.top === undefined ? '' : `;top:${Math.round(tip.top)}px`}`}>
       <b>{tip.title}</b>
       {tip.lines.map((l, i) => (
         <p key={i}>{l.key && <i class="ckey" style={`background:${l.key}`} />}{l.strong && <strong>{l.strong}</strong>}{l.text}</p>

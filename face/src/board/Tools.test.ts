@@ -1,0 +1,295 @@
+// @vitest-environment happy-dom
+import { h } from 'preact';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Source, ToolsReport } from '../api/types';
+import { demoTools, emptyTools } from '../data/toolsSample';
+import { demoUsage } from '../data/usageSample';
+import { fixtureSource } from '../data/fixture';
+import { keepPrefsLocal } from '../prefs';
+import { createStore } from '../store';
+import { LOOKS } from '../testing/looks';
+import { mountBoard, mountPart, unmount } from '../testing/mount';
+import { ToolsView } from './Tools';
+import { usagePanel } from './Usage';
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', short: 'Claude', default: true };
+const CODEX = { id: 'codex', name: 'Codex CLI', short: 'Codex', default: false };
+const AGENTS = async () => ({ agents: [CLAUDE, CODEX] });
+
+describe.each(LOOKS)('$name', ({ Root }) => {
+  beforeAll(() => {
+    keepPrefsLocal();
+    globalThis.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof matchMedia;
+    Element.prototype.scrollIntoView ??= () => {};
+    Element.prototype.scrollTo ??= () => {};
+  });
+
+  afterEach(() => {
+    usagePanel.value = false;
+    unmount();
+  });
+
+  const press = (root: HTMLElement, text: string) => ([...root.querySelectorAll('.usage button')].find((b) => b.textContent === text) as HTMLButtonElement).click();
+
+  /** The board with TOOLS open over `report` (or the sample). */
+  async function open(report: (days: number) => ToolsReport = demoTools, over: Partial<Source> = {}) {
+    const tools = vi.fn(async (d: number) => report(d));
+    const { root } = await mountBoard(Root, { ...fixtureSource(), agents: AGENTS, usage: async (d) => demoUsage(d), tools, ...over });
+    ([...root.querySelectorAll('header.hd button')].find((b) => b.textContent === 'USAGE') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(root.querySelector('.usage')).not.toBeNull());
+    press(root, 'TOOLS');
+    await vi.waitFor(() => expect(root.querySelector('.usage .acts button[aria-pressed=true]')!.textContent).toBe('TOOLS'));
+    await vi.waitFor(() => expect(root.querySelector('.usage')!.textContent).not.toContain('Loading'));
+    return { root, tools };
+  }
+
+  const headings = (root: HTMLElement) => [...root.querySelectorAll('.usage .sec h4')].map((e) => e.firstChild!.textContent);
+  const rows = (root: HTMLElement) => [...root.querySelectorAll('.usage .tvtab .tvc:not(.head)')].map((r) => [...r.querySelectorAll('[role=cell]')].map((c) => c.textContent));
+  const agentBlock = (root: HTMLElement, name: string) => [...root.querySelectorAll('.usage .tvagent')].find((b) => b.querySelector('h5')!.textContent === name)!;
+
+  describe('the TOOLS view', () => {
+    it('is a third view of USAGE: CARRIED first, then CALLS and PROGRAMS, in a wider panel', async () => {
+      const { root, tools } = await open();
+      expect(tools).toHaveBeenCalledWith(7);
+      expect(headings(root)).toEqual(['CARRIED', 'CALLS', 'PROGRAMS']);
+      expect(root.querySelector('aside.pagewrap')!.classList.contains('wide')).toBe(true);
+      // the cost view is not drawn beside it, and its split buttons are gone
+      expect(root.querySelector('.usage .ubars')).toBeNull();
+      expect(root.querySelector('.usage')!.textContent).not.toContain('BY PROJECT');
+      expect(root.querySelector('.usage .umeta')!.textContent).toContain('Names and counts only');
+      expect([...root.querySelectorAll('.usage .acts')[0]!.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['COST', 'false'], ['TOOLS', 'true']]);
+      press(root, 'COST');
+      await vi.waitFor(() => expect(root.querySelector('.usage .ubars')).not.toBeNull());
+      expect(root.querySelector('aside.pagewrap')!.classList.contains('wide')).toBe(false);
+      expect(root.querySelector('.usage .tvtab')).toBeNull();
+    });
+
+    it('asks for a month when MONTH is pressed, and closes with Esc', async () => {
+      const { root, tools } = await open();
+      press(root, 'MONTH');
+      await vi.waitFor(() => expect(tools).toHaveBeenLastCalledWith(30));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await vi.waitFor(() => expect(root.querySelector('.usage')).toBeNull());
+    });
+
+    it('says so when nothing is counted, and when the engine cannot report tools', async () => {
+      const { root } = await open((d) => ({ ...emptyTools(d), backfill_left: 12 }));
+      expect(root.querySelector('.uempty')!.textContent).toContain('12 to go');
+      expect(root.querySelector('.usage .tvtab')).toBeNull();
+      unmount();
+      usagePanel.value = false;
+      const failed = await open(demoTools, { tools: async () => { throw new Error('404'); } });
+      await vi.waitFor(() => expect(failed.root.querySelector('.usage')!.textContent).toContain('cannot report tools'));
+    });
+  });
+
+  describe('CARRIED', () => {
+    it('is one table of every agent in the server\'s order, with a help line on where to switch things off', async () => {
+      const { root } = await open();
+      const r = demoTools(7);
+      expect(rows(root).slice(0, 4).map((c) => c.slice(0, 3))).toEqual(r.carried.slice(0, 4).map((c) => [expect.any(String), expect.any(String), c.name]));
+      expect(rows(root)[0]).toEqual(['Claude', 'MCP', 'Claude Data', 'connector', 'about 900 tokens', 'used in 0 of 62', 'Loaded in 62 sessions, never used.']);
+      expect(root.querySelector('.tvhelp')!.textContent).toContain('/doctor');
+      expect(root.querySelector('.tvhelp')!.textContent).toContain('config file');
+      expect(root.querySelector<HTMLElement>('.usage .sec h4 b')!.textContent).toBe(String(r.carried.length));
+    });
+
+    it('says "not reported" for use eye cannot see and "unknown" for a size it cannot see, never 0', async () => {
+      const { root } = await open();
+      const all = rows(root);
+      const memory = all.find((c) => c[1] === 'memory')!;
+      expect(memory.slice(4, 6)).toEqual(['about 4.6k tokens', 'not reported']);
+      const codex = all.find((c) => c[0] === 'Codex' && c[1] === 'MCP')!;
+      expect(codex.slice(4, 6)).toEqual(['unknown', 'used in 0 of 5']);
+      const skill = all.find((c) => c[0] === 'Codex' && c[1] === 'skill')!;
+      expect(skill.slice(4, 6)).toEqual(['about 180 tokens', 'not reported']);
+    });
+
+    it('filters by agent, and ALL brings every row back', async () => {
+      const { root } = await open();
+      const filter = root.querySelector('.tvfilter')!;
+      expect([...filter.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['ALL', 'CLAUDE', 'CODEX']);
+      ([...filter.querySelectorAll('button')].find((b) => b.textContent === 'CODEX') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(rows(root).every((c) => c[0] === 'Codex')).toBe(true));
+      expect(rows(root)).toHaveLength(3);
+      expect(filter.querySelector('[aria-pressed=true]')!.textContent).toBe('CODEX');
+      ([...filter.querySelectorAll('button')].find((b) => b.textContent === 'ALL') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(rows(root).length).toBeGreaterThan(10));
+    });
+
+    it('shows the first rows and opens the rest in place', async () => {
+      const many: ToolsReport = { ...demoTools(7), carried: Array.from({ length: 22 }, (_, i) => ({ ...demoTools(7).carried[0]!, name: `server-${i}` })) };
+      const { root } = await open(() => many);
+      expect(rows(root)).toHaveLength(15);
+      const more = root.querySelector<HTMLButtonElement>('.tvmore button')!;
+      expect(more.textContent).toBe('+7 MORE');
+      more.click();
+      await vi.waitFor(() => expect(rows(root)).toHaveLength(22));
+      expect(root.querySelector('.tvmore button')!.textContent).toBe('SHOW LESS');
+    });
+  });
+
+  describe('CALLS', () => {
+    it('opens each agent with the server\'s own sentence, then a row per tool with calls, failed and blocked', async () => {
+      const { root } = await open();
+      const claude = agentBlock(root, 'Claude');
+      expect(claude.querySelector('.tvline')!.textContent).toBe(demoTools(7).agents[0]!.text);
+      expect(agentBlock(root, 'Codex').querySelector('.tvline')!.textContent).toBe('2,267 calls. 4.7% failed.');
+      const bash = [...claude.querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'Bash')!;
+      expect([...bash.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['49,152', '1,737', '51']);
+      expect([...claude.querySelectorAll('.tvcols .tvnum')].map((n) => n.textContent)).toEqual(['CALLS', 'FAILED', 'BLOCKED']);
+    });
+
+    it('folds the tools of an MCP server under it and opens them on a press', async () => {
+      const { root } = await open();
+      const claude = agentBlock(root, 'Claude');
+      const slack = [...claude.querySelectorAll('button.tvfold')].find((b) => b.querySelector('.tvtext')!.textContent === 'Slack') as HTMLButtonElement;
+      expect(slack.getAttribute('aria-expanded')).toBe('false');
+      expect(slack.querySelector('.tvmark')!.textContent).toBe('MCP, 3 tools');
+      expect(claude.textContent).not.toContain('slack_search_public');
+      slack.click();
+      await vi.waitFor(() => expect(claude.textContent).toContain('slack_search_public'));
+      expect(slack.getAttribute('aria-expanded')).toBe('true');
+      expect(claude.querySelectorAll('.tvrow.kid')).toHaveLength(3);
+      // the server's row adds its tools up: 402 + 180 + 80
+      const row = slack.closest('.tvrow')!;
+      expect(row.querySelector('.tvnum')!.textContent).toBe('662');
+    });
+
+    it('marks a tool that does not exist as not a real tool', async () => {
+      const { root } = await open();
+      agentBlock(root, 'Claude').querySelector<HTMLButtonElement>('li.more button')!.click();
+      await vi.waitFor(() => expect(agentBlock(root, 'Claude').querySelectorAll('.tvrow')).toHaveLength(14));
+      const fake = [...agentBlock(root, 'Claude').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'bash')!;
+      expect(fake.querySelector('.tvmark')!.textContent).toBe('not a real tool');
+    });
+
+    it('shows a tooltip on every row: by hover, by focus and by the arrow keys, with declined and unknown in it', async () => {
+      const { root } = await open();
+      const claude = agentBlock(root, 'Claude');
+      const group = claude.querySelector<HTMLElement>('[role=group]')!;
+      group.dispatchEvent(new FocusEvent('focus'));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip')).not.toBeNull());
+      expect(claude.querySelector('.ctip b')!.textContent).toBe('Bash');
+      const lines = () => [...claude.querySelectorAll('.ctip p')].map((p) => p.textContent);
+      expect(lines()).toEqual(['49,152calls', '1,737failed', '51blocked', '18declined', '15stopped by you', '0to a tool that does not exist']);
+      group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip b')!.textContent).toBe('WebFetch'));
+      claude.querySelector<HTMLButtonElement>('li.more button')!.click();
+      await vi.waitFor(() => expect(claude.querySelectorAll('.tvrow')).toHaveLength(14));
+      group.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip b')!.textContent).toBe('tradewind (MCP, 1 tool)'));
+      claude.querySelectorAll('.tvrow')[12]!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip b')!.textContent).toBe('bash (not a real tool)'));
+      expect(lines().at(-1)).toBe('51to a tool that does not exist');
+      group.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip b')!.textContent).toBe('Bash'));
+      const rowsOf = [...claude.querySelectorAll('.tvrow')];
+      rowsOf[2]!.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip b')!.textContent).toBe('WebSearch'));
+      group.dispatchEvent(new FocusEvent('blur'));
+      await vi.waitFor(() => expect(claude.querySelector('.ctip')).toBeNull());
+    });
+
+    it('shows a long list ten rows at a time with +N MORE', async () => {
+      const { root } = await open();
+      const claude = agentBlock(root, 'Claude');
+      expect(claude.querySelectorAll('.tvrow')).toHaveLength(10);
+      const more = claude.querySelector<HTMLButtonElement>('li.more button')!;
+      expect(more.textContent).toBe('+4 MORE');
+      more.click();
+      await vi.waitFor(() => expect(claude.querySelectorAll('.tvrow')).toHaveLength(14));
+    });
+
+    it('has a table view with declined and unknown in their own columns', async () => {
+      const { root } = await open();
+      const calls = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('CALLS'))!;
+      (calls.querySelector('.ctoggle') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(calls.querySelector('.ctable')).not.toBeNull());
+      const claude = agentBlock(root, 'Claude');
+      expect([...claude.querySelectorAll('.ctable th')].slice(0, 7).map((t) => t.textContent)).toEqual(['Tool', 'Calls', 'Failed', 'Blocked', 'Declined', 'Stopped', 'Unknown']);
+      const bash = [...claude.querySelectorAll('.ctable tbody tr')].find((r) => r.querySelector('th')!.textContent === 'Bash')!;
+      expect([...bash.querySelectorAll('td')].map((d) => d.textContent)).toEqual(['49,152', '1,737', '51', '18', '15', '0']);
+      const fake = [...claude.querySelectorAll('.ctable tbody tr')].find((r) => r.querySelector('th')!.textContent!.startsWith('bash'))!;
+      expect(fake.querySelector('th')!.textContent).toContain('not a real tool');
+    });
+  });
+
+  describe('PROGRAMS', () => {
+    it('ranks the programs as the server did, and says the filters in the server\'s words', async () => {
+      const { root } = await open();
+      const sec = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('PROGRAMS'))!;
+      expect([...sec.querySelectorAll('.tvrow .tvtext')].map((n) => n.textContent)).toEqual(demoTools(7).programs.slice(0, 10).map((p) => p.program));
+      expect(sec.querySelector('.tvline')!.textContent).toBe('Used as filters after a pipe: head (20,058), tail (5,940), cut (4,952), sort (1,169).');
+      const first = sec.querySelector('.tvrow')!;
+      expect([...first.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['8,100', '13,700']);
+    });
+
+    it('says why there is no failure rate per program', async () => {
+      const { root } = await open();
+      const note = [...root.querySelectorAll('.usage .tvhelp')].map((p) => p.textContent).find((t) => t!.includes('failure rate'))!;
+      expect(note).toContain('There is no failure rate per program');
+      expect(note).toContain('whole command failed');
+    });
+
+    it('has a table view of the programs and of the filters', async () => {
+      const { root } = await open();
+      const sec = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('PROGRAMS'))!;
+      (sec.querySelector('.ctoggle') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(sec.querySelectorAll('.ctable')).toHaveLength(2));
+      expect([...sec.querySelectorAll('.ctable')[1]!.querySelectorAll('tbody tr')].map((r) => r.textContent)).toContain('head20,058');
+    });
+  });
+
+  describe('every number and sentence is the server\'s', () => {
+    // a report whose sentences disagree with its numbers: the view shows what was sent and works out nothing
+    const odd: ToolsReport = {
+      ...emptyTools(7),
+      agents: [{ agent: 'claude', calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100, sub_share: 1, text: 'A quiet week.' }],
+      tools: [{ agent: 'claude', tool: 'Bash', kind: 'builtin', server: null, calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100 }],
+      carried: [{ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, used: 7, sessions: 98, note: 'Nobody uses this.' }],
+      filters: { programs: [{ program: 'head', piped: 5 }], text: 'Nothing is piped.' },
+    };
+
+    it('shows the sentence of an agent, a carried row and the filters as they were sent', async () => {
+      const { root } = await open(() => odd);
+      const text = root.querySelector('.usage')!.textContent!;
+      expect(text).toContain('A quiet week.');
+      expect(text).toContain('Nobody uses this.');
+      expect(text).toContain('Nothing is piped.');
+      // no rate, share or sentence of the face's own
+      expect(text).not.toContain('90%');
+      expect(text).not.toContain('inside sub-agents');
+      expect(text).not.toContain('Loaded in 98 sessions, used in 7');
+      // the numbers beside the sentence are the numbers sent
+      expect(rows(root)[0]!.slice(4, 6)).toEqual(['about 1.7k tokens', 'used in 7 of 98']);
+    });
+  });
+});
+
+describe('the memory row', () => {
+  const memory = demoTools(7).carried.find((c) => c.kind === 'memory')!;
+
+  async function part(onOpenMemory?: (row: typeof memory) => void) {
+    const store = createStore({ ...fixtureSource(), agents: AGENTS });
+    await vi.waitFor(() => expect(store.agents.value.length).toBeGreaterThan(0));
+    return mountPart(h(ToolsView, { r: demoTools(7), store, onOpenMemory }));
+  }
+
+  afterEach(() => unmount());
+
+  it('is plain text until something can open its detail', async () => {
+    const root = await part();
+    expect(root.querySelector('.tvopen')).toBeNull();
+  });
+
+  it('opens that detail when it can, and no other kind of row does', async () => {
+    const open = vi.fn();
+    const root = await part(open);
+    const buttons = root.querySelectorAll<HTMLButtonElement>('.tvopen');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.textContent).toBe(memory.name);
+    buttons[0]!.click();
+    expect(open).toHaveBeenCalledWith(memory);
+  });
+});

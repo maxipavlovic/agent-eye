@@ -1,6 +1,6 @@
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ClockReport, Connection, ConversationPage, Idea, IdeaInput, MoveTarget, RemindInput, ResumePlan,
-  FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, UsageReport,
+  FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, ToolsReport, UsageReport,
 } from '../api/types';
 import { apiFetch, forgetToken, NO_ACCESS, noAccess, token } from './auth';
 import { listen } from './events';
@@ -63,6 +63,7 @@ export function liveSource(): Source {
     ideas: () => call<{ ideas: Idea[] }>('/api/ideas'),
     agents: () => call<{ agents: Agent[] }>('/api/agents'),
     usage: (days, series) => call<UsageReport>(`/api/usage?days=${days}${series ? `&series=${series}` : ''}`),
+    tools: (days) => call<ToolsReport>(`/api/tools?days=${days}`),
     clock: (weeks) => call<ClockReport>(`/api/clock?weeks=${weeks}`),
     move: (id: string, column: MoveTarget) => call<Card>(`/api/cards/${enc(id)}/column`, { method: 'POST', body: { column } }),
     forget: async (id, transcript) => { await call<unknown>(`/api/sessions/${enc(id)}/forget`, { method: 'POST', body: { confirm: true, transcript } }); },

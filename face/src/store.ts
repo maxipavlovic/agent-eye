@@ -11,7 +11,7 @@ import { failure, type State, type Toast } from './store/state';
 import { signal, computed, effect, batch, type Signal, type ReadonlySignal } from '@preact/signals';
 import type {
   Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, IdeaInput, MoveTarget,
-  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, UsageReport,
+  ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, ToolsReport, UsageReport,
 } from './api/types';
 
 /** The weeks the hint is worked out over: the window HOURS and the picker use by default. */
@@ -64,6 +64,8 @@ export interface Store {
   resume(id: string, fork?: boolean): Promise<ResumePlan | null>;
   /** Usage over the last `days` days; null (quietly) when the engine cannot say. */
   usage(days: number, series?: 'project' | 'model'): Promise<UsageReport | null>;
+  /** The tool calls of the last `days` days and what each agent carries; null (quietly) when the engine cannot say. */
+  tools(days: number): Promise<ToolsReport | null>;
   /** The steering clock over `weeks` weeks; null (quietly) when the engine has no clock (a 404); any other failure is thrown. */
   clock(weeks: number): Promise<ClockReport | null>;
   /** The config keys the board may change; null (quietly) when the engine has no settings. */
@@ -308,6 +310,14 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     }
   }
 
+  async function tools(days: number) {
+    try {
+      return await src.tools(days);
+    } catch {
+      return null;
+    }
+  }
+
   async function clock(weeks: number) {
     try {
       return await src.clock(weeks);
@@ -388,7 +398,7 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     ...settingsActions(src, state, toast),
     source: src.name,
     board, selected, detail, query, results, searching, connection, themePref, accent, theme, toasts, agents, notice, night, needsYou, clockHint, error,
-    open, close, search, move, setHidden, forget, resume, usage, clock, conversation, exportSession, remind, loadClockHint,
+    open, close, search, move, setHidden, forget, resume, usage, tools, clock, conversation, exportSession, remind, loadClockHint,
     archive: (offset, limit = 50) => src.archive(offset, limit),
     setTheme, setAccent, toast, dismissToast, refresh,
   };
