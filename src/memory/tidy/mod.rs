@@ -10,7 +10,7 @@
 //!   copy: `<eye home>/night/<run>/work/memory`, made file by file (`tree.rs`), with the agent's
 //!   own folder `work/` around it, where its notes go. The run's barrier locks the real folder
 //!   completely, as it does for a copy of a repo. The run's `folder` column holds the real
-//!   folder; no table, API field or log shows it.
+//!   folder, as any run's does; the API, the reports and the log show a label instead.
 //! * **A record the run cannot write** (`record.rs`, `night/<run>/tidy.json`): which store, the
 //!   hash and file list of the folder as the copy was made, what the checks found, and, once
 //!   applied, where the backup is.
