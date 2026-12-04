@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `eye usage --by tool` counts every tool call per tool and agent, sub-agents included, and how each ended: failed, blocked before it ran, declined by you, stopped by you, or a call to a tool that does not exist. It keeps names only, never arguments.
+- `eye usage --by program` ranks the programs that shell commands ran by how often each starts a command, and names in one line those used mostly after a pipe (head, tail, cut).
 
 ### Fixed
 
