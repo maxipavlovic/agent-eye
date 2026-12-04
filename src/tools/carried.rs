@@ -10,6 +10,10 @@
 //! - what the agent's settings and files say now (`Agent::carried`): instructions, skills and MCP
 //!   server names. These sessions do not list what they loaded, so a row says "configured".
 //!
+//! A third source, `memory`, adds one row per memory store: how full it is, how long it lasts and how
+//! much of it is never opened (`memory::carried`). Memory is loaded in every session, so its use is
+//! not a count of sessions and `used` stays null.
+//!
 //! Where eye cannot see use, a row says so (`used` is null, "not reported"), never 0. A size is the
 //! characters of the text on disk or in the listing divided by four; it is null for what eye cannot
 //! see (an MCP server's tool schemas). The ranking is reliable; the totals are rough.
@@ -80,6 +84,9 @@ struct Window {
     agent_of: HashMap<String, String>,
     /// How many sessions each agent has.
     per_agent: BTreeMap<String, i64>,
+    /// How many sessions each agent has in each of its project folders, for what is loaded for
+    /// one project only (a project's own memory).
+    per_project: BTreeMap<(String, String), i64>,
 }
 
 impl Window {
@@ -92,13 +99,15 @@ impl Window {
         let mut w = Window {
             agent_of: HashMap::new(),
             per_agent: BTreeMap::new(),
+            per_project: BTreeMap::new(),
         };
-        let mut st = db
-            .conn
-            .prepare("SELECT id, agent, COALESCE(last_activity_at, started_at) FROM session")?;
+        let mut st = db.conn.prepare(
+            "SELECT id, agent, COALESCE(last_activity_at, started_at), project_dir FROM session",
+        )?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let (id, agent, at): (String, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let project: Option<String> = r.get(3)?;
             let Some(at) = at else {
                 continue;
             };
@@ -107,6 +116,9 @@ impl Window {
                 continue;
             }
             *w.per_agent.entry(agent.clone()).or_default() += 1;
+            if let Some(p) = project {
+                *w.per_project.entry((agent.clone(), p)).or_default() += 1;
+            }
             w.agent_of.insert(id, agent);
         }
         Ok(w)
@@ -315,6 +327,7 @@ pub fn build(
     for (agent, c) in &configured {
         let kind = match c.kind {
             CarriedKind::Instructions => "instructions",
+            // the memory rows come from the memory report, not from what the files say
             CarriedKind::Memory => continue,
             CarriedKind::Mcp => "mcp",
             CarriedKind::Skill => "skill",
@@ -361,6 +374,24 @@ pub fn build(
                 note,
             },
         );
+    }
+    // what the agents' memory loads: the health of each store says what to tell
+    let memory = crate::memory::build(
+        db,
+        &agents,
+        crate::util::now_ms(),
+        crate::memory::Options { refresh: false },
+    )?;
+    let sessions = |h: &crate::memory::Health| match &h.project_dir {
+        None => w.per_agent.get(&h.agent).copied().unwrap_or(0),
+        Some(p) => w
+            .per_project
+            .get(&(h.agent.clone(), p.clone()))
+            .copied()
+            .unwrap_or(0),
+    };
+    for row in crate::memory::carried::rows(&memory, &sessions) {
+        rows.insert((row.agent.clone(), row.kind, row.name.clone()), row);
     }
     let mut out: Vec<Row> = rows.into_values().collect();
     sort(&mut out);
