@@ -230,11 +230,11 @@ export function ToolsView({ r, store }: { r: ToolsReport; store: Store }) {
     );
   }
   return (
-    <>
+    <div class="tvroot">
       <Carried rows={r.carried} help={r.carried_text} agentName={agentName} store={store} />
       <Calls r={r} agentName={agentName} />
       <Programs r={r} />
       {r.backfill_left > 0 && <p class="unote">{r.backfill_left} older sessions are still being counted.</p>}
-    </>
+    </div>
   );
 }

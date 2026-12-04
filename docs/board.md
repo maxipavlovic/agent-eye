@@ -29,7 +29,7 @@ Click a card to open its panel on the right; ← and → walk to the next card.
 
 Every action that changes something outside eye (stop a process, remove a worktree, forget a session, discard a night run) asks first, in the page.
 
-A panel's ESC button stays at its top right while the panel scrolls. On a phone, where a panel is the whole screen, the panel scrolls below a band as tall as the button's row, so no control or row ends up under the button. On a wider screen USAGE and HOURS, which hold controls and rows out to the right edge, keep a margin on the right as wide as the button, for the same reason.
+A panel's ESC button stays at its top right while the panel scrolls. On a phone, where a panel is the whole screen, the panel scrolls below a band as tall as the button's row, so no control or row ends up under the button. On a wider screen USAGE and HOURS do the same by layout: the TABLE switch of a chart sits by its title, and the tables and the TOOLS view end a margin short of the right edge, as wide as the button. The charts keep the whole width, which sets the size of their text.
 
 ## Keys
 

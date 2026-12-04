@@ -90,9 +90,15 @@ mark { background: var(--ink); color: var(--paper); padding: 0 3px; }
 .page { height: 100%; line-height: 1.45; overflow-y: auto; scrollbar-width: thin; --esc-band: 56px; }
 /* The ESC button stays at the panel's top right while the panel scrolls, so nothing may scroll under it. On a narrow screen the
    panel is the whole screen: its scroll area starts under a band as tall as the button's row, and the look's top padding is that
-   much less. Wider, the panels that hold controls and rows out to the right edge (USAGE, HOURS) keep a margin as wide as the button. */
+   much less. Wider, USAGE and HOURS keep what holds controls and rows out of the button's column: the switch of a chart sits by
+   its title, and the tables and the TOOLS view end a margin short of the right edge. The charts keep the whole width, which sets
+   the size of their text. */
 @media (max-width: 900px) { .page { border-top: var(--esc-band) solid transparent; } }
-@media (min-width: 901px) { .page.usage { padding-right: 112px; } .page.usage .dh { padding-right: 0; } }
+@media (min-width: 901px) {
+  .page.usage .chart > .chead { justify-content: flex-start; gap: 16px; }
+  .page.usage .chart .ctable:not(.tvtable) { width: calc(100% - 76px); }
+  .tvroot { margin-right: 76px; }
+}
 .dh { display: flex; }
 .lead { font: 600 19px/1.5 var(--f-body); max-width: 60ch; overflow-wrap: anywhere; }
 .page > .next { margin-top: 14px; max-width: 66ch; font-size: 17px; line-height: 1.55; }
