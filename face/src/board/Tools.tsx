@@ -49,8 +49,9 @@ function BarList({ items, heads, label }: { items: BarItem[]; heads: string[]; l
   return (
     <div class="cwrap tvwrap cfocus" ref={wrap} role="group" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each row.`} onFocus={(e) => { if (e.target === e.currentTarget && active.value === null && rows.length > 0) tipOf(0); }} onBlur={(e) => { if (e.target === e.currentTarget) off(); }} onKeyDown={onKey}>
       <div class={`tvcols tvgrid c${cols}`}>
-        {heads.map((h, i) => <span key={h} class={i === 0 ? 'tvname' : 'tvnum'}>{h}</span>)}
+        <span class="tvname">{heads[0]}</span>
         <span class="tvgap" />
+        {heads.slice(1).map((h) => <span key={h} class="tvnum">{h}</span>)}
       </div>
       <ul class="tvbars" ref={list}>
         {rows.map(({ item, kid }, i) => {
