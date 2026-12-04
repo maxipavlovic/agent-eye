@@ -11,7 +11,7 @@
 //! the pass writes `tools_backfilled_at` to `meta`.
 
 use super::{context, store, ToolCall};
-use crate::agents::{Agents, ContextItem, Transcript};
+use crate::agents::{Agent, Agents, ContextItem, Transcript};
 use crate::archive;
 use crate::config::Config;
 use crate::db::{cursor_get, Db};
@@ -116,17 +116,20 @@ pub fn run_batch(db: &mut Db, paths: &Paths, cfg: &Config, limit: usize) -> Resu
 }
 
 /// The transcript the session has now, and its sub-agents' while the original is there. None when
-/// the original is gone and eye holds the only copy: nothing a scan could read again.
-fn transcript_of(s: &Session) -> Option<Transcript> {
+/// the original is gone and eye holds the only copy: nothing a scan could read again. Its stamp is
+/// the agent's own (a folder or a database has no file stamp), the one the scan stored.
+fn transcript_of(s: &Session, agent: &dyn Agent) -> Option<Transcript> {
     let path = s
         .transcript_path
         .as_deref()
         .map(PathBuf::from)
-        .filter(|p| p.exists())?;
+        .filter(|p| agent.transcript_exists(p))?;
     Some(Transcript {
         project_dir: s.project_dir.clone().unwrap_or_default(),
         session_id: s.id.clone(),
-        stamp: Stamp::of_file(&path).unwrap_or(Stamp { size: 0, mtime: 0 }),
+        stamp: agent
+            .transcript_stamp(&path)
+            .unwrap_or(Stamp { size: 0, mtime: 0 }),
         path,
     })
 }
@@ -136,7 +139,10 @@ fn transcript_of(s: &Session) -> Option<Transcript> {
 /// again (its first read leaves the session to this pass), but a sub-agent file with none will be
 /// read whole and added, so the pass waits for that.
 fn caught_up(conn: &Connection, s: &Session, agents: &Agents) -> Result<bool> {
-    let (Some(t), Some(agent)) = (transcript_of(s), agents.of_session(s)) else {
+    let Some(agent) = agents.of_session(s) else {
+        return Ok(true);
+    };
+    let Some(t) = transcript_of(s, agent.as_ref()) else {
         return Ok(true);
     };
     if let Some(read) = cursor_get(conn, &t.path.to_string_lossy())? {
@@ -209,7 +215,7 @@ fn read(s: &Session, paths: &Paths, agents: &Agents) -> Result<Counted> {
     let main = agent.tool_calls(&readable.path)?;
     let mut seen = agent.context_seen(&readable.path)?;
     let mut sub = vec![];
-    if let Some(t) = transcript_of(s) {
+    if let Some(t) = transcript_of(s, agent.as_ref()) {
         for src in agent.subagents(&t).transcripts {
             if let Ok(c) = agent.tool_calls(&src.path) {
                 sub.extend(c);
