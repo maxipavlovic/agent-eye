@@ -44,7 +44,7 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await p.getByRole('button', { name: /^DECIDED/ }).click();
     await p.getByRole('button', { name: /^STILL OPEN/ }).click();
     await expect(p.getByText('Retry on every 4xx response')).toBeVisible();
-    await expect(p.getByText('2 questions still open')).toBeVisible();
+    await expect(p.getByText('1 question still open')).toBeVisible();
     // STILL OPEN in the middle, so DECIDED above it is clear of the panel's top bar
     await p.locator('#stillopen').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   },

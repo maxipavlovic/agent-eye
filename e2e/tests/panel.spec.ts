@@ -42,7 +42,8 @@ test.describe('panel', () => {
   test('DECIDED and STILL OPEN list what the nightly pass found, newest first, with your words under each, and Needs you says why', async ({ board, eye }) => {
     await card(board, /Retry failed webhook/).click();
     // the open questions are part of why the card is in Needs you, said under its next step
-    await expect(board.locator('.page .qopen')).toHaveText('2 questions still open');
+    // the question the agent asked and nobody answered is in ASKED & ANSWERED: the pass's copy of it is not listed or counted again
+    await expect(board.locator('.page .qopen')).toHaveText('1 question still open');
     const decided = board.locator('#decided');
     const head = decided.getByRole('button', { name: /^DECIDED/ });
     await expect(head).toContainText('4');
@@ -63,15 +64,17 @@ test.describe('panel', () => {
       await expect(rows.nth(i).locator('.dquote')).toHaveText(quote);
     }
     const open = board.locator('#stillopen');
-    await expect(open.getByRole('button', { name: /^STILL OPEN/ })).toContainText('2');
+    await expect(open.getByRole('button', { name: /^STILL OPEN/ })).toContainText('1');
     await open.getByRole('button', { name: /^STILL OPEN/ }).click();
-    await expect(open.locator('.dfound li b')).toHaveText(['How many retries before giving up?', 'Who owns the dead-letter table?']);
+    await expect(open.locator('.dfound li b')).toHaveText(['Who owns the dead-letter table?']);
     await expect(open.locator('.dnote')).toContainText('Open as of the date shown');
-    // an earlier state of a reversed decision and a settled question are kept and shown nowhere
+    // an earlier state of a reversed decision and a settled question are kept and shown nowhere, and q1 is the
+    // agent's own unanswered question, which the server sends once, as the asked one
     const detail = await eye.api(`/api/cards/${sid(3)}`);
     const found = detail.streams.filter((s: { kind: string }) => s.kind === 'decision' || s.kind === 'question');
-    expect(found.map((s: { key: string }) => s.key).sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'q1', 'q2', 'q3']);
-    expect(detail.open_questions).toEqual({ count: 2, text: '2 questions still open' });
+    expect(found.map((s: { key: string }) => s.key).sort()).toEqual(['d1', 'd2', 'd3', 'd4', 'q2', 'q3']);
+    expect(detail.streams.filter((s: { title: string }) => s.title === 'How many retries before giving up?')).toHaveLength(1);
+    expect(detail.open_questions).toEqual({ count: 1, text: '1 question still open' });
     // and nothing of it is on the board's card
     await board.keyboard.press('Escape');
     await expect(card(board, /Retry failed webhook/)).not.toContainText('still open');
