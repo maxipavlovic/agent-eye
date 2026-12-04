@@ -5,6 +5,8 @@ use crate::agents::{self, Agents};
 use crate::columns;
 use crate::config::{Config, UserCfg};
 use crate::db::Db;
+use crate::decisions::items::{Kind, Status};
+use crate::decisions::shown;
 use crate::folder::{self, FolderState};
 use crate::model::{Column, Idea, Output, Session, Stream};
 use crate::quiet::Quiet;
@@ -43,7 +45,18 @@ pub(super) fn stream_json(s: &Stream) -> Value {
         v["note"] = json!(q.note);
         v["at"] = json!(q.at);
     }
+    // what the nightly pass found: the words it rests on are `detail`, and when it was decided, or
+    // for a question when it was last seen open
+    if s.kind == Kind::Decision.as_str() || s.kind == Kind::Question.as_str() {
+        v["at"] = json!(s.updated_at);
+    }
     v
+}
+
+/// Does the board's panel list this stream? An earlier state of a decision that was reversed is
+/// kept in the database and shown nowhere.
+fn is_listed(s: &Stream) -> bool {
+    s.status.as_deref() != Some(Status::Superseded.as_str())
 }
 
 /// Outputs for a card face: PRs, artifacts, at most 3 Jira keys, one folder, in that order.
@@ -163,13 +176,19 @@ pub fn card_json(
         .unwrap_or_else(|| "(untitled)".into());
     let remind = remind::of_session(s, now);
     let resume_cmd = cx.agents.resume_line(s);
+    // the questions the nightly pass found open: part of why a card is in Needs you, never a
+    // reason to put it there
+    let open_questions = streams
+        .iter()
+        .filter(|x| x.kind == Kind::Question.as_str() && x.status.as_deref() == Some(Status::Open.as_str()))
+        .count();
     let resumable = s.kind.as_deref() != Some("history_only") && resume_cmd.is_some();
     let agent_id = if s.agent.is_empty() {
         agents::LEGACY_ID
     } else {
         &s.agent
     };
-    json!({
+    let mut card = json!({
         "id": s.id,
         "agent": agent_id,
         "agent_name": cx.agents.short_name(agent_id),
@@ -196,7 +215,7 @@ pub fn card_json(
         "loops": loops_json(s, now),
         "remote_url": activity::remote_url(s),
         "kind": s.kind,
-        "streams": streams.iter().filter(|x| detail || x.kind == "topic").map(stream_json).collect::<Vec<_>>(),
+        "streams": streams.iter().filter(|x| (detail || x.kind == "topic") && is_listed(x)).map(stream_json).collect::<Vec<_>>(),
         "outputs": card_outputs(s, outputs),
         "output_counts": count_by_kind(outputs),
         "topics": topics_json,
@@ -211,7 +230,12 @@ pub fn card_json(
         "remind_at": remind.as_ref().map(|r| r.at),
         "remind_note": remind.as_ref().and_then(|r| r.note.as_deref()),
         "remind_due": remind.as_ref().is_some_and(|r| r.due),
-    })
+    });
+    if column == Column::NeedsYou && open_questions > 0 {
+        card["open_questions"] =
+            json!({"count": open_questions, "text": shown::open_text(open_questions)});
+    }
+    card
 }
 
 /// The card of an idea. One whose reminder is due is in Needs you, still an idea card.

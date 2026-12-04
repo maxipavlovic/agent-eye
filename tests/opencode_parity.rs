@@ -274,6 +274,7 @@ fn asking(first: &str, then: &str) -> World {
 fn request<'a>(schema: &'a Value, work: &'a Path, model: &'a str) -> HeadlessRequest<'a> {
     HeadlessRequest {
         model,
+        effort: agent_eye::agents::Effort::Low,
         system: "Summarize.",
         input: "A session about nothing.",
         schema,

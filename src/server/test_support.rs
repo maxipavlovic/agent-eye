@@ -12,6 +12,17 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
+/// A server test never starts a real agent program: the board may ask OpenCode for its model list
+/// when the settings are read, so the programs the tests could reach are pointed at none.
+fn no_real_agents() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for var in ["EYE_OPENCODE_BIN", "EYE_CODEX_BIN"] {
+            std::env::set_var(var, "/nonexistent/eye-test-agent");
+        }
+    });
+}
+
 pub(super) const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 
 pub(super) struct Env {
@@ -34,6 +45,7 @@ pub(super) fn env_rooted() -> Env {
 }
 
 fn env_with(tune: impl FnOnce(&mut Config, &std::path::Path)) -> Env {
+    no_real_agents();
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths {
         home: tmp.path().join("home"),
@@ -51,6 +63,7 @@ fn env_with(tune: impl FnOnce(&mut Config, &std::path::Path)) -> Env {
 }
 
 pub(super) fn env_face(dir: Option<std::path::PathBuf>) -> Env {
+    no_real_agents();
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths {
         home: tmp.path().join("home"),
@@ -138,6 +151,7 @@ pub(super) fn add_output(db: &Db, sid: &str, kind: &str, value: &str, url: Optio
 }
 
 pub(super) fn env_cfg(mut cfg: Config) -> Env {
+    no_real_agents();
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths {
         home: tmp.path().join("home"),

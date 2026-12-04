@@ -31,10 +31,15 @@ pub fn parse_reply(raw: &str) -> Result<HeadlessReply> {
     })
 }
 
+/// The longest input given on the command line. One argument may be at most 128 KB on Linux, and
+/// reading a whole session sends more than that; a longer input goes in on stdin, where `claude -p`
+/// reads its prompt when it is given none.
+const ARG_INPUT_MAX: usize = 100_000;
+
 /// The command line of a summary call. `--no-session-persistence` keeps the run from leaving a
 /// transcript: a summary is never a session (its entrypoint would be `sdk-cli`) on the board.
 fn args(req: &HeadlessRequest) -> Vec<String> {
-    [
+    let mut args: Vec<String> = [
         "-p",
         "--model",
         req.model,
@@ -50,17 +55,21 @@ fn args(req: &HeadlessRequest) -> Vec<String> {
         &req.schema.to_string(),
         "--system-prompt",
         req.system,
-        req.input,
     ]
     .map(String::from)
-    .to_vec()
+    .to_vec();
+    if req.input.len() <= ARG_INPUT_MAX {
+        args.push(req.input.to_string());
+    }
+    args
 }
 
 /// Run `claude -p` on a request and return what it printed.
 fn run(c: &Claude, req: &HeadlessRequest) -> Result<String> {
     let mut cmd = Command::new(c.executable_path());
     cmd.args(args(req)).current_dir(req.work_dir);
-    let run = headless::run(cmd, None, req.timeout)?
+    let stdin = (req.input.len() > ARG_INPUT_MAX).then(|| req.input.to_string());
+    let run = headless::run(cmd, stdin, req.timeout)?
         .with_context(|| format!("claude timed out after {}s", req.timeout.as_secs()))?;
     // an answer on stdout counts even when claude exits with an error afterwards
     anyhow::ensure!(
@@ -108,6 +117,7 @@ mod tests {
         let schema = serde_json::json!({});
         let req = HeadlessRequest {
             model: "m",
+            effort: crate::agents::Effort::Low,
             system: "sys",
             input: "in",
             schema: &schema,
@@ -135,6 +145,7 @@ mod tests {
         let schema = serde_json::json!({});
         let req = HeadlessRequest {
             model: "m",
+            effort: crate::agents::Effort::Low,
             system: "sys",
             input: "in",
             schema: &schema,
@@ -142,6 +153,43 @@ mod tests {
             timeout,
         };
         run(&c, &req)
+    }
+
+    #[test]
+    fn an_input_too_long_for_an_argument_goes_in_on_stdin() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("claude-stub");
+        // the last argument and the whole of stdin, each in a file of its own
+        let log = t.path().join("last");
+        let body = format!(
+            "#!/bin/sh\nfor last; do :; done\nprintf '%s' \"$last\" > '{log}'\ncat > '{log}.in'\nprintf '{{}}'\n",
+            log = log.display()
+        );
+        std::fs::write(&exe, body).unwrap();
+        std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let c = Claude::new(t.path().join("home")).with_executable(&exe.to_string_lossy());
+        let schema = serde_json::json!({});
+        let ask = |input: &str| {
+            let req = HeadlessRequest {
+                model: "m",
+                effort: crate::agents::Effort::Low,
+                system: "sys",
+                input,
+                schema: &schema,
+                work_dir: t.path(),
+                timeout: std::time::Duration::from_secs(30),
+            };
+            run(&c, &req).unwrap();
+            let read = |p: String| std::fs::read_to_string(p).unwrap();
+            (read(log.display().to_string()), read(format!("{}.in", log.display())))
+        };
+        let (arg, stdin) = ask("short input");
+        assert_eq!((arg.as_str(), stdin.as_str()), ("short input", ""));
+        let long = "x".repeat(ARG_INPUT_MAX + 1);
+        let (arg, stdin) = ask(&long);
+        assert_ne!(arg, long, "the last argument is not the input");
+        assert_eq!(stdin, long);
     }
 
     /// Claude's own rule: an error exit after the answer was printed still has an answer.

@@ -6,11 +6,18 @@ use super::{lockdown, store, OpenCode};
 use crate::agents::headless::{self, Exit};
 use anyhow::{Context, Result};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// What listing the models may take: the board waits for it when the gear opens.
+const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What `opencode models` listed, per program: asked once, kept until eye restarts.
+static LISTED: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(Mutex::default);
 
 impl OpenCode {
     /// The variables that point `opencode` at the folders this adapter reads, so a data or config
@@ -50,6 +57,31 @@ impl OpenCode {
             cmd.current_dir(c);
         }
         to_end(cmd, args)
+    }
+
+    /// The model names `opencode models` lists, best-effort: none when it cannot say. Asked once
+    /// per program, in OpenCode's config folder (OpenCode makes a project for the folder a command
+    /// starts in, and that one is its own), and kept.
+    pub(super) fn models_listed(&self) -> Vec<String> {
+        let exe = self.executable_path();
+        if let Some(names) = LISTED.lock().unwrap_or_else(|e| e.into_inner()).get(&exe) {
+            return names.clone();
+        }
+        let mut cmd = self.command(&["models"]);
+        if self.config_dir.is_dir() {
+            cmd.current_dir(&self.config_dir);
+        }
+        let names = headless::run(cmd, None, LIST_TIMEOUT)
+            .ok()
+            .flatten()
+            .filter(|r| Exit::Success.accepts(r))
+            .map(|r| models_in(&r.stdout_text()))
+            .unwrap_or_default();
+        LISTED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(exe, names.clone());
+        names
     }
 
     /// The names of the MCP servers OpenCode's config declares for a run in `dir`, read by OpenCode
@@ -106,6 +138,23 @@ impl OpenCode {
     pub(super) fn has_session(&self, dest: &Path) -> bool {
         store::exists(dest)
     }
+}
+
+/// The model names in what `opencode models` prints: one `provider/model` per line, the free ones
+/// first (they are what a summary defaults to).
+pub(super) fn models_in(out: &str) -> Vec<String> {
+    let names = out
+        .lines()
+        .map(str::trim)
+        .filter(|m| m.contains('/') && !m.contains(char::is_whitespace));
+    let (free, rest): (Vec<&str>, Vec<&str>) = names.partition(|m| m.ends_with("-free"));
+    let mut out: Vec<String> = vec![];
+    for m in free.into_iter().chain(rest) {
+        if !out.iter().any(|o| o == m) {
+            out.push(m.to_string());
+        }
+    }
+    out
 }
 
 /// The ids of the sessions titled `title` in what `opencode session list` prints: one line per

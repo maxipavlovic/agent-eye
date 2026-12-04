@@ -330,6 +330,12 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn default_summary_model(&self) -> &'static str {
         ""
     }
+    /// The model names the agent lists itself (Codex's model list, OpenCode's `models`), read when
+    /// asked and best-effort, names only: the board offers them beside the default. The default:
+    /// none.
+    fn listed_models(&self) -> Vec<String> {
+        vec![]
+    }
     /// More model names `ask` takes for summaries, for the board to offer beside the default: short
     /// names that stay valid across the agent's releases (Claude Code's `sonnet`), only as the
     /// agent's own help or docs give them. The default: none, so only the default is offered.

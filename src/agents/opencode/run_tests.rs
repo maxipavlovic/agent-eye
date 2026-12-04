@@ -84,6 +84,7 @@ impl Stub {
         let work = self.tmp.path().join("work");
         let req = HeadlessRequest {
             model: "",
+            effort: crate::agents::Effort::Low,
             system: "sys",
             input,
             schema: &schema,

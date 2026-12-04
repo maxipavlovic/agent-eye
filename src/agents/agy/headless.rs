@@ -375,6 +375,7 @@ mod tests {
         let schema = json!({"type":"object"});
         let req = HeadlessRequest {
             model: "",
+            effort: crate::agents::Effort::Low,
             system: "sys",
             input: "in",
             schema: &schema,
@@ -416,6 +417,7 @@ mod tests {
         let schema = json!({"type":"object"});
         let req = HeadlessRequest {
             model: "",
+            effort: crate::agents::Effort::Low,
             system: "sys",
             input: "in",
             schema: &schema,

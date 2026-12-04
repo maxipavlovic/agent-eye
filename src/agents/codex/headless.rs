@@ -137,8 +137,8 @@ fn answer(text: &str) -> Result<Value> {
 
 /// Ask Codex one structured question: `codex exec` in a read-only sandbox, with no session kept
 /// (`--ephemeral`), none of the user's config, hooks or rules (`--ignore-user-config`,
-/// `--ignore-rules`) and a low reasoning effort. The prompt goes in on stdin, the schema and the
-/// answer through files in a folder of their own.
+/// `--ignore-rules`) and the reasoning effort the request asks for (low for a summary). The
+/// prompt goes in on stdin, the schema and the answer through files in a folder of their own.
 pub fn ask(c: &Codex, req: &HeadlessRequest) -> Result<HeadlessReply> {
     let exe = c.executable_path();
     flags_check(&exe)?;
@@ -161,7 +161,7 @@ pub fn ask(c: &Codex, req: &HeadlessRequest) -> Result<HeadlessReply> {
     }
     args.extend([
         "-c".into(),
-        "model_reasoning_effort=low".into(),
+        format!("model_reasoning_effort={}", req.effort.as_str()),
         "--output-schema".into(),
         schema.to_string_lossy().into_owned(),
         "-o".into(),

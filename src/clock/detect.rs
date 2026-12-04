@@ -3,7 +3,7 @@
 //! each one from the prompt and the end of the reply before it. Nothing here touches the database
 //! (see `pass`), so the private eval can run the same code on labelled exchanges.
 
-use crate::agents::{Agent, HeadlessRequest};
+use crate::agents::{Agent, Effort, HeadlessRequest};
 use crate::conversation::Message;
 use crate::summarize::{hash_hex, mask_secrets};
 use crate::util::tail_chars;
@@ -173,6 +173,7 @@ pub fn judge(
     let reply = agent
         .ask(&HeadlessRequest {
             model,
+            effort: Effort::Low,
             system: SYSTEM,
             input: &input(batch),
             schema: &schema(batch.len()),

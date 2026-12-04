@@ -3,12 +3,22 @@
 //! so nothing else rebuilds either.
 //!
 //! An item is one line of the log. Its status says where it comes from: `picked` is your answer to
-//! a multiple-choice question the agent asked (`crate::asked`). An `open` item is a question
-//! that got no answer, and it is only ever "open as of" its date: a later session may have settled
-//! it. A question you turned down is no decision and is not listed.
+//! a multiple-choice question the agent asked (`crate::asked`); `accepted`, `rejected` and
+//! `deferred` are decisions the nightly pass found when it read the whole conversation (`items`,
+//! `pass`). An `open` item is a question that got no answer, from either, and it is only ever "open
+//! as of" its date: a later session may have settled it. A question you turned down is no decision
+//! and is not listed; neither is a decision you reversed, only its final state.
+
+pub mod convo;
+pub mod items;
+pub mod models;
+pub mod pass;
+pub mod prompt;
+pub mod shown;
 
 use crate::agents::AskedStatus;
 use crate::asked::{self, Stored};
+use items::{Kind, Status};
 use crate::clock::signals::left_out;
 use crate::config::Config;
 use crate::db::Db;
@@ -47,16 +57,21 @@ pub struct Source {
 /// One line of the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
-    /// `picked`, or `open`.
+    /// `picked`, `accepted`, `rejected`, `deferred` or `open`.
     pub status: String,
     /// When it was decided, or for an open question when it was asked, Unix ms.
     pub at: i64,
     pub date: String,
-    /// What the line says: the question and the pick, or the question.
+    /// What the line says: the question and the pick, the decision, or the question.
     pub text: String,
+    /// The question asked (a decision the pass found has none: its words are `text`).
     pub question: String,
     pub answer: Option<String>,
     pub note: Option<String>,
+    /// Where it comes from: `asked` (a multiple-choice question) or `read` (found by reading the
+    /// conversation), and for the latter the user's words it rests on.
+    pub source: &'static str,
+    pub quote: Option<String>,
     pub from: Source,
     /// The line as `eye decisions` prints it.
     pub line: String,
@@ -88,10 +103,36 @@ struct Entry {
     question: String,
     answer: Option<String>,
     note: Option<String>,
+    /// The conversation's own words, for what the pass found.
+    quote: Option<String>,
+    read: bool,
     from: Source,
 }
 
 impl Entry {
+    /// A decision or an open question the nightly pass found; None for one that is not listed (a
+    /// resolved question, an earlier state of a decision).
+    fn read(i: items::Item, key: String, from: Source) -> Option<Entry> {
+        let status = match (i.kind, i.status) {
+            (Kind::Decision, Status::Accepted) => "accepted",
+            (Kind::Decision, Status::Rejected) => "rejected",
+            (Kind::Decision, Status::Deferred) => "deferred",
+            (Kind::Question, Status::Open) => "open",
+            _ => return None,
+        };
+        Some(Entry {
+            project: key,
+            status,
+            at: i.at,
+            question: i.text,
+            answer: None,
+            note: None,
+            quote: Some(i.quote).filter(|q| !q.is_empty()),
+            read: true,
+            from,
+        })
+    }
+
     fn of(q: Stored, key: String, from: Source) -> Option<Entry> {
         let (status, answer) = match q.status {
             AskedStatus::Answered => ("picked", Some(q.answer.clone())),
@@ -105,11 +146,21 @@ impl Entry {
             question: q.question,
             answer,
             note: q.note,
+            quote: None,
+            read: false,
             from,
         })
     }
 
-    /// What the line says and what a search looks in.
+    /// What a search looks in: the line, and the words a decision rests on.
+    fn searched(&self) -> String {
+        match &self.quote {
+            Some(q) => format!("{} {q}", self.text()),
+            None => self.text(),
+        }
+    }
+
+    /// What the line says.
     fn text(&self) -> String {
         match (&self.answer, &self.note) {
             (Some(a), Some(n)) => format!("{} → {a} (note: {n})", self.question),
@@ -135,11 +186,7 @@ fn entries(db: &Db, cfg: &Config, all: bool) -> Result<Vec<Entry>> {
         .filter(|s| !s.origin.as_deref().is_some_and(|o| not_yours.contains(&o)))
         .map(|s| (s.id.clone(), s))
         .collect();
-    let mut out = vec![];
-    for q in asked::store::all(&db.conn)? {
-        let Some(s) = sessions.get(&q.session_id) else {
-            continue;
-        };
+    let source = |s: &Session| {
         let (key, label) = project_of(s);
         let from = Source {
             id: s.id.clone(),
@@ -147,7 +194,22 @@ fn entries(db: &Db, cfg: &Config, all: bool) -> Result<Vec<Entry>> {
             project: label,
             agent: s.agent.clone(),
         };
+        (key, from)
+    };
+    let mut out = vec![];
+    for q in asked::store::all(&db.conn)? {
+        let Some(s) = sessions.get(&q.session_id) else {
+            continue;
+        };
+        let (key, from) = source(s);
         out.extend(Entry::of(q, key, from));
+    }
+    for (sid, item) in items::all(&db.conn)? {
+        let Some(s) = sessions.get(&sid) else {
+            continue;
+        };
+        let (key, from) = source(s);
+        out.extend(Entry::read(item, key, from));
     }
     Ok(out)
 }
@@ -197,7 +259,7 @@ pub fn build(db: &Db, cfg: &Config, opts: &Options, cwd: Option<&Path>, now: i64
     }
     if !q.is_empty() {
         found.retain(|e| {
-            let text = e.text().to_lowercase();
+            let text = e.searched().to_lowercase();
             q.units.iter().filter(|u| text.contains(&u.needle)).count() >= q.need()
         });
     }
@@ -312,6 +374,8 @@ fn render(entries: Vec<Entry>, now: i64) -> Vec<Item> {
                 question: e.question,
                 answer: e.answer,
                 note: e.note,
+                source: if e.read { "read" } else { "asked" },
+                quote: e.quote,
                 from: e.from,
                 line: printable(&line),
             }
@@ -350,6 +414,8 @@ impl Log {
                 "question": i.question,
                 "answer": i.answer,
                 "note": i.note,
+                "source": i.source,
+                "quote": i.quote,
                 "session": {
                     "id": i.from.id,
                     "short_id": short_id(&i.from.id),

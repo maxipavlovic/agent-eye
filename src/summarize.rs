@@ -2,7 +2,8 @@
 //! next step, store the answer.
 
 use crate::agents::{
-    self, Agent, AgentRef, HeadlessReply, HeadlessRequest, TailItem, PROMPTS_CAP, REPLIES_CAP,
+    self, Agent, AgentRef, Effort, HeadlessReply, HeadlessRequest, TailItem, PROMPTS_CAP,
+    REPLIES_CAP,
 };
 use crate::config::Config;
 use crate::db::{fts_write, Db};
@@ -473,6 +474,7 @@ pub fn summarize(db: &Db, paths: &Paths, cfg: &Config, opts: &Options) -> Result
             let res = ask_agent
                 .ask(&HeadlessRequest {
                     model: &model,
+                    effort: Effort::Low,
                     system: &job.excerpt.system,
                     input: &job.excerpt.text,
                     schema: &schema(),

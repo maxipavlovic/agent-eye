@@ -364,7 +364,17 @@ pub fn show(g: &Global, id: &str, json: bool, conversation: bool, n: usize) -> R
     for line in crate::asked::lines(&crate::asked::store::of_session(&env.db.conn, &id)?, now) {
         println!("{line}");
     }
-    for st in streams.iter().filter(|s| s.kind != crate::asked::KIND) {
+    let found = crate::decisions::items::of_session(&env.db.conn, &id)?;
+    for line in crate::decisions::shown::lines(&found, now) {
+        println!("{line}");
+    }
+    // the questions asked and what was found are printed above, in words of their own
+    let own = [
+        crate::asked::KIND,
+        crate::decisions::items::Kind::Decision.as_str(),
+        crate::decisions::items::Kind::Question.as_str(),
+    ];
+    for st in streams.iter().filter(|s| !own.contains(&s.kind.as_str())) {
         println!(
             "stream:   [{}] {} — {}{}",
             st.kind,

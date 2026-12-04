@@ -30,6 +30,7 @@ const ANSWER: &str = r#"printf '%s' '{"status":"needs_you","state":"Retry loop f
 fn request<'a>(work: &'a Path, schema: &'a Value, model: &'a str) -> HeadlessRequest<'a> {
     HeadlessRequest {
         model,
+        effort: agent_eye::agents::Effort::Low,
         system: "You report where the work stands.",
         input: "# Session\nthe excerpt",
         schema,

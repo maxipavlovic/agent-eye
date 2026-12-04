@@ -7,6 +7,7 @@ use super::{AppState, Shared};
 use crate::agents::{self, origin};
 use crate::config::{self, Config, PARALLEL_RANGE};
 use crate::config_clock::BREAK_RANGE;
+use crate::decisions;
 use crate::night::clock;
 use crate::platform::idle;
 use crate::quiet::{self, Found};
@@ -20,6 +21,7 @@ use std::ops::RangeInclusive;
 const KEYS: &[&str] = &[
     "summary.enabled",
     "summary.model",
+    "summary.agent",
     "board.quiet",
     "night.enabled",
     "night.window",
@@ -86,12 +88,18 @@ fn describe(cfg: &Config, key: &str, found: &[Found]) -> Value {
         "summary.model" => {
             let enabled = agents::enabled(cfg);
             let agent = enabled.summary_agent(cfg);
+            let (on, text) = decisions::models::line(cfg, &enabled);
             json!({
                 "type": "text", "max": MODEL_MAX, "value": cfg.summary.model, "restart": true,
                 "agent": agent.map(|a| a.name()),
                 "default": agent.map_or("", |a| a.default_summary_model()),
                 "choices": agent.map(|a| agents::summary_choices(a.as_ref())).unwrap_or_default(),
+                "options": decisions::models::picks(cfg, &enabled).iter().map(decisions::models::Pick::to_json).collect::<Vec<_>>(),
+                "decisions": {"on": on, "text": text},
             })
+        }
+        "summary.agent" => {
+            json!({"type": "text", "max": MODEL_MAX, "value": cfg.summary.agent, "restart": true})
         }
         "board.quiet" => {
             let choices: Vec<Value> = found
@@ -168,13 +176,21 @@ fn toml_value(cfg: &Config, key: &str, v: &Value) -> Result<String, String> {
             .ok_or_else(|| want("true or false")),
         "summary.model" => {
             let m = v.as_str().ok_or_else(|| want("a model name"))?.trim();
-            let plain = |c: char| c.is_ascii_alphanumeric() || "._:/@-".contains(c);
-            if m.len() > MODEL_MAX || !m.chars().all(plain) {
+            // an empty name is the agent's own default
+            if !m.is_empty() && !decisions::models::plain_name(m) {
                 return Err(format!(
                     "{key}: a model name is up to {MODEL_MAX} letters, digits and . _ : / @ -"
                 ));
             }
             Ok(format!("{m:?}"))
+        }
+        "summary.agent" => {
+            let id = v.as_str().ok_or_else(|| want("an agent id"))?.trim();
+            // an empty id is the first agent that is followed
+            if !id.is_empty() && !known_agents(cfg).iter().any(|(k, _)| k == id) {
+                return Err(format!("{key}: '{id}' is not an agent eye knows"));
+            }
+            Ok(format!("{id:?}"))
         }
         "night.window" => {
             let w = clock::Window::parse(

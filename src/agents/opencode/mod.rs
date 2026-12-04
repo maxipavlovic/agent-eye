@@ -478,6 +478,11 @@ impl Agent for OpenCode {
         headless::FREE
     }
 
+    /// The models `opencode models` lists, names only.
+    fn listed_models(&self) -> Vec<String> {
+        self.models_listed()
+    }
+
     fn preflight(&self, ctx: &InstallCtx) -> Result<()> {
         install::preflight(self, ctx)
     }

@@ -342,9 +342,32 @@ pub enum TailItem {
     Tool(String),
 }
 
+/// How hard a model is asked to think in a headless run, for an agent that has the setting. A
+/// summary or a verdict is short, so it asks for the least (`Low`); reading a whole session for
+/// its decisions asks for `Medium`, which is what that was checked at (`decisions::models`). An
+/// agent without the setting runs as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Effort {
+    #[default]
+    Low,
+    Medium,
+}
+
+impl Effort {
+    /// The word the agents that take an effort are given (`low`, `medium`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+        }
+    }
+}
+
 /// A one-shot structured question to the agent, run without a session (summaries).
 pub struct HeadlessRequest<'a> {
     pub model: &'a str,
+    /// Mapped by the adapter that has an effort setting (Codex); the others ignore it.
+    pub effort: Effort,
     pub system: &'a str,
     pub input: &'a str,
     /// JSON schema the answer must follow.

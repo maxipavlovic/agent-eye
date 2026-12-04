@@ -1,9 +1,11 @@
 //! What the daemon does for the clock: sample the idle time once a minute while `[clock] idle` is
-//! on, and run the corrections pass once a night, in the night window when the night shift is on
-//! and from 04:00 otherwise. A night is tried once: a pass that fails (the agent is missing, the
-//! plan limit is hit) is not repeated until the next night. A pass does not start while you are at
-//! work (it spends plan quota next to your live session); it stays due and starts when you stop.
-//! The settings are read again for every pass and sample, so a change on the board counts at once.
+//! on, and run the nightly round once a night, in the night window when the night shift is on and
+//! from 04:00 otherwise. The round is the corrections pass and, beside it, the decisions pass
+//! (`crate::decisions::pass`), each with its own switches. A night is tried once: a pass that
+//! fails (the agent is missing, the plan limit is hit) is not repeated until the next night. A
+//! round does not start while you are at work (it spends plan quota next to your live session); it
+//! stays due and starts when you stop. The settings are read again for every pass and sample, so a
+//! change on the board counts at once.
 
 use super::idle::{Sampler, SENSOR_KEY};
 use super::pass;
@@ -12,6 +14,7 @@ use crate::config::Config;
 use crate::config_clock::ClockCfg;
 use crate::daemon::log;
 use crate::db::{meta_set, Db};
+use crate::decisions;
 use crate::night::clock::{in_window, local_date, night_of, OffsetFn, Window};
 use crate::paths::Paths;
 use crate::platform::idle::{idle_ms, RealSys};
@@ -34,9 +37,11 @@ const BUSY_IDLE_MS: i64 = 2 * 60_000;
 /// Without the night shift, the pass runs from this local hour on.
 const START_HOUR: usize = 4;
 
-/// The night the pass is due for now, or None. `done` is the night it last started for.
+/// The night the round is due for now, or None. `done` is the night it last started for. It is
+/// due when either pass has work to do with the settings: corrections are judged, or the pair
+/// that writes summaries reads sessions for decisions.
 pub fn due(cfg: &Config, now: i64, done: Option<&str>, off: OffsetFn) -> Option<String> {
-    if !ClockCfg::llm_on(cfg) {
+    if !ClockCfg::llm_on(cfg) && !decisions::models::wanted(cfg) {
         return None;
     }
     let night = if cfg.night.enabled {
@@ -108,9 +113,7 @@ impl Clock {
         }
         if pass_due {
             self.last_due = Some(Instant::now());
-            if cfg.clock.enabled {
-                self.start_pass(db, paths, &cfg);
-            }
+            self.start_pass(db, paths, &cfg);
         }
     }
 
@@ -170,8 +173,43 @@ impl Default for Clock {
     }
 }
 
-/// One corrections pass. Failures and what it did go to the log.
+/// The nightly round: the corrections pass, then the decisions pass. Failures and what each did go
+/// to the log.
 fn round(paths: &Paths, cfg: &Config) {
+    if ClockCfg::llm_on(cfg) {
+        corrections(paths, cfg);
+    }
+    decisions_pass(paths, cfg);
+}
+
+fn decisions_pass(paths: &Paths, cfg: &Config) {
+    let r = Db::open(&paths.db_path()).and_then(|db| {
+        decisions::pass::run(&db, paths, cfg, &agents::enabled(cfg), now_ms(), &mut |l| {
+            log(paths, &format!("decisions: {l}"))
+        })
+    });
+    match r {
+        // a pair that does not read sessions is the usual state, and nothing to report
+        Ok(o) if o.read + o.failed + o.waiting == 0 => {}
+        Ok(o) => log(
+            paths,
+            &format!(
+                "decisions: {} sessions read, {} items stored, {} waiting, {} failed{}",
+                o.read,
+                o.written,
+                o.waiting,
+                o.failed,
+                o.stopped
+                    .map(|s| format!(", stopped: {s}"))
+                    .unwrap_or_default()
+            ),
+        ),
+        Err(e) => log(paths, &format!("decisions: {e:#}")),
+    }
+}
+
+/// One corrections pass.
+fn corrections(paths: &Paths, cfg: &Config) {
     let r = Db::open(&paths.db_path()).and_then(|db| {
         pass::run(&db, paths, cfg, &agents::enabled(cfg), now_ms(), &mut |l| {
             log(paths, &format!("corrections: {l}"))

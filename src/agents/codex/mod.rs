@@ -15,6 +15,7 @@ mod hooks;
 mod install;
 mod live;
 mod memory;
+mod models;
 mod results;
 mod rollout;
 mod script;
@@ -331,6 +332,11 @@ impl Agent for Codex {
 
     fn default_summary_model(&self) -> &'static str {
         "gpt-6-luna"
+    }
+
+    /// The models Codex lists in its own cache, names only.
+    fn listed_models(&self) -> Vec<String> {
+        models::listed(&self.dir)
     }
 
     fn ask(&self, req: &HeadlessRequest) -> Result<HeadlessReply> {
