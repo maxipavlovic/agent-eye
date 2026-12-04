@@ -82,13 +82,16 @@ test.describe('looks', () => {
     await expect(board.getByRole('region', { name: /^needs you/i })).toBeVisible();
   });
 
-  test('hint: the header mark opens HOURS, the card you work in has its mark, and its menu offers Continue tonight first', async ({ board }) => {
+  test('hint: HOURS carries the mark and opens with the words, the card you work in has its mark, and its menu offers Continue tonight first', async ({ board }) => {
     await answerClock(board, evening());
     await board.reload();
-    const mark = board.getByRole('button', { name: /^Evening: your corrections usually run 1\.8x now/ });
-    await expect(mark).toBeVisible();
-    await mark.click();
-    await expect(board.getByRole('complementary', { name: 'Hours' })).toBeVisible();
+    const hours = board.getByRole('button', { name: /^HOURS: Evening: your corrections usually run 1\.8x now/ });
+    await expect(hours).toBeVisible();
+    await expect(hours.locator('.hmark')).toBeVisible();
+    await hours.click();
+    const panel = board.getByRole('complementary', { name: 'Hours' });
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('.hhint')).toHaveText('Evening: your corrections usually run 1.8x now.');
     await board.keyboard.press('Escape');
     // only the card you have open carries the mark
     await expect(board.getByRole('img', { name: /^Evening: your corrections/ })).toHaveCount(0);

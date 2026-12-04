@@ -63,7 +63,7 @@ light and dark: the card's frame must hold whatever a card carries.
 `e2e/tests/visual.spec.ts` takes the board (Lanes and Grid), the panel, an idea's panel, the menu and the
 idea form at 1440 and 1000 px, and the settings (folded, the model choice, the quiet switches, the
 rows left to the file), hours and usage panels, light and dark. Five of those panels are also shot at 360
-px, the hint beside HOURS at 1440 and 1280 px, and the worst-case card at 260, 310 and 360 px: 68
+px, the header with the clock's hint (the mark on HOURS) at 1440 and 1280 px, HOURS opening with the hint at 1440 px, and the worst-case card at 260, 310 and 360 px: 69
 per project, in
 `e2e/__screenshots__/<project>/` (`chromium`, `webkit`, `chromium-iris`, `webkit-iris`).
 

@@ -1,5 +1,5 @@
 // The HOURS panel, answered from the face's synthetic clock data, and the mark on its button.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { demoClock, emptyClock } from '../../face/src/data/clockSample';
 import { hintClock, tooFewClock } from '../../face/src/data/clockStates';
 import { answerClock, expect, settled, test } from '../support';
@@ -48,6 +48,8 @@ const withHint = (text: string) => {
   return { ...c, now: { ...c.now, hint: { text, offer: true } } };
 };
 const hoursButton = (board: Page) => board.locator('.hd button', { hasText: /^HOURS$/ });
+// ink slides the panel in; measure where it comes to rest
+const atRest = (panel: Locator) => panel.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
 const headerBoxes = (board: Page) => board.locator('.hd button').evaluateAll((els) => els.map((el) => {
   const r = el.getBoundingClientRect();
   return { name: el.textContent || el.getAttribute('aria-label'), left: Math.round(r.left), right: Math.round(r.right) };
@@ -124,6 +126,7 @@ test.describe('the hint on HOURS', () => {
     const line = panel.locator('.hhint');
     await expect(line).toHaveText(LONGEST);
     await expect(panel.locator('.cdiagram')).toBeVisible();
+    await atRest(panel);
     const m = await line.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const title = el.closest('header')!.querySelector('h2')!.getBoundingClientRect();
@@ -141,8 +144,10 @@ test.describe('the hint on HOURS', () => {
     await answerClock(board, withHint(LONGEST));
     await board.reload();
     await board.getByRole('button', { name: `HOURS: ${LONGEST}`, exact: true }).click();
-    const line = board.getByRole('complementary', { name: 'Hours' }).locator('.hhint');
+    const panel = board.getByRole('complementary', { name: 'Hours' });
+    const line = panel.locator('.hhint');
     await expect(line).toHaveText(LONGEST);
+    await atRest(panel);
     const m = await line.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { left: r.left, right: r.right, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)), cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight };

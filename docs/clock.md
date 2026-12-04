@@ -222,7 +222,7 @@ idle sampling and the nightly pass read the file again.
 hour, for a board that chooses to show it. The hint is always worked out from the last 4 weeks,
 whatever `weeks` a report was asked for, so the board, `eye clock --brief` and the picker say the
 same thing at the same moment. `offer` is true when the night shift is on, so a surface
-with a key or a button for it can show it next to `text`. The board shows it as a mark beside HOURS and on the card you are working in, and puts
+with a key or a button for it can show it next to `text`. The board shows it as a mark on the HOURS button (the words are its tooltip and the first line of the HOURS panel) and on the card you are working in, and puts
 Continue tonight first in that card's menu. The picker shows it after the keys line when the screen is wide
 enough. Nothing pops up.
 
