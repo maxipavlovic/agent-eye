@@ -3,6 +3,7 @@
 //! is worked out here, with the offset the machine has at that time.
 
 use super::{hour_start, store, Hour};
+use crate::util::DAY_MS;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -10,7 +11,6 @@ use std::collections::BTreeMap;
 
 /// The strip of days on a card shows at most this many calendar days, ending with the last one.
 pub const WINDOW_DAYS: i64 = 60;
-const DAY_MS: i64 = 86_400_000;
 
 /// The offset from UTC of the local time zone at a Unix ms time, in ms.
 pub type OffsetFn<'a> = &'a dyn Fn(i64) -> i64;

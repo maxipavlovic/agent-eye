@@ -10,7 +10,7 @@ use crate::hide;
 use crate::ideas;
 use crate::model::{Column, Output, Stream};
 use crate::quiet::Quiet;
-use crate::util::now_ms;
+use crate::util::{now_ms, DAY_MS};
 use anyhow::Result;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -31,7 +31,7 @@ pub(super) const COLUMN_TITLES: [(Column, &str); 6] = [
 pub(super) fn aged_out(column: &str, last_ms: i64, now: i64, cfg: &Config) -> bool {
     column == "done"
         && cfg.board.done_days > 0
-        && now - last_ms > i64::from(cfg.board.done_days) * 24 * 3600 * 1000
+        && now - last_ms > i64::from(cfg.board.done_days) * DAY_MS
 }
 
 /// A card's place in its lane: cards with a due reminder first, each group newest first (a due
@@ -322,7 +322,7 @@ mod tests {
     async fn old_done_sessions_leave_the_board_for_the_archive() {
         let e = env();
         let now = now_ms();
-        let day = 24 * 3600 * 1000;
+        let day = DAY_MS;
         add_session(
             &e.db,
             "aaaaaaaa-1",

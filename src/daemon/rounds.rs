@@ -13,7 +13,7 @@ use crate::summarize;
 use crate::tools;
 use crate::turns;
 use crate::usage;
-use crate::util::{now_ms, short_id};
+use crate::util::{now_ms, short_id, DAY_MS};
 use crate::worked;
 use anyhow::Result;
 use rusqlite::params;
@@ -27,7 +27,7 @@ const LOOSE_MIN_GAP: Duration = Duration::from_secs(20);
 
 const SUMMARIES_PER_ROUND: usize = 3;
 
-const EVENT_KEEP_MS: i64 = 30 * 24 * 3600 * 1000;
+const EVENT_KEEP_MS: i64 = 30 * DAY_MS;
 
 /// Is a loose-ends scan due? The first one at once, then every five minutes, and a short while
 /// after a session ended or stopped.
@@ -164,7 +164,7 @@ pub fn quiet_round(db: &mut Db, paths: &Paths, cfg: &Config) -> Result<(usize, u
     let quiet = quiet_sessions(db, cfg, now)?;
     let mut summarized = 0;
     if cfg.summary.enabled {
-        let horizon = now - cfg.summary.auto_days as i64 * 24 * 3600 * 1000;
+        let horizon = now - cfg.summary.auto_days as i64 * DAY_MS;
         let kept_quiet = Quiet::of(&cfg.fresh(&paths.config_path()));
         let tidies = crate::memory::tidy::session_ids(db)?;
         let mut ids = vec![];
@@ -270,18 +270,13 @@ pub fn tick(db: &mut Db, paths: &Paths, cfg: &Config) -> Result<()> {
         }
     });
     let cutoff = now_ms() - EVENT_KEEP_MS;
-    if n == 0
-        && db.meta_get("event_pruned_day")?.as_deref() != Some(&(cutoff / 86_400_000).to_string())
+    if n == 0 && db.meta_get("event_pruned_day")?.as_deref() != Some(&(cutoff / DAY_MS).to_string())
     {
         db.conn.execute(
             "DELETE FROM event WHERE kind!='summary' AND ts < ?1",
             [cutoff],
         )?;
-        meta_set(
-            &db.conn,
-            "event_pruned_day",
-            &(cutoff / 86_400_000).to_string(),
-        )?;
+        meta_set(&db.conn, "event_pruned_day", &(cutoff / DAY_MS).to_string())?;
     }
     Ok(())
 }

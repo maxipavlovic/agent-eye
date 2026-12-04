@@ -2,7 +2,7 @@ use super::*;
 use crate::config::Config;
 use crate::ideas;
 use crate::server::test_support::*;
-use crate::util::now_ms;
+use crate::util::{now_ms, DAY_MS};
 use crate::worked::WorkEvent;
 
 #[tokio::test]
@@ -388,7 +388,7 @@ async fn the_detail_card_has_the_days_worked_when_they_are_counted() {
     let e = env();
     add_session(&e.db, "aaaaaaaa-1", "Counted", None, 3, now_ms());
     add_session(&e.db, "bbbbbbbb-2", "Not yet", None, 3, now_ms());
-    let noon = 1_790_000_000_000 / 86_400_000 * 86_400_000 + 12 * 3_600_000;
+    let noon = 1_790_000_000_000 / DAY_MS * DAY_MS + 12 * 3_600_000;
     let events = [
         WorkEvent {
             ts: noon,

@@ -1,9 +1,10 @@
 //! The cost of every local day in a window, split by project or by model: the data behind the
 //! board's daily chart. The top five groups by cost keep their names; the rest fold into "other".
 
+use super::day_of;
 use super::report::{load_cells, project_label, round2, By, Cell, Sum};
-use super::{day_of, DAY_MS};
 use crate::config::UsageCfg;
+use crate::util::DAY_MS;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{json, Value};

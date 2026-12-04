@@ -15,12 +15,12 @@
 use super::WINDOW_DAYS;
 use crate::agents::{Agent, MemoryStore};
 use crate::db::Db;
+use crate::util::DAY_MS;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-const DAY_MS: i64 = 86_400_000;
 /// A transcript written this close to the start of a read is read again by the next one.
 const SLACK_MS: i64 = 60_000;
 

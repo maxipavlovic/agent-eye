@@ -2,8 +2,9 @@
 //! dates. Everything works on Unix ms and an injected offset function (the machine's offset from
 //! UTC at a time), so tests set the clock and the zone without touching the machine's.
 
+use crate::util::DAY_MS;
+
 const MIN_MS: i64 = 60_000;
-const DAY_MS: i64 = 86_400_000;
 const DAY_MIN: i64 = 1_440;
 
 /// The offset from UTC, in ms, of a Unix ms time.

@@ -12,12 +12,12 @@ use crate::config::Config;
 use crate::db::Db;
 use crate::gates::{self, Purpose};
 use crate::usage::day_of;
+use crate::util::DAY_MS;
 use anyhow::Result;
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
-const DAY_MS: i64 = 86_400_000;
 /// The programs the report ranks, the ones that start most commands first.
 const MAX_PROGRAMS: usize = 100;
 /// The filters the report lists, the most piped first.

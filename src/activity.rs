@@ -3,14 +3,14 @@
 //! through the functions here, which also decide what still counts.
 
 use crate::model::Session;
-use crate::util::{fmt_clock, head_chars, printable};
+use crate::util::{fmt_clock, head_chars, printable, DAY_MS};
 use serde::{Deserialize, Serialize};
 
 /// A background task whose end was never seen is dropped after this long (a closed session, a
 /// killed shell and a lost notice all leave one behind).
 pub const TASK_MAX_AGE_MS: i64 = 12 * 3600 * 1000;
 /// A recurring loop made by a cron-like schedule expires on its own after this long.
-pub const INTERVAL_MAX_AGE_MS: i64 = 7 * 24 * 3600 * 1000;
+pub const INTERVAL_MAX_AGE_MS: i64 = 7 * DAY_MS;
 /// A self-paced loop that has not scheduled its next wake-up this long after the last one is over.
 pub const WAKE_GRACE_MS: i64 = 15 * 60 * 1000;
 /// Longest label of a task or a loop prompt, in characters.

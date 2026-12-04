@@ -1,7 +1,8 @@
 use super::*;
 use crate::db::Db;
+use crate::util::DAY_MS;
 
-const D0: i64 = 20_000 * 86_400_000;
+const D0: i64 = 20_000 * DAY_MS;
 
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|p| p.to_string()).collect()
@@ -149,7 +150,7 @@ fn storing_the_same_whole_session_twice_adds_nothing() {
     let db = Db::open_memory().unwrap();
     let calls = [
         call(D0, "Bash", ToolOutcome::Ok, &["ls"]),
-        call(D0 + 86_400_000, "Read", ToolOutcome::Ok, &[]),
+        call(D0 + DAY_MS, "Read", ToolOutcome::Ok, &[]),
     ];
     replace(&db.conn, "claude", "s", &calls, &calls[..1]).unwrap();
     let once = (rows(&db, "s"), programs(&db, "s"));

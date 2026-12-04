@@ -1,5 +1,6 @@
 use super::*;
 use crate::memory::testing::LIMIT;
+use crate::util::DAY_MS;
 use crate::worked::summary::day_name;
 
 /// A day of November 2026 (the 1st is day 20,758 since 1970).
@@ -139,8 +140,8 @@ fn readings_are_stored_once_a_day_per_store_and_read_back_from_a_day_on() {
 #[test]
 fn the_pace_looks_at_the_last_14_days() {
     let now = 1_700_000_000_000;
-    let start = window_start(now, &|t| day_name(t.div_euclid(86_400_000)));
-    let today = day_name(now.div_euclid(86_400_000));
+    let start = window_start(now, &|t| day_name(t.div_euclid(DAY_MS)));
+    let today = day_name(now.div_euclid(DAY_MS));
     let a: jiff::civil::Date = start.parse().unwrap();
     let b: jiff::civil::Date = today.parse().unwrap();
     assert_eq!(b.since(a).unwrap().get_days(), 13);

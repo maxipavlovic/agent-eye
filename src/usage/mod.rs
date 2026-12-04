@@ -15,6 +15,7 @@ pub mod series;
 pub mod statusline;
 pub mod store;
 
+use crate::util::DAY_MS;
 use std::collections::BTreeMap;
 
 /// The token use of one assistant message: when, on which model, and the four counts.
@@ -53,8 +54,6 @@ pub struct PlanLimits {
     pub plan: Option<String>,
     pub windows: Vec<LimitWindow>,
 }
-
-const DAY_MS: i64 = 86_400_000;
 
 /// `YYYY-MM-DD` of the local day a time falls on, with the offset of the time zone at that time.
 pub fn day_of(ts: i64, offset: &dyn Fn(i64) -> i64) -> String {

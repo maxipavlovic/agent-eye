@@ -2,6 +2,7 @@ use super::*;
 use crate::memory::testing::{touch, NOW};
 use crate::memory::tidy::testing::Fx;
 use crate::memory::tidy::{finish, tree};
+use crate::util::DAY_MS;
 
 const NOW2: i64 = NOW + 60_000;
 
@@ -77,7 +78,7 @@ fn apply_makes_the_folder_what_the_copy_is_and_backs_it_up_first() {
 #[test]
 fn a_file_the_tidy_left_alone_is_not_written_again() {
     let fx = finished();
-    let old = NOW - 90 * 86_400_000;
+    let old = NOW - 90 * DAY_MS;
     touch(&fx.w.mem.join("who.md"), old);
     let md = || {
         std::fs::metadata(fx.w.mem.join("who.md"))

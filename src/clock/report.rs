@@ -12,6 +12,7 @@ use super::verdict::{self, capitalized, range_label, AgentSide, Findings, Verdic
 use crate::agents::Agents;
 use crate::config::Config;
 use crate::night::clock::{local_date, OffsetFn};
+use crate::util::DAY_MS;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -21,7 +22,6 @@ pub const MAX_WEEKS: i64 = 12;
 /// The window every hint is worked out from, whatever window the caller asked a report for: the
 /// board and the picker must say the same thing at the same moment.
 pub const HINT_WEEKS: i64 = 4;
-const DAY_MS: i64 = 86_400_000;
 const MIN_MS: i64 = 60_000;
 /// A hint about time since a break waits until it has been this long.
 const HINT_AFTER_MIN: i64 = 60;

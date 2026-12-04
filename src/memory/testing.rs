@@ -7,6 +7,8 @@
 use crate::agents::{MemoryLimit, MemoryStore};
 use std::path::Path;
 
+pub use crate::util::DAY_MS;
+
 /// A word that is in the text of every made-up memory and must never appear in an output.
 pub const CANARY: &str = "zebracanary";
 
@@ -99,7 +101,6 @@ pub fn strings(v: &serde_json::Value) -> Vec<String> {
 
 /// 4 December 2026, noon UTC: the "now" of the tests.
 pub const NOW: i64 = 1_796_385_600_000;
-pub const DAY_MS: i64 = 86_400_000;
 
 /// A Claude Code folder whose settings point at a memory folder, with an eye database.
 pub struct World {

@@ -72,7 +72,7 @@ fn seeded_world(seed: u64, worse: f64, per_hour: i64) -> World {
             let p = if (18..21).contains(&h) { worse } else { 0.08 };
             for i in 0..per_hour {
                 w.n += 1;
-                let ts = D0 + ((w.n + day_shift) % 20) * DAY + h * H + i * 1000;
+                let ts = D0 + ((w.n + day_shift) % 20) * DAY_MS + h * H + i * 1000;
                 put.execute(rusqlite::params![session, ts - 500, "end", 5])
                     .unwrap();
                 put.execute(rusqlite::params![session, ts, "prompt", 30])

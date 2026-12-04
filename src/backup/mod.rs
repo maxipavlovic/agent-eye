@@ -18,6 +18,7 @@ pub use restore::{
 use crate::archive::compress_file;
 use crate::config::{BackupCfg, Config};
 use crate::paths::Paths;
+use crate::util::DAY_MS;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use std::fs::{File, OpenOptions};
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// A daily snapshot is made when the newest one is older than this.
-const DAILY_EVERY_MS: i64 = 24 * 3600 * 1000;
+const DAILY_EVERY_MS: i64 = DAY_MS;
 
 /// A snapshot that was made.
 #[derive(Debug, Clone)]

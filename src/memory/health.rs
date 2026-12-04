@@ -7,9 +7,9 @@ use super::opens::Opens;
 use super::trend::{self, Reading, Trend};
 use super::{similar, OVERSIZED_BYTES, WINDOW_DAYS};
 use crate::agents::{MemoryLimit, MemoryStore, RecordedUse};
+use crate::util::DAY_MS;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-const DAY_MS: i64 = 86_400_000;
 /// How many of the last entries the report says the kinds of.
 pub const TAIL_ENTRIES: usize = 10;
 

@@ -11,14 +11,13 @@ use agent_eye::db::Db;
 use agent_eye::loose::{Probe, System};
 use agent_eye::paths::Paths;
 use agent_eye::usage::{day_of, limits, LimitWindow, PlanLimits};
-use agent_eye::util::now_ms;
+use agent_eye::util::{now_ms, DAY_MS};
 use rusqlite::params;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const DAY: i64 = 86_400_000;
 const MIN: i64 = 60_000;
 
 fn have(cmd: &str) -> bool {
@@ -179,7 +178,7 @@ impl World {
     /// One day of use of a session.
     fn usage(&self, sid: &str, days_ago: i64, model: &str, t: [i64; 4]) {
         // the eye under test runs with TZ=UTC, so its days are UTC days
-        let day = day_of(now_ms() - days_ago * DAY, &|_| 0);
+        let day = day_of(now_ms() - days_ago * DAY_MS, &|_| 0);
         let db = self.db();
         db.conn
             .execute(

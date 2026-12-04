@@ -27,13 +27,11 @@ use super::report::{commas, server_display};
 use crate::agents::{Agents, Carried, CarriedKind};
 use crate::db::Db;
 use crate::usage::day_of;
-use crate::util::fmt_tokens;
+use crate::util::{fmt_tokens, DAY_MS};
 use anyhow::Result;
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-
-const DAY_MS: i64 = 86_400_000;
 
 /// The sentence under the table's title that says what it is and where to switch things off.
 const HELP: &str = "What each agent loads into a session before you type. eye only reports it: switch things off in Claude Code with /doctor, and in the other agents in their config file.";

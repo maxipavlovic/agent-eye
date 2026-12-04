@@ -1,8 +1,8 @@
 use super::*;
+use crate::util::DAY_MS;
 
 const MIN: i64 = 60_000;
-const DAY: i64 = 86_400_000;
-const NOW: i64 = 20_800 * DAY;
+const NOW: i64 = 20_800 * DAY_MS;
 
 /// `n` prompts at `ts`, the first `c` of them corrections.
 fn prompts(ts: i64, n: usize, c: usize, pending: bool) -> Vec<Prompt> {
@@ -47,19 +47,19 @@ fn starting<'a>(out: &'a [String], prefix: &str) -> Option<&'a str> {
 
 #[test]
 fn the_average_reads_as_one_in_n_and_needs_a_hundred_prompts() {
-    let d = data(vec![prompts(NOW - DAY, 120, 20, false)]);
+    let d = data(vec![prompts(NOW - DAY_MS, 120, 20, false)]);
     assert_eq!(
         starting(&facts_of(&d, 4), "You correct"),
         Some("You correct about 1 in 6 prompts: 17 per 100 (20 of 120).")
     );
-    let few = data(vec![prompts(NOW - DAY, 99, 20, false)]);
+    let few = data(vec![prompts(NOW - DAY_MS, 99, 20, false)]);
     assert!(facts_of(&few, 4).is_empty());
-    let none = data(vec![prompts(NOW - DAY, 100, 0, false)]);
+    let none = data(vec![prompts(NOW - DAY_MS, 100, 0, false)]);
     assert_eq!(
         facts_of(&none, 4),
         ["None of your 100 prompts was a correction."]
     );
-    let most = data(vec![prompts(NOW - DAY, 100, 70, false)]);
+    let most = data(vec![prompts(NOW - DAY_MS, 100, 70, false)]);
     assert_eq!(
         facts_of(&most, 4),
         ["70 of every 100 prompts are corrections (70 of 100)."]
@@ -71,9 +71,9 @@ fn prompts_waiting_for_the_pass_are_left_out_of_every_rate() {
     // the earlier fortnight is judged at 20 per 100; the last one has 100 judged at 20 per 100 and
     // 300 still waiting, which counted as no corrections would read as a fall to 5
     let d = data(vec![
-        prompts(NOW - 20 * DAY, 200, 40, false),
-        prompts(NOW - 5 * DAY, 100, 20, false),
-        prompts(NOW - DAY, 300, 0, true),
+        prompts(NOW - 20 * DAY_MS, 200, 40, false),
+        prompts(NOW - 5 * DAY_MS, 100, 20, false),
+        prompts(NOW - DAY_MS, 300, 0, true),
     ]);
     let out = facts_of(&d, 4);
     assert_eq!(
@@ -91,10 +91,10 @@ fn a_day_the_pass_left_half_done_is_left_out_whole() {
     // the pass marks what its word filter drops as no correction before it asks about the rest; when
     // the asking fails, the day holds 80 such prompts and 20 possible corrections still waiting
     let d = data(vec![
-        prompts(NOW - 20 * DAY, 100, 20, false),
-        prompts(NOW - 5 * DAY, 100, 20, false),
-        prompts(NOW - DAY, 80, 0, false),
-        prompts(NOW - DAY + 1_000, 20, 0, true),
+        prompts(NOW - 20 * DAY_MS, 100, 20, false),
+        prompts(NOW - 5 * DAY_MS, 100, 20, false),
+        prompts(NOW - DAY_MS, 80, 0, false),
+        prompts(NOW - DAY_MS + 1_000, 20, 0, true),
     ]);
     assert_eq!(
         starting(&facts_of(&d, 4), "You correct"),
@@ -120,8 +120,8 @@ fn a_day_the_pass_left_half_done_is_left_out_whole() {
 fn the_later_half_of_the_window_is_set_against_the_earlier_half() {
     let at = |recent: usize| {
         data(vec![
-            prompts(NOW - 20 * DAY, 200, 40, false),
-            prompts(NOW - 3 * DAY, 200, recent, false),
+            prompts(NOW - 20 * DAY_MS, 200, 40, false),
+            prompts(NOW - 3 * DAY_MS, 200, recent, false),
         ])
     };
     assert_eq!(
@@ -140,8 +140,8 @@ fn the_later_half_of_the_window_is_set_against_the_earlier_half() {
     assert_eq!(starting(&facts_of(&at(20), 1), "Last"), None);
     // a gap that chance makes often is not called a change: 9 against 14 in 100 each
     let noise = data(vec![
-        prompts(NOW - 20 * DAY, 100, 14, false),
-        prompts(NOW - 3 * DAY, 100, 9, false),
+        prompts(NOW - 20 * DAY_MS, 100, 14, false),
+        prompts(NOW - 3 * DAY_MS, 100, 9, false),
     ]);
     assert_eq!(
         starting(&facts_of(&noise, 4), "Last"),
@@ -149,15 +149,15 @@ fn the_later_half_of_the_window_is_set_against_the_earlier_half() {
     );
     // a half under a hundred prompts says nothing
     let thin = data(vec![
-        prompts(NOW - 20 * DAY, 99, 20, false),
-        prompts(NOW - 3 * DAY, 200, 20, false),
+        prompts(NOW - 20 * DAY_MS, 99, 20, false),
+        prompts(NOW - 3 * DAY_MS, 200, 20, false),
     ]);
     assert_eq!(starting(&facts_of(&thin, 4), "Last"), None);
 }
 
 #[test]
 fn breaks_are_said_to_help_only_when_the_difference_is_more_than_chance() {
-    let brk = NOW - 3 * DAY;
+    let brk = NOW - 3 * DAY_MS;
     let with = |later: usize| {
         let d = data(vec![
             prompts(brk + 10 * MIN, 200, 20, false),
@@ -190,8 +190,8 @@ fn breaks_are_said_to_help_only_when_the_difference_is_more_than_chance() {
 
 #[test]
 fn with_corrections_not_judged_only_the_stops_are_given() {
-    let mut d = data(vec![prompts(NOW - DAY, 300, 30, false)]);
-    d.interrupts = (0..10).map(|i| NOW - DAY + i).collect();
+    let mut d = data(vec![prompts(NOW - DAY_MS, 300, 30, false)]);
+    d.interrupts = (0..10).map(|i| NOW - DAY_MS + i).collect();
     let out = facts(&Inputs {
         data: &d,
         judged: false,

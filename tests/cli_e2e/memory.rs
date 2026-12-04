@@ -33,7 +33,7 @@ fn with_memory(w: &World) -> PathBuf {
     let project = w.root.join("claude/projects/-work-app");
     std::fs::create_dir_all(&project).unwrap();
     let at = |ago: i64| {
-        jiff::Timestamp::from_millisecond(now_ms() - ago * DAY)
+        jiff::Timestamp::from_millisecond(now_ms() - ago * DAY_MS)
             .unwrap()
             .to_string()
     };

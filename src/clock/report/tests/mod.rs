@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::claude::Claude;
 use crate::clock::verdict::Kind;
 use crate::db::Db;
+use crate::util::DAY_MS;
 use std::sync::Arc;
 
 mod hint;
@@ -11,13 +12,11 @@ mod verdict;
 
 const H: i64 = 3_600_000;
 
-const DAY: i64 = 86_400_000;
-
 /// 2026-11-10 00:00 UTC.
-const D0: i64 = 20_767 * DAY;
+const D0: i64 = 20_767 * DAY_MS;
 
 /// Three weeks on, at 19:30, so a four-week window holds all of the days seeded.
-const NOW: i64 = D0 + 21 * DAY + 19 * H + 30 * 60_000;
+const NOW: i64 = D0 + 21 * DAY_MS + 19 * H + 30 * 60_000;
 
 fn utc(_: i64) -> i64 {
     0
@@ -52,7 +51,7 @@ impl World {
     fn hour(&mut self, h: i64, prompts: i64, corrections: i64, think: i64) {
         for i in 0..prompts {
             self.n += 1;
-            let ts = D0 + (self.n % 20) * DAY + h * H + i * 1000;
+            let ts = D0 + (self.n % 20) * DAY_MS + h * H + i * 1000;
             self.turn(ts - 500, "end", 5);
             self.turn(ts, "prompt", 30);
             // the pass stores a verdict for every prompt it judged, `no` as well as `yes`

@@ -25,6 +25,7 @@ use crate::gates::{self, Purpose};
 use crate::model::Session;
 use crate::paths::Paths;
 use crate::summarize::mask_secrets;
+use crate::util::DAY_MS;
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -41,7 +42,6 @@ pub const NIGHTLY_CHARS: usize = 3_000_000;
 /// each.
 pub const CALL_CHARS: usize = 450_000;
 const TIMEOUT: Duration = Duration::from_secs(20 * 60);
-const DAY_MS: i64 = 86_400_000;
 
 /// What a pass did.
 #[derive(Debug, Default, PartialEq, Eq)]

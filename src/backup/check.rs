@@ -5,11 +5,11 @@ use super::restore::quick_check;
 use crate::agents::Check;
 use crate::config::Config;
 use crate::paths::Paths;
-use crate::util::{age, AgeStyle};
+use crate::util::{age, AgeStyle, DAY_MS};
 use rusqlite::{Connection, OpenFlags};
 
 /// Automatic snapshots that are older than this are worth a warning.
-const STALE_MS: i64 = 3 * 24 * 3600 * 1000;
+const STALE_MS: i64 = 3 * DAY_MS;
 
 /// Snapshots (count, size, newest), the mirror, and the integrity of the live database. Changes
 /// nothing.

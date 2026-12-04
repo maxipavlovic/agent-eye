@@ -57,7 +57,7 @@ pub(super) async fn api_remind(
 mod tests {
     use crate::ideas::{self, NewIdea};
     use crate::server::test_support::*;
-    use crate::util::now_ms;
+    use crate::util::{now_ms, DAY_MS};
     use axum::http::StatusCode;
     use serde_json::json;
 
@@ -148,7 +148,7 @@ mod tests {
         e.db.conn
             .execute(
                 "UPDATE session SET remind_at=?1 WHERE id='cccccccc-3'",
-                [now + 86_400_000],
+                [now + DAY_MS],
             )
             .unwrap();
         let (_, b) = call(&e, req("GET", "/api/board", None)).await;

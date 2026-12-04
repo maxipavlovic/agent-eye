@@ -5,13 +5,12 @@
 use super::{day_of, limits, prices, PlanLimits};
 use crate::agents::Agents;
 use crate::config::UsageCfg;
-use crate::util::{fmt_tokens, home_rel};
+use crate::util::{fmt_tokens, home_rel, DAY_MS};
 use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const DAY_MS: i64 = 86_400_000;
 /// The trend covers this many weeks, ending today.
 pub const TREND_WEEKS: i64 = 4;
 

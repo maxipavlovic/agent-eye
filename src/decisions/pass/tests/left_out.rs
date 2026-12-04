@@ -1,6 +1,7 @@
 //! The sessions a pass leaves out, and the one that tidied memory.
 
 use super::*;
+use crate::util::DAY_MS;
 
 #[test]
 fn the_sessions_a_pass_leaves_out() {
@@ -49,7 +50,7 @@ fn the_sessions_a_pass_leaves_out() {
     set("UPDATE session SET kind='history_only' WHERE id=?1", 0);
     assert!(due(&e).is_empty());
     set("UPDATE session SET kind=NULL WHERE id=?1", 0);
-    let at = |weeks: i64, days: i64| START + weeks * 7 * DAY + days * DAY;
+    let at = |weeks: i64, days: i64| START + weeks * 7 * DAY_MS + days * DAY_MS;
     let on = |e: &Env, now: i64| candidates(&e.db, &e.cfg, &e.agents(), now).unwrap().len();
     assert_eq!(
         on(&e, at(LOOKBACK_WEEKS, 0)),

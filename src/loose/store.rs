@@ -2,13 +2,14 @@
 
 use super::{Kind, LooseEnd};
 use crate::db::Db;
+use crate::util::DAY_MS;
 use anyhow::{bail, Result};
 use rusqlite::{params, TransactionBehavior};
 use std::collections::HashMap;
 
 /// How long an ignored key is remembered after the thing was last seen is not tracked: a key
 /// that nobody ignored for this long is dropped, so the table does not grow for ever.
-const IGNORE_KEEP_MS: i64 = 90 * 86_400_000;
+const IGNORE_KEEP_MS: i64 = 90 * DAY_MS;
 
 /// Replace the stored results with `items`, in one transaction.
 pub fn replace(db: &Db, items: &[LooseEnd], now: i64) -> Result<()> {

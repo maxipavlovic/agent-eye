@@ -2,6 +2,7 @@ use super::*;
 use crate::agents::RecordedUse;
 use crate::memory::health::{CutEntry, Loaded, OpenUse};
 use crate::memory::testing::{strings, CANARY, LIMIT, NOW};
+use crate::util::DAY_MS;
 
 fn say() -> Say<'static> {
     Say {
@@ -45,7 +46,7 @@ fn health() -> Health {
             opened: 104,
             used: vec![],
             never: names("never", 28),
-            last: Some(NOW - 86_400_000),
+            last: Some(NOW - DAY_MS),
         }),
         recorded: None,
         stale: Some(vec![]),

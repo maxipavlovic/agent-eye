@@ -6,7 +6,7 @@ use crate::agents::Agents;
 use crate::config::Config;
 use crate::db::Db;
 use crate::platform::procs::Proc;
-use crate::util::{age, home_rel, AgeStyle};
+use crate::util::{age, home_rel, AgeStyle, DAY_MS};
 use crate::worked;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -40,7 +40,7 @@ pub struct Input {
 
 /// Read the sessions active in the last `[loose] days` and their hours.
 pub fn load(db: &Db, cfg: &Config, _agents: &Agents, now: i64) -> Result<Input> {
-    let since = now - i64::from(cfg.loose.days) * 86_400_000;
+    let since = now - i64::from(cfg.loose.days) * DAY_MS;
     let mut st = db.conn.prepare(
         "SELECT id, cwd, repo_root, COALESCE(last_activity_at,0), live_status IS NOT NULL
          FROM session WHERE last_activity_at >= ?1 AND kind IS NOT 'history_only'",

@@ -201,7 +201,7 @@ fn stored(w: &World, id: &str) {
         status,
         at,
     };
-    let day = 86_400_000;
+    let day = agent_eye::util::DAY_MS;
     let base = 1_793_000_000_000;
     put(
         &w.db().conn,

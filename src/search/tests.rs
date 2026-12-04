@@ -1,7 +1,7 @@
 use super::*;
+use crate::util::DAY_MS;
 use rusqlite::params;
 
-const DAY_MS: i64 = 24 * 3600 * 1000;
 const NOW: i64 = 100 * DAY_MS;
 
 /// A session last active `days` ago: its title, summary (`recap`, searched as `extra`) and prompts.

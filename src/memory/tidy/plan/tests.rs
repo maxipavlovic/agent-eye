@@ -2,6 +2,7 @@ use super::*;
 use crate::memory::testing::{store, write_store, World, CANARY, NOW};
 use crate::memory::tidy::testing::Fx;
 use crate::night;
+use crate::util::DAY_MS;
 use std::sync::Arc;
 
 fn cfg() -> Config {
@@ -179,7 +180,7 @@ fn prepare_copies_the_store_and_leaves_the_real_one_exactly_as_it_was() {
     );
     std::fs::create_dir_all(w.mem.join(".git")).unwrap();
     std::fs::write(w.mem.join(".git/HEAD"), "x").unwrap();
-    crate::memory::testing::touch(&w.mem.join("a.md"), NOW - 40 * 86_400_000);
+    crate::memory::testing::touch(&w.mem.join("a.md"), NOW - 40 * DAY_MS);
     let before = Fx::snapshot(&w.mem);
     let when = std::fs::metadata(w.mem.join("a.md"))
         .unwrap()

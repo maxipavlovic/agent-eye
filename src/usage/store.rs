@@ -79,8 +79,9 @@ pub fn mark_unreadable(tx: &Connection, sid: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::db::Db;
+    use crate::util::DAY_MS;
 
-    const D0: i64 = 20_000 * 86_400_000;
+    const D0: i64 = 20_000 * DAY_MS;
 
     fn msg(ts: i64, model: &str, i: i64) -> UsageMsg {
         UsageMsg {

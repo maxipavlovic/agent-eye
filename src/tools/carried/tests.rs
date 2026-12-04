@@ -1,13 +1,13 @@
 use super::*;
 use crate::config::Config;
 use crate::gates::{self, Purpose};
+use crate::util::DAY_MS;
 use rusqlite::params;
 use std::fs;
 use std::path::Path;
 
 /// 2026-11-20 12:00 UTC.
 const NOW: i64 = 1_795_176_000_000;
-const DAY: i64 = 86_400_000;
 
 fn offset(_: i64) -> i64 {
     0
@@ -32,7 +32,7 @@ fn session(db: &Db, id: &str, agent: &str, cwd: &str, days_ago: i64) {
         .execute(
             "INSERT INTO session(id, agent, cwd, first_prompt, prompt_count, last_activity_at)
              VALUES(?1,?2,?3,'build it',5,?4)",
-            params![id, agent, cwd, NOW - days_ago * DAY],
+            params![id, agent, cwd, NOW - days_ago * DAY_MS],
         )
         .unwrap();
 }
@@ -61,7 +61,7 @@ fn call(db: &Db, sid: &str, tool: &str, sub: i64) {
 
 fn rows(db: &Db, cfg: &Config, days: i64) -> Vec<Row> {
     let left_out = gates::left_out(db, cfg, Purpose::Counts).unwrap();
-    let from = day_of(NOW - (days - 1) * DAY, &offset);
+    let from = day_of(NOW - (days - 1) * DAY_MS, &offset);
     let to = day_of(NOW, &offset);
     let agents = crate::agents::enabled(cfg);
     build(db, &agents, days, (&from, &to), NOW, &offset, &left_out).unwrap()
@@ -361,7 +361,7 @@ fn sessions_your_lists_leave_out_are_in_no_row() {
     db.conn
         .execute(
             "UPDATE session SET last_activity_at=?1 WHERE id='c'",
-            [NOW - 40 * DAY],
+            [NOW - 40 * DAY_MS],
         )
         .unwrap();
     // the session that is left made a call of its own, so the agent's calls are in the window
@@ -378,7 +378,10 @@ fn sessions_your_lists_leave_out_are_in_no_row() {
 fn a_window_without_sessions_has_no_rows_for_what_sessions_listed() {
     let (db, home) = servers();
     db.conn
-        .execute("UPDATE session SET last_activity_at=?1", [NOW - 90 * DAY])
+        .execute(
+            "UPDATE session SET last_activity_at=?1",
+            [NOW - 90 * DAY_MS],
+        )
         .unwrap();
     assert!(rows(&db, &cfg(&[("claude", home.path())]), 30).is_empty());
 }
@@ -613,7 +616,7 @@ fn the_memory_rows_are_worked_out_as_of_the_windows_now_not_the_clock_on_the_wal
     let (claude, _) = claude_with_memory(12);
     session_in(&db, "a", "-work-app", 1);
     for i in 0..7i64 {
-        let day = day_of(NOW - (9 - i) * DAY, &offset);
+        let day = day_of(NOW - (9 - i) * DAY_MS, &offset);
         db.conn
             .execute(
                 "INSERT INTO memory_day(day, agent, store, lines, bytes, files) VALUES(?1,'claude','memory index',?2,?3,12)",
@@ -630,7 +633,7 @@ fn the_memory_rows_are_worked_out_as_of_the_windows_now_not_the_clock_on_the_wal
 
 /// The first moment of the window's first local day: the UTC time of its local midnight.
 fn first_local_day_start(zone: &dyn Fn(i64) -> i64) -> i64 {
-    let day = day_of(NOW - 6 * DAY, zone);
+    let day = day_of(NOW - 6 * DAY_MS, zone);
     let utc = crate::util::iso_to_ms(&format!("{day}T00:00:00.000Z")).unwrap();
     utc - zone(utc)
 }
@@ -656,7 +659,7 @@ fn only_sessions_near_the_window_are_read_and_the_first_local_day_is_kept_in_eve
     let home = empty_home();
     let c = cfg(&[("claude", home.path())]);
     let agents = crate::agents::enabled(&c);
-    let (from, to) = (day_of(NOW - 6 * DAY, &east), day_of(NOW, &east));
+    let (from, to) = (day_of(NOW - 6 * DAY_MS, &east), day_of(NOW, &east));
     let left_out = gates::left_out(&db, &c, Purpose::Counts).unwrap();
     let r = build(&db, &agents, 7, (&from, &to), NOW, &east, &left_out).unwrap();
     let slack = row(&r, "claude", "mcp", "Slack");

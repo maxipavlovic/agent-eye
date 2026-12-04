@@ -155,7 +155,7 @@ fn usage_refuses_a_bad_group_a_bad_day_count_and_clashing_flags() {
 
 /// One day of one tool of a session, as the eye under test (TZ=UTC) would have counted it.
 fn tool_day(w: &World, sid: &str, days_ago: i64, tool: &str, sub: i64, n: [i64; 6]) {
-    let day = day_of(now_ms() - days_ago * DAY, &|_| 0);
+    let day = day_of(now_ms() - days_ago * DAY_MS, &|_| 0);
     let db = w.db();
     db.conn
         .execute(
@@ -349,7 +349,7 @@ fn usage_by_tool_leaves_out_hidden_sessions_and_says_so_when_there_is_nothing() 
 /// One day of one program of a session: the lines that used it, and those where it started a
 /// command.
 fn program_day(w: &World, sid: &str, days_ago: i64, program: &str, lines: i64, starts: i64) {
-    let day = day_of(now_ms() - days_ago * DAY, &|_| 0);
+    let day = day_of(now_ms() - days_ago * DAY_MS, &|_| 0);
     w.db()
         .conn
         .execute(

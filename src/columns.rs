@@ -1,8 +1,9 @@
 use crate::activity::{self, DIALOG};
 use crate::model::{AiStatus, Column, Session};
 use crate::quiet::Quiet;
+use crate::util::DAY_MS;
 
-const SEVEN_DAYS_MS: i64 = 7 * 24 * 3600 * 1000;
+const SEVEN_DAYS_MS: i64 = 7 * DAY_MS;
 
 /// Everything the column rules look at.
 #[derive(Debug, Clone)]

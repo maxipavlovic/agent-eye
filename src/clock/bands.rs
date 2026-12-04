@@ -4,11 +4,11 @@
 
 use super::signals::{Call, Data, Prompt};
 use crate::night::clock::OffsetFn;
+use crate::util::DAY_MS;
 use serde::Serialize;
 use std::collections::HashMap;
 
 const HOUR_MS: i64 = 3_600_000;
-const DAY_MS: i64 = 86_400_000;
 const MIN_MS: i64 = 60_000;
 
 /// An hour needs this many prompts before its rate counts.

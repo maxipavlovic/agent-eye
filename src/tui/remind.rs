@@ -7,6 +7,7 @@ use crate::ideas;
 use crate::model::Column;
 use crate::pick::{Kind, Row};
 use crate::remind::{self, notices, Target};
+use crate::util::DAY_MS;
 use anyhow::{Context, Result};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -51,7 +52,7 @@ pub(super) fn chip(r: &Row, now: i64) -> Option<String> {
     if rem.due {
         return Some("⏰ due".into());
     }
-    (rem.at - now <= remind::SOON_DAYS * 86_400_000)
+    (rem.at - now <= remind::SOON_DAYS * DAY_MS)
         .then(|| format!("⏰ {}", remind::label(rem.at, now)))
 }
 

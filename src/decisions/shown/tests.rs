@@ -1,9 +1,9 @@
 use super::*;
 use crate::agents::AskedStatus;
 use crate::decisions::items::{Kind, Status};
+use crate::util::DAY_MS;
 
 const NOW: i64 = 1795003200000; // noon UTC on 18 Nov 2026
-const DAY: i64 = 86_400_000;
 
 fn item(key: &str, text: &str, status: Status, days_ago: i64) -> Item {
     Item {
@@ -12,7 +12,7 @@ fn item(key: &str, text: &str, status: Status, days_ago: i64) -> Item {
         text: text.into(),
         quote: format!("quote of {key}"),
         status,
-        at: NOW - days_ago * DAY,
+        at: NOW - days_ago * DAY_MS,
     }
 }
 

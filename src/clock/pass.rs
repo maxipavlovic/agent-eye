@@ -12,12 +12,12 @@ use crate::config::Config;
 use crate::conversation;
 use crate::db::Db;
 use crate::paths::Paths;
+use crate::util::DAY_MS;
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Most exchanges sent in one pass.
 pub const NIGHTLY_MAX: usize = 300;
-const DAY_MS: i64 = 86_400_000;
 
 /// What a pass did.
 #[derive(Debug, Default, PartialEq, Eq)]

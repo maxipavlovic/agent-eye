@@ -2,10 +2,10 @@ use super::*;
 use crate::agents::Asked;
 use crate::asked::store::record;
 use crate::decisions::items::{Kind, Status};
+use crate::util::DAY_MS;
 use std::path::Path;
 
 const NOW: i64 = 1795003200000; // noon UTC on 18 Nov 2026, so the same day in nearly every zone
-const DAY: i64 = 86_400_000;
 
 fn cfg() -> Config {
     Config::parse("").unwrap()
@@ -23,7 +23,7 @@ fn session(db: &Db, id: &str, cwd: &str, title: &str, origin: &str) {
 }
 
 fn question(key: &str, text: &str, status: AskedStatus, answer: &[&str], days_ago: i64) -> Asked {
-    let at = NOW - days_ago * DAY;
+    let at = NOW - days_ago * DAY_MS;
     Asked {
         key: key.into(),
         ts: at - 1_000,
@@ -392,7 +392,7 @@ fn a_session_with_no_folder_belongs_to_other_and_is_in_every_search() {
 fn found() -> Db {
     use items::{put, Item};
     let db = world();
-    let at = |days: i64| NOW - days * DAY;
+    let at = |days: i64| NOW - days * DAY_MS;
     let item = |kind, key: &str, text: &str, status, quote: &str, days: i64| Item {
         kind,
         key: key.into(),

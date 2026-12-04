@@ -251,7 +251,7 @@ fn a_decisions_run_asks_codex_for_medium_effort_and_its_model_must_be_one_that_p
         Codex::new(w.dir.clone()).with_executable(&exe.to_string_lossy()),
     )]);
     let last = w.session(A).last_activity_at.unwrap();
-    let now = last + 86_400_000;
+    let now = last + agent_eye::util::DAY_MS;
     let run = |cfg: &Config| {
         agent_eye::decisions::pass::run(&w.db, &w.paths, cfg, &agents, now, &mut |_| {}).unwrap()
     };

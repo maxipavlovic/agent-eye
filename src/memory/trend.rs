@@ -9,10 +9,10 @@
 use super::{TREND_DAYS, TREND_MIN_DAYS};
 use crate::agents::MemoryLimit;
 use crate::db::Db;
+use crate::util::DAY_MS;
 use anyhow::Result;
 use rusqlite::params;
 
-const DAY_MS: i64 = 86_400_000;
 /// A reading this much smaller than the one before is a trim, in percent.
 const TRIM_PERCENT: i64 = 5;
 

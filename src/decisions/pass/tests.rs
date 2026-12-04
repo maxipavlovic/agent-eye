@@ -9,6 +9,7 @@ use crate::agents::{
     ParseOpts, StartPlan, StartRequest, TailItem, Transcript,
 };
 use crate::conversation::Message;
+use crate::util::DAY_MS;
 use items::Status;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -17,8 +18,7 @@ use std::sync::{Arc, Mutex};
 /// 10:00 on 2 Nov 2026, when every transcript here starts, one message a minute.
 const START: i64 = 1_793_613_600_000;
 const MINUTE: i64 = 60_000;
-const DAY: i64 = 86_400_000;
-const NOW: i64 = START + 2 * DAY;
+const NOW: i64 = START + 2 * DAY_MS;
 
 /// What the stub was asked: the model, the effort and the whole input.
 type Calls = Arc<Mutex<Vec<(String, Effort, String)>>>;

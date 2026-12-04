@@ -15,6 +15,7 @@ use agent_eye::archive;
 use agent_eye::config::Config;
 use agent_eye::scan::scan;
 use agent_eye::usage::{backfill, day_of, limits};
+use agent_eye::util::DAY_MS;
 use agent_eye::worked::summary::local_offset_ms;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -218,7 +219,7 @@ fn day(iso_ms: i64) -> String {
 
 /// 2026-11-01T12:00:00Z and 2026-11-02T12:00:00Z in Unix ms.
 const D1: i64 = 1_793_534_400_000;
-const D2: i64 = D1 + 86_400_000;
+const D2: i64 = D1 + DAY_MS;
 
 #[test]
 fn a_session_is_counted_by_day_and_model_with_its_sub_agents() {

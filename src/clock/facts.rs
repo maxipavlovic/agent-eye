@@ -9,11 +9,12 @@
 use super::bands::{self, rate, Band};
 use super::signals::{Data, Prompt};
 use crate::night::clock::{day_number, OffsetFn};
+use crate::util::DAY_MS;
 use std::collections::HashSet;
 
 /// A fact needs this many prompts behind each number it gives.
 pub const MIN_PROMPTS: i64 = 100;
-const WEEK_MS: i64 = 7 * 86_400_000;
+const WEEK_MS: i64 = 7 * DAY_MS;
 
 /// What the facts are worked out from.
 pub struct Inputs<'a> {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::util::DAY_MS;
 
 #[test]
 fn an_idea_row_knows_its_folder_from_the_load_and_a_session_row_asks_nothing() {
@@ -95,8 +96,7 @@ fn a_session_folder_with_control_characters_is_not_launched() {
     assert!(format!("{err}").contains("control characters"), "{err}");
 }
 
-const NOW: i64 = 100 * DAY;
-const DAY: i64 = 24 * 3600 * 1000;
+const NOW: i64 = 100 * DAY_MS;
 
 fn idx() -> Index {
     Index {
@@ -182,7 +182,7 @@ fn closest_title_then_newest_and_status_does_not_matter() {
 fn an_old_title_match_beats_a_fresh_body_match() {
     let i = Index {
         rows: vec![
-            row("old", "Catalog", Column::Done, NOW - 300 * DAY),
+            row("old", "Catalog", Column::Done, NOW - 300 * DAY_MS),
             row("fresh", "Alpha", Column::NeedsYou, NOW),
         ],
     };

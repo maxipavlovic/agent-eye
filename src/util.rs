@@ -4,6 +4,9 @@ use jiff::{
     Timestamp, ZonedDateTime,
 };
 
+/// One day in Unix ms, for the arithmetic of windows and ages.
+pub const DAY_MS: i64 = 86_400_000;
+
 /// Is `p` in one of the system's temp and scratch folders (`/tmp`, `/var/tmp`, the per-user temp folder;
 /// Claude Code's scratchpads live there)?
 pub fn is_temp_folder(p: &str) -> bool {
