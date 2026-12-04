@@ -474,7 +474,7 @@ a.btn { display: inline-block; text-decoration: none; }
   .conn.live, .conn.fixture { display: none; }
   .gridview .side { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
   .pagewrap { width: 100vw; border-left: 0; box-shadow: none; }
-  .page { padding: 64px 22px 48px; }
+  .page { padding: calc(64px - var(--esc-band)) 22px 48px; }
   .dh { padding-right: 0; }
   .page .x, .page .ptop { top: 12px; right: 14px; }
   .toasts { right: 16px; bottom: 16px; left: 16px; justify-items: stretch; }

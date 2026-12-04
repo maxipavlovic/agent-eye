@@ -3,7 +3,7 @@
 // configs for (the carried list).
 import type { Page } from '@playwright/test';
 import { demoTools } from '../../face/src/data/toolsSample';
-import { answerTools, expect, test } from '../support';
+import { answerTools, escMeets, expect, test } from '../support';
 
 const openTools = async (board: Page) => {
   await board.getByRole('button', { name: 'USAGE' }).click();
@@ -135,24 +135,44 @@ test.describe('on a touch screen', () => {
   });
 });
 
-// The words of the view's own text (the table, the bars, the sentences and the tables behind them) are at least 14 px at
-// any width, where the chart rule is 12 px on screen. The look's labels (buttons, headings, the +N MORE link) set their
-// own size, so they are left out. Nothing pushes the panel sideways, and the controls of the panel stay in view.
-for (const width of [360, 1000, 1440]) {
+// The words of the view's own text (the table, the bars, the sentences, the agent's name and the tables behind them) are at
+// least 14.5 px at every width, in both looks, where the chart rule is 12 px on screen, and no capitals in the muted colour
+// are left. The look's controls (buttons, the +N MORE link) and its section headings set their own size, so they are left
+// out. Nothing pushes the panel sideways, and the controls of the panel stay in view.
+const OWN_TEXT = '.tvtab *, .tvbars *, .tvcols *, .tvhelp, .tvline, .tvagent h5, .ctable *';
+for (const width of [360, 760, 1000, 1440]) {
   test.describe(`the TOOLS view at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('its text is at least 14 px and it never scrolls sideways', async ({ board }) => {
+    test('its text is at least 14.5 px with no muted capitals, and it never scrolls sideways', async ({ board }) => {
       await answerTools(board, demoTools(7));
       const panel = await openTools(board);
       await panel.locator('.tvagent').first().getByRole('button', { name: /Slack/ }).click();
-      const small = await panel.locator('.tvtab *, .tvbars *, .tvcols *, .tvhelp, .tvline').evaluateAll((els) => els.flatMap((el) => {
-        if (el.closest('.lnk')) return [];
-        const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== '');
-        const size = Number.parseFloat(getComputedStyle(el).fontSize);
-        return own && size < 14 && getComputedStyle(el).visibility !== 'hidden' && el.getBoundingClientRect().width > 1 ? [`${el.textContent!.trim().slice(0, 30)} ${size}px`] : [];
-      }));
-      expect(small).toEqual([]);
+      const read = () => panel.locator(OWN_TEXT).evaluateAll((els) => {
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--mute)';
+        document.body.append(probe);
+        const mute = getComputedStyle(probe).color;
+        probe.remove();
+        return els.flatMap((el) => {
+          if (el.closest('.lnk')) return [];
+          const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== '');
+          const css = getComputedStyle(el);
+          const size = Number.parseFloat(css.fontSize);
+          const text = el.textContent!.trim();
+          const caps = css.textTransform === 'uppercase' || (/[A-Z]{2}/.test(text) && text === text.toUpperCase());
+          if (!own || css.visibility === 'hidden' || el.getBoundingClientRect().width <= 1) return [];
+          return [...(size < 14.5 ? [`${text.slice(0, 30)} ${size}px`] : []), ...(caps && css.color === mute ? [`${text.slice(0, 30)} is muted capitals`] : [])];
+        });
+      });
+      expect(await read()).toEqual([]);
+      // the numbers behind the bars are text too
+      await panel.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(panel.locator('.ctable').first()).toBeVisible();
+      expect(await read()).toEqual([]);
+      // "not reported" fits its cell
+      const spill = await panel.locator('.tvnum.nr, .ctable td.nr').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      expect(spill).toEqual([]);
       const wide = await panel.locator('.page').evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(wide).toBeLessThanOrEqual(0);
       const out = await panel.locator('.acts button').evaluateAll((els) => els.flatMap((el) => {
@@ -160,6 +180,33 @@ for (const width of [360, 1000, 1440]) {
         return r.left < 0 || r.right > window.innerWidth ? [`${el.textContent} ${Math.round(r.left)}-${Math.round(r.right)}`] : [];
       }));
       expect(out).toEqual([]);
+    });
+  });
+}
+
+// The ESC button stays at the panel's top right while the panel scrolls. Scrolled from top to bottom, it never meets a
+// control or a row: at 360 px (the whole screen) and 760 px the scroll area starts under the button's row, and wider the
+// panel keeps a margin as wide as the button. The TOOLS view, the cost view and HOURS share the panel.
+for (const width of [360, 760, 1000, 1440]) {
+  test.describe(`the ESC button on USAGE and HOURS at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('never covers a button or a row of the TOOLS view, however far it is scrolled', async ({ board }) => {
+      await answerTools(board, demoTools(7));
+      const panel = await openTools(board);
+      await panel.locator('.tvagent').first().getByRole('button', { name: /Slack/ }).click();
+      expect(await escMeets(board, '.page.usage')).toEqual([]);
+      await panel.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(panel.locator('.ctable').first()).toBeVisible();
+      expect(await escMeets(board, '.page.usage')).toEqual([]);
+    });
+
+    test('never covers a button of the cost view', async ({ board }) => {
+      await board.getByRole('button', { name: 'USAGE' }).click();
+      const panel = board.getByRole('complementary', { name: 'Usage' });
+      await expect(panel.getByRole('heading', { name: /BY PROJECT/ })).toBeVisible();
+      await panel.getByRole('button', { name: 'TABLE' }).first().click();
+      expect(await escMeets(board, '.page.usage')).toEqual([]);
     });
   });
 }

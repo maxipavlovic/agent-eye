@@ -84,7 +84,7 @@ function BarList({ items, heads, label }: { items: BarItem[]; heads: string[]; l
 function CallsTable({ tools, agent, name, outcomes }: { tools: ToolsTool[]; agent: string; name: string; outcomes: ToolOutcomeName[] }) {
   return (
     <div class="tvscroll" role="region" aria-label={`Calls by tool, ${name}, as a table`} tabIndex={0}>
-      <table class="ctable">
+      <table class="ctable tvtable">
         <caption>Calls by tool, {name}</caption>
         <thead><tr><th>Tool</th><th>Calls</th><th>Failed</th><th>Blocked</th><th>Declined</th><th title="Stopped by you at the prompt">Stopped</th><th title="Calls to a tool that does not exist">Unknown</th></tr></thead>
         <tbody>
@@ -107,13 +107,13 @@ function CallsTable({ tools, agent, name, outcomes }: { tools: ToolsTool[]; agen
 function ProgramsTable({ r }: { r: ToolsReport }) {
   return (
     <>
-      <table class="ctable">
+      <table class="ctable tvtable">
         <caption>Programs that start commands</caption>
         <thead><tr><th>Program</th><th>Starts</th><th>Lines</th></tr></thead>
         <tbody>{r.programs.map((p) => <tr key={p.program}><th scope="row">{p.program}</th><td>{count(p.starts)}</td><td>{count(p.lines)}</td></tr>)}</tbody>
       </table>
       {r.filters.programs.length > 0 && (
-        <table class="ctable">
+        <table class="ctable tvtable">
           <caption>Used as filters after a pipe</caption>
           <thead><tr><th>Program</th><th>Lines</th></tr></thead>
           <tbody>{r.filters.programs.map((p) => <tr key={p.program}><th scope="row">{p.program}</th><td>{count(p.piped)}</td></tr>)}</tbody>

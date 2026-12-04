@@ -157,6 +157,31 @@ export async function settled(p: Page) {
   }
 }
 
+/**
+ * Scroll the panel `scroller` (a `.page`) from top to bottom, 40 px at a time, and name every control and row the ESC button's
+ * box meets on the way. Only what the scroll area shows counts, so what the panel clips under its top band is not met. An empty
+ * list means the button never covers anything.
+ */
+export function escMeets(p: Page, scroller: string): Promise<string[]> {
+  return p.locator(scroller).evaluate((page) => {
+    const esc = page.querySelector(':scope > .x')!.getBoundingClientRect();
+    const box = page.getBoundingClientRect();
+    const shown = { left: box.left + page.clientLeft, top: box.top + page.clientTop, right: box.left + page.clientLeft + page.clientWidth, bottom: box.top + page.clientTop + page.clientHeight };
+    const met = new Set<string>();
+    for (let y = 0; y <= page.scrollHeight; y += 40) {
+      page.scrollTop = y;
+      for (const el of page.querySelectorAll('button:not(.x), a[href], input, select, textarea, .tvrow, .tvc, tr')) {
+        if (el.closest('.x')) continue;
+        const r = el.getBoundingClientRect();
+        const w = Math.min(r.right, shown.right, esc.right) - Math.max(r.left, shown.left, esc.left);
+        const h = Math.min(r.bottom, shown.bottom, esc.bottom) - Math.max(r.top, shown.top, esc.top);
+        if (w > 1 && h > 1) met.add(`at ${Math.round(page.scrollTop)} px: ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)} (${el.tagName.toLowerCase()}.${el.className})`);
+      }
+    }
+    return [...met].slice(0, 10);
+  });
+}
+
 /** A card on the board by part of its title. */
 export const card = (p: Page, title: RegExp | string) => p.getByRole('button', { name: title }).first();
 

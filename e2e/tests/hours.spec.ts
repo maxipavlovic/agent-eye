@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { demoClock, emptyClock } from '../../face/src/data/clockSample';
 import { hintClock, tooFewClock } from '../../face/src/data/clockStates';
-import { answerClock, expect, settled, test } from '../support';
+import { answerClock, escMeets, expect, settled, test } from '../support';
 
 test.describe('hours', () => {
   test('data: the verdict, the diagram and a tooltip per hour', async ({ board }) => {
@@ -188,3 +188,22 @@ test.describe('on a touch screen', () => {
     await expect(tapHour12).toPass();
   });
 });
+
+// The ESC button stays at the panel's top right while the panel scrolls; it never meets a button of the panel (the TABLE
+// switch of the diagram, above all), whatever the width. The cost and TOOLS views of USAGE share the panel: tools.spec.
+for (const width of [360, 1440]) {
+  test.describe(`the ESC button on HOURS at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('never covers a control, however far the panel is scrolled', async ({ board }) => {
+      await answerClock(board, demoClock(4));
+      await board.getByRole('button', { name: 'HOURS', exact: true }).click();
+      const panel = board.getByRole('complementary', { name: 'Hours' });
+      await expect(panel.locator('.cdiagram')).toBeVisible();
+      expect(await escMeets(board, '.page.hours')).toEqual([]);
+      await panel.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(panel.locator('.ctable tbody tr').first()).toBeVisible();
+      expect(await escMeets(board, '.page.hours')).toEqual([]);
+    });
+  });
+}
