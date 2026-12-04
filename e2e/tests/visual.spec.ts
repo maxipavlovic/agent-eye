@@ -125,7 +125,8 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     const panel = p.getByRole('complementary', { name: 'Usage' });
     await panel.getByRole('button', { name: 'memory index' }).click();
     await expect(panel.getByText('A tidy has a result to review.')).toBeVisible();
-    await panel.getByRole('button', { name: 'memory index' }).evaluate((b) => b.scrollIntoView({ block: 'start' }));
+    // the row in the middle, clear of the header's masked chip, so its whole note is in the shot
+    await panel.getByRole('button', { name: 'memory index' }).evaluate((b) => b.scrollIntoView({ block: 'center' }));
   },
   // the same view scrolled to CALLS, with the Slack server opened
   'tools-calls': async (p) => {

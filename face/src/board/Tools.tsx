@@ -162,7 +162,7 @@ function Carried({ rows, agentName, store }: { rows: ToolsCarried[]; agentName: 
                   <span role="cell" class="tvk">{kindText(r.kind)}</span>
                   <span role="cell" class="tvn" title={r.name}>
                     {memory
-                      ? <button type="button" class="lnk tvopen" aria-expanded={open} title="What eye found in this memory, and a tidy for tonight" onClick={() => { if (!open) store.loadTidyStores(); opened.value = open ? null : key; }}>{r.name}</button>
+                      ? <button type="button" class="tvopen" aria-expanded={open} title="What eye found in this memory, and a tidy for tonight" onClick={() => { if (!open) store.loadTidyStores(); opened.value = open ? null : key; }}>{r.name}</button>
                       : r.name}
                   </span>
                   <span role="cell" class="tvf">{r.from}</span>
