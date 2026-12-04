@@ -1,5 +1,6 @@
 //! One-shot questions to Claude Code without a session: `claude -p` with structured output. Runs
-//! from an empty folder, keeps no transcript, loads no tools, MCP servers or hooks.
+//! from an empty folder, keeps no transcript, loads no tools, MCP servers or hooks, and none of
+//! your settings or `CLAUDE.md` files.
 
 use super::Claude;
 use crate::agents::headless::{self, Exit};
@@ -38,6 +39,9 @@ const ARG_INPUT_MAX: usize = 100_000;
 
 /// The command line of a summary call. `--no-session-persistence` keeps the run from leaving a
 /// transcript: a summary is never a session (its entrypoint would be `sdk-cli`) on the board.
+/// `--setting-sources` with no source keeps your user, project and local settings and every
+/// `CLAUDE.md` from the run, so what is in them cannot steer an answer that is stored as yours;
+/// `--settings` is its own source and still applies (checked on Claude Code 2.1.311).
 fn args(req: &HeadlessRequest) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -47,6 +51,8 @@ fn args(req: &HeadlessRequest) -> Vec<String> {
         "--tools",
         "",
         "--strict-mcp-config",
+        "--setting-sources",
+        "",
         "--settings",
         r#"{"disableAllHooks":true,"autoMemoryEnabled":false}"#,
         "--output-format",
@@ -111,7 +117,7 @@ mod tests {
     }
 
     /// What a judged prompt may reach: no session kept, no tools, no MCP server, no hook, no
-    /// memory of its own.
+    /// memory of its own, none of your settings or instruction files.
     #[test]
     fn a_summary_call_is_locked_down() {
         let schema = serde_json::json!({});
@@ -129,6 +135,11 @@ mod tests {
         assert!(args.iter().any(|a| a == "--no-session-persistence"));
         assert_eq!(value("--tools"), "");
         assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+        assert_eq!(
+            value("--setting-sources"),
+            "",
+            "no user, project or local settings, so no CLAUDE.md"
+        );
         let settings: serde_json::Value = serde_json::from_str(value("--settings")).unwrap();
         assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(settings["autoMemoryEnabled"], false);
