@@ -21,6 +21,10 @@ test.describe('tools', () => {
     await expect(claude.locator('.tvline')).toContainText('300 calls, 57% inside sub-agents. 6.7% failed, 5 blocked, 10 declined, 5 to tools that do not exist.');
     await expect(claude.locator('.tvrow', { hasText: 'Bash' }).first()).toContainText('220');
     await expect(claude.locator('.tvrow', { hasText: 'bash' }).last()).toContainText('not a real tool');
+    // an MCP server is the server's own row: its two tools, and the counts of five days of both (30 calls)
+    const slack = claude.getByRole('button', { name: /Slack/ });
+    await expect(slack).toContainText('MCP, 2 tools');
+    await expect(claude.locator('.tvrow', { has: slack }).locator('.tvnum').first()).toHaveText('30');
     await expect(panel.getByRole('heading', { name: /^PROGRAMS/ })).toBeVisible();
     await expect(panel.locator('.tvrow', { hasText: 'git' }).first()).toContainText('50');
     await expect(panel).toContainText('Used as filters after a pipe: head (90), grep (40).');
@@ -40,7 +44,8 @@ test.describe('tools', () => {
     expect(headings).toEqual(['CARRIED', 'CALLS', 'PROGRAMS']);
     const table = panel.getByRole('table', { name: 'What each agent carries' });
     await expect(table.getByRole('row').nth(1)).toContainText('Claude Data');
-    await expect(table.getByRole('row', { name: /memory index/ })).toContainText('not reported');
+    // memory is loaded in every session: nothing counts its use, and the cell says so
+    await expect(table.getByRole('row', { name: /memory index/ })).toContainText('always loaded');
     await expect(table.getByRole('row', { name: /docs/ })).toContainText('unknown');
     await panel.getByRole('group', { name: 'Agent' }).getByRole('button', { name: 'CODEX' }).click();
     await expect(table.getByRole('row', { name: /Claude Data/ })).toHaveCount(0);
@@ -91,11 +96,12 @@ test.describe('tools', () => {
 
   test('data: the sentences are the server\'s, whatever the numbers say', async ({ board }) => {
     const r = demoTools(7);
-    await answerTools(board, { ...r, agents: [{ ...r.agents[0], text: 'A quiet week.' }], carried: [{ ...r.carried[0], note: 'Nobody uses this.', used: 61 }] });
+    await answerTools(board, { ...r, agents: [{ ...r.agents[0], text: 'A quiet week.' }], carried: [{ ...r.carried[0], note: 'Nobody uses this.', used: 61, used_text: 'in constant use' }] });
     const panel = await openTools(board);
     await expect(panel).toContainText('A quiet week.');
     await expect(panel).toContainText('Nobody uses this.');
-    await expect(panel).toContainText('used in 61 of 62');
+    await expect(panel).toContainText('in constant use');
+    await expect(panel).not.toContainText('used in 61 of 62');
     await expect(panel).not.toContainText('inside sub-agents');
   });
 
