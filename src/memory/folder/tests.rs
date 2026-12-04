@@ -110,3 +110,14 @@ fn a_missing_folder_has_no_files() {
     let (files, complete) = read(Path::new("/nonexistent-memory-folder"), None);
     assert!(files.is_empty() && complete);
 }
+
+#[test]
+fn a_file_far_larger_than_a_note_is_read_only_up_to_a_limit_and_its_size_is_still_its_own() {
+    let t = tempfile::tempdir().unwrap();
+    let big = (MAX_READ + 1_000_000) as usize;
+    write(t.path(), "big.md", &"word ".repeat(big / 5));
+    let text = read_text(&t.path().join("big.md")).unwrap();
+    assert_eq!(text.len() as u64, MAX_READ);
+    let (files, _) = read(t.path(), None);
+    assert!(files[0].bytes as u64 > MAX_READ);
+}

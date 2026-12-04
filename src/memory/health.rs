@@ -8,7 +8,6 @@ use super::trend::{self, Reading, Trend};
 use super::{similar, OVERSIZED_BYTES, WINDOW_DAYS};
 use crate::agents::{MemoryLimit, MemoryStore, RecordedUse};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
 
 const DAY_MS: i64 = 86_400_000;
 /// How many of the last entries the report says the kinds of.
@@ -131,11 +130,6 @@ pub struct Inputs<'a> {
     pub now: i64,
 }
 
-fn read_text(dir: &Path, file: &str) -> Option<String> {
-    let bytes = std::fs::read(dir.join(file)).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 /// How many of the last entries of each kind, most first.
 fn tail(kinds: &[Option<&str>]) -> Vec<(String, usize)> {
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
@@ -153,7 +147,10 @@ pub fn build(i: Inputs) -> Health {
     let s = i.store;
     let (files, complete) = folder::read(&s.dir, s.loaded.as_deref());
     let by_name: HashMap<&str, &File> = files.iter().map(|f| (f.name.as_str(), f)).collect();
-    let raw = s.loaded.as_deref().and_then(|f| read_text(&s.dir, f));
+    let raw = s
+        .loaded
+        .as_deref()
+        .and_then(|f| folder::read_text(&s.dir.join(f)));
     let idx: Option<Index> = raw.as_deref().map(|t| index::parse(t, s.limit));
     let loaded = idx.as_ref().zip(s.loaded.as_ref()).map(|(ix, file)| {
         let kinds: Vec<Option<&str>> = ix

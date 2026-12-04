@@ -5,6 +5,7 @@
 use crate::util::{iso_to_ms, mtime_ms};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::Path;
 
 /// Deepest folder looked into, and the most files read, so a folder that is not a memory store
@@ -13,6 +14,19 @@ const MAX_DEPTH: usize = 3;
 const MAX_FILES: usize = 5_000;
 /// Words shorter than this are not compared.
 const MIN_WORD: usize = 3;
+/// The most of one file that is read: a memory is a note, and what is far past this is not one.
+pub const MAX_READ: u64 = 8 << 20;
+
+/// The first `MAX_READ` bytes of a file, as text.
+pub fn read_text(path: &Path) -> Option<String> {
+    let mut bytes = vec![];
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_READ)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 /// One memory file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,10 +142,9 @@ fn walk(
             *complete = false;
             return;
         }
-        let Ok(bytes) = std::fs::read(e.path()) else {
+        let Some(text) = read_text(&e.path()) else {
             continue;
         };
-        let text = String::from_utf8_lossy(&bytes);
         let (kind, modified, body) = front_matter(&text);
         out.push(File {
             name: rel,

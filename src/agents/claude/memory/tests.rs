@@ -162,7 +162,7 @@ fn a_program_that_reads_its_arguments_opens_the_files_it_is_given() {
 /// What a shell line can mention a memory file in and not read it. Every one of these is a line
 /// seen on real transcripts or the plain opposite of a read.
 #[test]
-fn writes_listings_and_look_alikes_are_not_opens() {
+fn writes_listings_and_lookalike_names_are_not_opens() {
     for cmd in [
         "ls ~/.claude/memory/",
         "ls -la ~/.claude/memory/a.md",
