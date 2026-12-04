@@ -149,7 +149,7 @@ fn the_fixtures() -> Vec<(String, i64, [i64; 7])> {
     let row = |tool: &str, sub: i64, n: [i64; 7]| (tool.to_string(), sub, n);
     vec![
         row("Agent", 0, [1, 0, 0, 0, 0, 0, 27]),
-        row("Bash", 0, [8, 4, 2, 0, 1, 0, 0]).with_bytes(),
+        row("Bash", 0, [8, 3, 3, 0, 1, 0, 0]).with_bytes(),
         row("Bash", 1, [1, 0, 0, 0, 0, 0, 2]),
         row("Edit", 0, [1, 0, 0, 1, 0, 0, 0]).with_bytes(),
         row("Read", 1, [1, 0, 0, 0, 0, 0, 12]),

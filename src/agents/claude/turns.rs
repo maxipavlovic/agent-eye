@@ -387,6 +387,12 @@ mod tests {
                 TurnKind::ToolError,
             ),
             ("Error: file not allowed here", TurnKind::ToolError),
+            // a rule of Claude Code's own that it applies to every session is no steering; the tool
+            // counts call it blocked
+            (
+                "<tool_use_error>Blocked: sleep 5 followed by: x. Foreground sleep is blocked.</tool_use_error>",
+                TurnKind::ToolError,
+            ),
         ] {
             let v = user_line(
                 serde_json::json!([{"type": "tool_result", "is_error": true, "content": text}]),

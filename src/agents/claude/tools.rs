@@ -5,8 +5,9 @@
 //! How a result ends the call (counted on real transcripts, `docs/agents.md`):
 //! - not an error: `ok`;
 //! - "No such tool available": `unknown`;
-//! - the permission checker or a hook refused it before it ran ("Permission for this action was
-//!   denied", "Permission to use ... has been denied", a `PreToolUse` hook error): `blocked`;
+//! - the permission checker, a built-in rule or a hook refused it before it ran ("Permission for
+//!   this action was denied", "Permission to use ... has been denied", the tagged "Blocked: sleep
+//!   ..." of a foreground sleep, a `PreToolUse` hook error): `blocked`;
 //! - "The user doesn't want to ...": `interrupted` when the interrupt notice follows, else
 //!   `declined`. The notice is a line of its own after the result, so the call waits for the next
 //!   message of the conversation to say which;
@@ -41,6 +42,11 @@ static RE_BLOCKED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)^\s*Permission (for this (action|command)|to use .*?) (was|has been) denied")
         .expect("static regex")
 });
+/// A refusal by a built-in rule of Claude Code, which wraps it in an error tag ("Blocked: sleep 5
+/// followed by: ... Foreground sleep is blocked"). Counted on real transcripts: every result that
+/// begins this way is such a refusal of a `sleep`.
+static RE_RULE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^<tool_use_error>Blocked:").expect("static regex"));
 /// A refusal by a `PreToolUse` hook.
 static RE_HOOK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^PreToolUse:\S+ hook error").expect("static regex"));
@@ -52,10 +58,17 @@ static RE_UNKNOWN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^<tool_use_error>Error: No such tool available").expect("static regex")
 });
 
-/// Did the permission checker, a rule or a hook refuse the call before it ran?
+/// Did the permission checker or a hook refuse the call before it ran? This is the turn reader's
+/// refusal too, which leaves Claude Code's own rules out: a sleep it will not run is no steering.
 pub(super) fn is_blocked(text: &str) -> bool {
     let text = cap_str(text, WORDING_CAP);
     RE_BLOCKED.is_match(text) || RE_HOOK.is_match(text)
+}
+
+/// Did the call end before it ran because something refused it: the above, or a rule of Claude
+/// Code's own?
+pub(super) fn is_refused(text: &str) -> bool {
+    is_blocked(text) || RE_RULE.is_match(cap_str(text, WORDING_CAP))
 }
 
 /// Did you say no at the prompt?
@@ -260,7 +273,7 @@ impl Tools {
             self.done.push(call.ended(ToolOutcome::Ok));
         } else if RE_UNKNOWN.is_match(cap_str(&text, WORDING_CAP)) {
             self.done.push(call.ended(ToolOutcome::Unknown));
-        } else if is_blocked(&text) {
+        } else if is_refused(&text) {
             self.done.push(call.ended(ToolOutcome::Blocked));
         } else if is_declined(&text) {
             match ended {
@@ -282,7 +295,10 @@ impl Tools {
 }
 
 /// The calls of the whole transcript at `path`, a session's own or a sub-agent's. Those with no
-/// result in the file are left out: the read that goes on from the file's end pairs them.
+/// result in the file are left out: the read that goes on from the file's end pairs them. So is a
+/// refusal of yours that the file ends on (`held`): the scan has read to the same end and carries
+/// it, and settling it here as well would count it twice. The notice always follows the refusal in
+/// a real transcript (none of 1,452 on the build machine ends on one).
 pub(super) fn read_calls(path: &Path) -> Result<Vec<ToolCall>> {
     let sub = path.components().any(|c| c.as_os_str() == "subagents");
     let mut tools = Tools::resume(None, sub);

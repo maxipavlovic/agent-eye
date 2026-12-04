@@ -71,7 +71,8 @@ fn a_whole_transcript_reports_every_outcome_once_in_the_order_the_results_came()
             ("Bash", Error),
             ("Bash", Blocked),
             ("Agent", Ok),
-            ("Bash", Error),
+            // a foreground sleep Claude Code's own rule refused
+            ("Bash", Blocked),
         ]
     );
     // the last call has no result yet: it waits for the next read
@@ -202,6 +203,10 @@ fn what_makes_a_failed_result_blocked_declined_unknown_or_an_error() {
         ),
         ("PreToolUse:Bash hook error: [guard]: no", Blocked),
         (
+            "<tool_use_error>Blocked: sleep 5 followed by: tail -5 x. Foreground sleep is blocked; use the Monitor tool.</tool_use_error>",
+            Blocked,
+        ),
+        (
             "<tool_use_error>Error: No such tool available: bash</tool_use_error>",
             Unknown,
         ),
@@ -238,7 +243,7 @@ fn a_failed_command_that_says_permission_denied_or_rejected_is_an_error_not_a_bl
         ]);
         assert_eq!(calls[0].outcome, Error, "{text}");
         assert!(carry.is_none(), "{text}");
-        assert!(!is_blocked(text) && !is_declined(text), "{text}");
+        assert!(!is_refused(text) && !is_declined(text), "{text}");
     }
 }
 
@@ -425,6 +430,34 @@ fn the_whole_file_reader_matches_the_streaming_one() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_refusal_the_file_ends_on_is_left_to_the_scan_that_carries_it_never_counted_by_both() {
+    // `p5_a_decline_at_the_end_of_the_file_is_never_counted` of the v0.6 review. A whole read that
+    // settled it as declined would count it twice with the scan that carries it to the next
+    // message (tests/tools.rs, scan then back-fill then scan).
+    let lines = [
+        asked("a", "Bash", serde_json::json!({"command": "rm -rf build"})),
+        result("a", REFUSED, true),
+    ];
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("s1.jsonl");
+    std::fs::write(&p, &text).unwrap();
+    assert!(read_calls(&p).unwrap().is_empty());
+    let (calls, carry) = read(&text);
+    assert!(calls.is_empty());
+    assert_eq!(carry.unwrap()["held"].as_array().unwrap().len(), 1);
+    // once the file goes on, the one that carries it says which
+    let notice = line(
+        serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
+    );
+    std::fs::write(&p, format!("{text}{notice}\n")).unwrap();
+    assert_eq!(
+        outcomes(&read_calls(&p).unwrap()),
+        vec![("Bash", Interrupted)]
+    );
 }
 
 #[test]

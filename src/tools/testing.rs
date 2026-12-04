@@ -7,7 +7,7 @@ use serde_json::Value;
 /// ran. Every adapter's outcome test runs them, and none may count as `blocked` or as a refusal of
 /// yours. (`turns::testing::NOT_REFUSALS` is the same idea for the turn events; the ones here are
 /// the shapes counted on real transcripts for tools.)
-pub const NOT_BLOCKED: [&str; 7] = [
+pub const NOT_BLOCKED: [&str; 9] = [
     "Exit code 126\nbash: ./scripts/check.sh: Permission denied",
     "Exit code 1\nfatal: could not read from remote repository.\nPermission denied (publickey).",
     "Exit code 1\n! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs",
@@ -15,6 +15,8 @@ pub const NOT_BLOCKED: [&str; 7] = [
     "EACCES: permission denied, open '/etc/hosts'",
     "Permission denied: this account is not allowed to search mail",
     "Error: operation not allowed here",
+    "Exit code 2\nBlocked: waiting for the lock held by another process",
+    "Blocked: this sender is on the deny list",
 ];
 
 /// The tool and outcome of each call.
