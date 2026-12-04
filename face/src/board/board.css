@@ -411,7 +411,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .tvfold[aria-expanded='true']::before { transform: rotate(45deg); }
 .tvnum { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tvnum.main { font-weight: 600; }
-.tvnum.nr, .ctable td.nr { font: 400 16px/1.25 var(--f-body); color: var(--mute); white-space: normal; }
+.tvnum.nr, .ctable td.nr { font: 400 15px/1.25 var(--f-body); color: var(--mute); white-space: normal; }
 .tvtrack { display: block; height: 8px; border-left: var(--hair, 1px) solid var(--c-base); background: var(--c-band); }
 .tvtrack i { display: block; height: 100%; background: var(--ink); border-radius: 0 4px 4px 0; }
 .tvtab { font: 400 16px/1.45 var(--f-body); }
