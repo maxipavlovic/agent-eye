@@ -85,6 +85,13 @@ fn target(link: &str) -> Option<String> {
     (!parts.is_empty() && !link.starts_with("mailto:")).then(|| parts.join("/"))
 }
 
+/// The file an index line links to, when the line is a list entry that names a file of the folder.
+pub(super) fn entry_target(line: &str) -> Option<String> {
+    RE_ENTRY
+        .captures(line)
+        .and_then(|c| target(c.get(1).map_or("", |m| m.as_str())))
+}
+
 /// Measure an index. Without a limit everything loads.
 pub fn parse(raw: &str, limit: Option<MemoryLimit>) -> Index {
     let lines = loading_lines(raw);
@@ -105,10 +112,7 @@ pub fn parse(raw: &str, limit: Option<MemoryLimit>) -> Index {
             idx.loaded_lines = n;
             idx.loaded_bytes += l.len() as i64;
         }
-        if let Some(file) = RE_ENTRY
-            .captures(l)
-            .and_then(|c| target(c.get(1).map_or("", |m| m.as_str())))
-        {
+        if let Some(file) = entry_target(l) {
             idx.entries.push(Entry { file, line: n });
         }
     }

@@ -133,6 +133,56 @@ pub enum ClockCmd {
 }
 
 #[derive(Subcommand)]
+pub enum MemoryCmd {
+    /// Tidy one memory store: a night run proposes, you read what it did, and eye applies it only when you say, after a backup
+    Tidy {
+        /// Plan a tidy for tonight (the night shift runs it)
+        #[arg(long)]
+        tonight: bool,
+        /// Which store, by name (`memory index`), or `agent:name` when two agents have one of that name
+        #[arg(long)]
+        store: Option<String>,
+        /// The agent that does the tidying: claude, codex, agy or opencode (default: the store's own)
+        #[arg(long)]
+        agent: Option<String>,
+        /// One optional limit: 30% (weekly plan), 2M or 500k (tokens), 90m or 2h (time)
+        #[arg(long)]
+        limit: Option<String>,
+        #[command(subcommand)]
+        sub: Option<TidyCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TidyCmd {
+    /// What a tidy run did, by counts and file names (no memory text)
+    Show {
+        run: i64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The diff of what the run changed: this is memory text
+    Diff { run: i64 },
+    /// Back up your memory, then replace it with the run's result
+    Apply {
+        run: i64,
+        /// Do not ask first
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Put back the backup that APPLY made
+    Undo {
+        run: i64,
+        /// Do not ask first
+        #[arg(long)]
+        yes: bool,
+        /// Undo even when your memory changed since APPLY (it is backed up first)
+        #[arg(long)]
+        even_if_changed: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum NightCmd {
     /// Switch the night shift on (`[night] enabled = true`)
     On,
@@ -350,6 +400,8 @@ pub enum Cmd {
     Memory {
         #[arg(long)]
         json: bool,
+        #[command(subcommand)]
+        sub: Option<MemoryCmd>,
     },
     /// List sessions
     Ls {

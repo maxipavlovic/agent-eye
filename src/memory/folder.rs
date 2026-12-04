@@ -44,7 +44,7 @@ pub struct File {
 }
 
 /// The `type` and `modified` of a file's front matter, and where its body starts.
-fn front_matter(text: &str) -> (Option<String>, Option<i64>, &str) {
+pub(super) fn front_matter(text: &str) -> (Option<String>, Option<i64>, &str) {
     let mut lines = text.split_inclusive('\n');
     let Some(first) = lines.next().filter(|l| l.trim_end() == "---") else {
         return (None, None, text);

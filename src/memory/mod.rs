@@ -26,6 +26,7 @@ pub mod opens;
 mod report;
 mod similar;
 mod text;
+pub mod tidy;
 mod trend;
 
 pub use health::{Health, Loaded};

@@ -545,6 +545,16 @@ impl Sys for RealSys<'_> {
             .ok()
             .flatten()
             .and_then(|r| r.run_session_id);
+        if run.kind == crate::memory::tidy::KIND {
+            // a tidy reports what eye measured and checked, never what the agent said: that could
+            // quote a memory
+            let (report, diff_stat) = crate::memory::tidy::finish(self.paths, self.agents, run);
+            return Collected {
+                session_id: sid,
+                report,
+                diff_stat,
+            };
+        }
         let report = sid
             .as_deref()
             .and_then(|s| db.session_by_id(s).ok().flatten())

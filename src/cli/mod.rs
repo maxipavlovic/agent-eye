@@ -255,7 +255,7 @@ pub fn run() -> Result<()> {
             },
             json,
         ),
-        Cmd::Memory { json } => memory::run(&g, json),
+        Cmd::Memory { json, sub } => memory::run(&g, json, sub),
         Cmd::Ls {
             column,
             origin,

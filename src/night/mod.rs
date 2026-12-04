@@ -233,7 +233,9 @@ impl Run {
         json!({
             "id": self.id, "kind": self.kind, "idea_id": self.idea_id,
             "session_id": self.session_id, "agent": self.agent, "switch": self.switch_ok,
-            "folder": self.folder, "prompt": self.prompt, "night": self.night,
+            // the folder of a tidy is a memory folder: the run is shown by its label
+            "folder": if self.kind == crate::memory::tidy::KIND { &self.prompt } else { &self.folder },
+            "prompt": self.prompt, "night": self.night,
             "status": self.status, "why": self.why,
             "limit": self.limit().map(|l| json!({"kind": l.kind(), "value": l.value(), "text": l.text()})),
             "run_session_id": self.run_session_id, "worktree": self.worktree,
@@ -410,7 +412,7 @@ pub fn is_weekly(w: &crate::usage::LimitWindow) -> bool {
     crate::usage::limits::label(w) == "weekly"
 }
 
-fn insert(db: &Db, r: &Run) -> Result<Run> {
+pub(crate) fn insert(db: &Db, r: &Run) -> Result<Run> {
     db.conn.execute(
         "INSERT INTO night_run(kind, idea_id, session_id, agent, switch_ok, folder, prompt, night, status,
                                limit_kind, limit_value, created_at, isolation)
@@ -433,7 +435,7 @@ fn insert(db: &Db, r: &Run) -> Result<Run> {
     get(db, db.conn.last_insert_rowid())?.context("run vanished")
 }
 
-fn tonight(cfg: &Config, now: i64) -> Result<String> {
+pub(crate) fn tonight(cfg: &Config, now: i64) -> Result<String> {
     let w = clock::Window::parse(&cfg.night.window).map_err(anyhow::Error::msg)?;
     Ok(clock::night_of(&w, now, &clock::local_offset))
 }

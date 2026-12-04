@@ -189,7 +189,10 @@ pub fn build(
     let cont = run.kind == "session";
     // A continued session remembers the paths of the original folder: say where the work goes.
     // An idea run is told where it works as well.
-    let prompt = if cont {
+    let prompt = if run.kind == crate::memory::tidy::KIND {
+        // a tidy is told everything by its own prompt, made when it starts
+        run.prompt.clone()
+    } else if cont {
         format!(
             "Night run: you are continuing this session in an isolated copy of the project at {cwd}. \
              The earlier conversation mentions paths in the original folder ({orig}); use the same files \
@@ -430,15 +433,32 @@ pub fn start(
     }
     let dir = super::run_dir(paths, run.id);
     let slug = super::slug(&run.prompt);
-    let iso = iso::prepare(
-        probe,
-        &dir,
-        Path::new(&run.folder),
-        &run.night,
-        &slug,
-        run.id,
-        run.mode(),
-    )?;
+    // a tidy of memory works in a plain copy of the memory folder and is given its own prompt;
+    // everything else of the barrier below is the same as for any run
+    let memory = run.kind == crate::memory::tidy::KIND;
+    let tidy = if memory {
+        Some(crate::memory::tidy::prepare(
+            db,
+            paths,
+            agents,
+            run,
+            crate::util::now_ms(),
+        )?)
+    } else {
+        None
+    };
+    let iso = match &tidy {
+        Some(t) => t.iso.clone(),
+        None => iso::prepare(
+            probe,
+            &dir,
+            Path::new(&run.folder),
+            &run.night,
+            &slug,
+            run.id,
+            run.mode(),
+        )?,
+    };
     // what the original repo looks like now, to say after the run what is different
     if let Err(e) = super::outside::record(probe, &dir, run, &iso) {
         crate::daemon::log(
@@ -468,7 +488,7 @@ pub fn start(
                     protect.push(c);
                 }
                 let copy = run.mode() == super::Mode::Copy;
-                if copy {
+                if copy && !memory {
                     // a copy locks the whole repo, also when the run began in a sub-folder of it
                     if let Some(top) = iso::repo_root(probe, Path::new(&run.folder)) {
                         protect.push(top);
@@ -480,12 +500,20 @@ pub fn start(
                 b.allow_reading(&exe);
                 let home = std::env::var_os("HOME").map(PathBuf::from);
                 b.deny_read = barrier::secret_paths(home.as_deref(), &paths.home);
-                barrier::settings(&b, &DENY, &cfg.night.network_list(), sandboxed)
+                let settings = barrier::settings(&b, &DENY, &cfg.night.network_list(), sandboxed);
+                if memory {
+                    crate::memory::tidy::without_auto_memory(&settings)
+                } else {
+                    settings
+                }
             })
         };
         // the repo's base commit is known only now that the run's folder is made
         let made = Run {
             base_ref: iso.base_ref.clone(),
+            prompt: tidy
+                .as_ref()
+                .map_or_else(|| run.prompt.clone(), |t| t.prompt.clone()),
             ..run.clone()
         };
         let spec = build(

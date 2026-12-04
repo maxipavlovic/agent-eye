@@ -140,6 +140,9 @@ fn add(
 }
 
 fn what(r: &Run) -> String {
+    if r.kind == crate::memory::tidy::KIND {
+        return "tidy memory".into();
+    }
     match (&r.idea_id, &r.session_id) {
         (Some(i), _) => format!("idea:{i}"),
         (_, Some(s)) => format!(
