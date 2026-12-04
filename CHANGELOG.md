@@ -26,6 +26,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The tool-call back-fill now counts agy and OpenCode sessions; its catch-up check compared a file stamp they don't have.
 - Leftovers say "started 6m ago" and "created 6m ago" (or "just now"), not "ago ago".
 - The terminal's conversation view labels a message from the last minute "now", not "now ago".
+- On a phone, USAGE and HOURS no longer scroll under the ESC button, and on wide screens ESC no longer covers the chart's TABLE switch.
 - A setting saved from the gear or the CLI now changes a key that `config.toml` writes in quotes (`"enabled" = false`). Before, eye added a second key and refused its own save.
 
 ### Security
