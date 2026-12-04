@@ -96,6 +96,18 @@ async fn calls_programs_and_the_servers_sentences_come_as_the_report_has_them() 
     assert_eq!(a["agent"], "claude");
     assert_eq!(a["calls"], 47);
     assert_eq!(a["sub_calls"], 30);
+    // the outcomes Claude Code's records show: all of them
+    assert_eq!(
+        a["outcomes"],
+        json!([
+            "ok",
+            "error",
+            "blocked",
+            "declined",
+            "interrupted",
+            "unknown"
+        ])
+    );
     assert_eq!(
         a["text"],
         "47 calls, 64% inside sub-agents. 12.8% failed, 1 blocked, 1 declined, 3 to tools that do not exist."

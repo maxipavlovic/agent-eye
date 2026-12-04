@@ -1,10 +1,10 @@
 import { useRef } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import type { ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
+import type { ToolOutcomeName, ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
 import type { Store } from '../store';
 import { ChartFrame, Tip, useTip } from './chartParts';
 import { Sec } from './Sections';
-import { barPercent, callItems, carriedAgents, count, kindText, programItems, sizeText, usedText, type BarItem } from './toolsModel';
+import { barPercent, callItems, carriedAgents, count, countOf, kindText, NOT_REPORTED, OUTCOMES, programItems, sizeText, usedText, type BarItem } from './toolsModel';
 
 // The TOOLS view of USAGE: what each agent carries, what it calls, and the shell programs. The server writes every
 // sentence and every number; this only lays them out. Bars are HTML rows on one axis, with a tooltip on every row
@@ -63,7 +63,7 @@ function BarList({ items, heads, label }: { items: BarItem[]; heads: string[]; l
                 ? <button type="button" class="tvname tvfold" aria-expanded={opened.value.includes(item.key)} title={item.full} onClick={() => toggle(item.key)}>{name}</button>
                 : <span class="tvname" title={item.full}>{name}</span>}
               <span class="tvtrack" aria-hidden="true"><i style={`width:${barPercent(item.value, max)}%`} /></span>
-              {item.cells.map((c, j) => <span key={j} class={`tvnum${j === 0 ? ' main' : ''}`}>{c}</span>)}
+              {item.cells.map((c, j) => <span key={j} class={`tvnum${j === 0 ? ' main' : ''}${c === null ? ' nr' : ''}`}>{c ?? NOT_REPORTED}</span>)}
             </li>
           );
         })}
@@ -79,7 +79,7 @@ function BarList({ items, heads, label }: { items: BarItem[]; heads: string[]; l
 }
 
 /** The numbers behind the calls: one row per tool, every way a call ends in its own column. */
-function CallsTable({ tools, agent, name }: { tools: ToolsTool[]; agent: string; name: string }) {
+function CallsTable({ tools, agent, name, outcomes }: { tools: ToolsTool[]; agent: string; name: string; outcomes: ToolOutcomeName[] }) {
   return (
     <div class="tvscroll" role="region" aria-label={`Calls by tool, ${name}, as a table`} tabIndex={0}>
       <table class="ctable">
@@ -89,7 +89,11 @@ function CallsTable({ tools, agent, name }: { tools: ToolsTool[]; agent: string;
           {tools.filter((t) => t.agent === agent).map((t) => (
             <tr key={t.tool}>
               <th scope="row">{t.tool}{t.kind === 'unknown' && <small class="tvmark"> not a real tool</small>}</th>
-              <td>{count(t.calls)}</td><td>{count(t.errors)}</td><td>{count(t.blocked)}</td><td>{count(t.declined)}</td><td>{count(t.interrupted)}</td><td>{count(t.unknown)}</td>
+              <td>{count(t.calls)}</td>
+              {OUTCOMES.map(([key]) => {
+                const n = countOf(t, key, outcomes);
+                return n === null ? <td key={key} class="nr">{NOT_REPORTED}</td> : <td key={key}>{count(n)}</td>;
+              })}
             </tr>
           ))}
         </tbody>
@@ -118,7 +122,7 @@ function ProgramsTable({ r }: { r: ToolsReport }) {
 }
 
 /** What each agent loads before you type, one table for every agent, carried but unused first (the server's order). */
-function Carried({ rows, agentName, onOpenMemory }: { rows: ToolsCarried[]; agentName: (id: string) => string; onOpenMemory?: (row: ToolsCarried) => void }) {
+function Carried({ rows, agentName }: { rows: ToolsCarried[]; agentName: (id: string) => string }) {
   const picked = useSignal<string | null>(null);
   const all = useSignal(false);
   const agents = carriedAgents(rows);
@@ -142,20 +146,17 @@ function Carried({ rows, agentName, onOpenMemory }: { rows: ToolsCarried[]; agen
             {['Agent', 'Kind', 'Name', 'From', 'Size', 'Used'].map((h) => <span key={h} role="columnheader">{h}</span>)}
             <span role="columnheader" class="tvhid">Note</span>
           </div>
-          {shown.map((r) => {
-            const openable = r.kind === 'memory' && !!onOpenMemory;
-            return (
-              <div class="tvc" role="row" key={`${r.agent}|${r.kind}|${r.name}|${r.from}`}>
-                <span role="cell" class="tva">{agentName(r.agent)}</span>
-                <span role="cell" class="tvk">{kindText(r.kind)}</span>
-                <span role="cell" class="tvn" title={r.name}>{openable ? <button type="button" class="tvopen" title="Open the memory detail" onClick={() => onOpenMemory?.(r)}>{r.name}</button> : r.name}</span>
-                <span role="cell" class="tvf">{r.from}</span>
-                <span role="cell" class="tvs">{sizeText(r)}</span>
-                <span role="cell" class="tvu">{usedText(r)}</span>
-                <span role="cell" class="tvt">{r.note}</span>
-              </div>
-            );
-          })}
+          {shown.map((r) => (
+            <div class="tvc" role="row" key={`${r.agent}|${r.kind}|${r.name}|${r.from}`}>
+              <span role="cell" class="tva">{agentName(r.agent)}</span>
+              <span role="cell" class="tvk">{kindText(r.kind)}</span>
+              <span role="cell" class="tvn" title={r.name}>{r.name}</span>
+              <span role="cell" class="tvf">{r.from}</span>
+              <span role="cell" class="tvs">{sizeText(r)}</span>
+              <span role="cell" class="tvu">{usedText(r)}</span>
+              <span role="cell" class="tvt">{r.note}</span>
+            </div>
+          ))}
         </div>
       )}
       {list.length > CARRIED_SHOWN && (
@@ -177,8 +178,8 @@ function Calls({ r, agentName }: { r: ToolsReport; agentName: (id: string) => st
             <h5>{agentName(a.agent)}</h5>
             {a.text && <p class="tvline">{a.text}</p>}
             {table.value
-              ? <CallsTable tools={r.tools} agent={a.agent} name={agentName(a.agent)} />
-              : <BarList items={callItems(r.tools, a.agent)} heads={['TOOL', 'CALLS', 'FAILED', 'BLOCKED']} label={`Calls by tool, ${agentName(a.agent)}`} />}
+              ? <CallsTable tools={r.tools} agent={a.agent} name={agentName(a.agent)} outcomes={a.outcomes} />
+              : <BarList items={callItems(r.tools, a.agent, a.outcomes)} heads={['TOOL', 'CALLS', 'FAILED', 'BLOCKED']} label={`Calls by tool, ${agentName(a.agent)}`} />}
           </div>
         ))}
       </ChartFrame>
@@ -201,8 +202,8 @@ function Programs({ r }: { r: ToolsReport }) {
   );
 }
 
-/** The TOOLS view: CARRIED first, then CALLS, then PROGRAMS. `onOpenMemory` makes the memory row open its detail. */
-export function ToolsView({ r, store, onOpenMemory }: { r: ToolsReport; store: Store; onOpenMemory?: (row: ToolsCarried) => void }) {
+/** The TOOLS view: CARRIED first, then CALLS, then PROGRAMS. */
+export function ToolsView({ r, store }: { r: ToolsReport; store: Store }) {
   const agentName = (id: string) => store.agents.value.find((a) => a.id === id)?.short ?? id;
   if (r.agents.length === 0 && r.carried.length === 0 && r.programs.length === 0 && r.filters.programs.length === 0) {
     return (
@@ -213,7 +214,7 @@ export function ToolsView({ r, store, onOpenMemory }: { r: ToolsReport; store: S
   }
   return (
     <>
-      <Carried rows={r.carried} agentName={agentName} onOpenMemory={onOpenMemory} />
+      <Carried rows={r.carried} agentName={agentName} />
       <Calls r={r} agentName={agentName} />
       <Programs r={r} />
       {r.backfill_left > 0 && <p class="unote">{r.backfill_left} older sessions are still being counted.</p>}

@@ -80,6 +80,69 @@ mod tests {
         );
     }
 
+    /// Does `key` stand in `text` as a whole word?
+    fn has_word(text: &str, key: &str) -> bool {
+        let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        text.match_indices(key).any(|(i, _)| {
+            !is_word(text[..i].chars().next_back())
+                && !is_word(text[i + key.len()..].chars().next())
+        })
+    }
+
+    /// Every key that is an object's, at any depth.
+    fn keys(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Object(o) => {
+                for (k, v) in o {
+                    out.push(k.clone());
+                    keys(v, out);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|v| keys(v, out)),
+            _ => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn every_key_of_the_answer_is_in_the_api_docs_and_the_face_types() {
+        let api = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/api.md"));
+        let types = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/face/src/api/memory.ts"
+        ));
+        let row = api
+            .lines()
+            .find(|l| l.starts_with("| `GET /api/memory`"))
+            .expect("the route has a row in docs/api.md");
+        let e = env();
+        with_memory(&e);
+        let (_, v) = call(&e, req("GET", "/api/memory", None)).await;
+        let mut all = vec![];
+        keys(&v, &mut all);
+        // what only a store whose use was read, one that grows and one that counts use itself carry
+        all.extend(
+            [
+                "opened",
+                "never_opened",
+                "never_count",
+                "last_opened",
+                "files",
+                "sessions",
+                "last",
+                "bytes_per_day",
+                "weeks_left",
+                "memories",
+                "never_used",
+                "last_used",
+            ]
+            .map(String::from),
+        );
+        for key in all {
+            assert!(has_word(row, &key), "{key} is not in docs/api.md");
+            assert!(has_word(types, &key), "{key} is not in api/memory.ts");
+        }
+    }
+
     #[tokio::test]
     async fn asking_for_the_report_writes_nothing() {
         let e = env();

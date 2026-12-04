@@ -1,8 +1,13 @@
 // Shapes of GET /api/tools (docs/api.md): the tool calls of the last days and what each agent carries.
 
+/** How a call ended, as the server words it. */
+export type ToolOutcomeName = 'ok' | 'error' | 'blocked' | 'declined' | 'interrupted' | 'unknown';
+
 /** The calls of one agent. Every number is a count; `text` is the server's own sentence about them. */
 export interface ToolsAgent {
   agent: string;
+  /** The ways a call can end that the agent's records show. A count of any other is "not reported", never 0. */
+  outcomes: ToolOutcomeName[];
   calls: number;
   /** Calls that ran and went wrong. */
   errors: number;

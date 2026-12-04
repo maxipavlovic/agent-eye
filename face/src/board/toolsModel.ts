@@ -1,4 +1,4 @@
-import type { ToolsCarried, ToolsProgram, ToolsTool } from '../api/types';
+import type { ToolOutcomeName, ToolsCarried, ToolsProgram, ToolsTool } from '../api/types';
 import { tok } from '../format';
 import type { TipState } from './chartParts';
 
@@ -16,14 +16,23 @@ export interface Counts {
   unknown: number;
 }
 
-/** How calls end, in the order the tooltip and the table list them. */
-export const OUTCOMES: Array<[keyof Omit<Counts, 'calls'>, string]> = [
-  ['errors', 'failed'],
-  ['blocked', 'blocked'],
-  ['declined', 'declined'],
-  ['interrupted', 'stopped by you'],
-  ['unknown', 'to a tool that does not exist'],
+/** How calls end, in the order the tooltip and the table list them: the count, how the server names the outcome, and the words. */
+export const OUTCOMES: Array<[keyof Omit<Counts, 'calls'>, ToolOutcomeName, string]> = [
+  ['errors', 'error', 'failed'],
+  ['blocked', 'blocked', 'blocked'],
+  ['declined', 'declined', 'declined'],
+  ['interrupted', 'interrupted', 'stopped by you'],
+  ['unknown', 'unknown', 'to a tool that does not exist'],
 ];
+
+/** What shows where an agent's records cannot show how a call ended: never a 0. */
+export const NOT_REPORTED = 'not reported';
+
+/** The count of one outcome, or null where the agent does not report it (`agents[].outcomes`). */
+export function countOf(c: Counts, key: keyof Omit<Counts, 'calls'>, outcomes: ToolOutcomeName[]): number | null {
+  const outcome = OUTCOMES.find(([k]) => k === key)![1];
+  return outcomes.includes(outcome) ? c[key] : null;
+}
 
 /** One row of a bar list: a tool, an MCP server with the tools under it, or a program. */
 export interface BarItem {
@@ -36,8 +45,8 @@ export interface BarItem {
   mark?: string;
   /** The number the bar is drawn from. */
   value: number;
-  /** The columns after the bar, as text. */
-  cells: string[];
+  /** The columns after the bar, as text; null where the agent does not report it. */
+  cells: Array<string | null>;
   tip: Pick<TipState, 'title' | 'lines'>;
   /** The tools under an MCP server, folded until opened. */
   kids?: BarItem[];
@@ -57,8 +66,17 @@ export function barPercent(value: number, max: number): number {
   return max <= 0 || value <= 0 ? 0 : Math.max(2, Math.round((value / max) * 100));
 }
 
-function tipOfCalls(title: string, c: Counts): Pick<TipState, 'title' | 'lines'> {
-  return { title, lines: [{ strong: count(c.calls), text: 'calls' }, ...OUTCOMES.map(([k, label]) => ({ strong: count(c[k]), text: label }))] };
+function tipOfCalls(title: string, c: Counts, outcomes: ToolOutcomeName[]): Pick<TipState, 'title' | 'lines'> {
+  return {
+    title,
+    lines: [
+      { strong: count(c.calls), text: 'calls' },
+      ...OUTCOMES.map(([k, , label]) => {
+        const n = countOf(c, k, outcomes);
+        return n === null ? { text: `${label}: ${NOT_REPORTED}` } : { strong: count(n), text: label };
+      }),
+    ],
+  };
 }
 
 const countsOf = (t: Counts): Counts => ({ calls: t.calls, errors: t.errors, blocked: t.blocked, declined: t.declined, interrupted: t.interrupted, unknown: t.unknown });
@@ -70,13 +88,16 @@ function add(a: Counts, b: Counts): Counts {
 const NONE: Counts = { calls: 0, errors: 0, blocked: 0, declined: 0, interrupted: 0, unknown: 0 };
 
 /** The three columns after the bar: calls, failed, blocked. */
-const callCells = (c: Counts) => [count(c.calls), count(c.errors), count(c.blocked)];
+const callCells = (c: Counts, outcomes: ToolOutcomeName[]): Array<string | null> => {
+  const n = (key: 'errors' | 'blocked') => countOf(c, key, outcomes);
+  return [count(c.calls), ...[n('errors'), n('blocked')].map((v) => (v === null ? null : count(v)))];
+};
 
 /**
  * One agent's tools as rows, most calls first: a built-in tool is a row, and the tools of one MCP server are one row
  * (its counts added up) with the tools under it. A name that never ran is marked as not a real tool.
  */
-export function callItems(tools: ToolsTool[], agent: string): BarItem[] {
+export function callItems(tools: ToolsTool[], agent: string, outcomes: ToolOutcomeName[]): BarItem[] {
   const mine = tools.filter((t) => t.agent === agent);
   const servers = new Map<string, ToolsTool[]>();
   const items: BarItem[] = [];
@@ -86,16 +107,16 @@ export function callItems(tools: ToolsTool[], agent: string): BarItem[] {
       continue;
     }
     const c = countsOf(t);
-    items.push({ key: t.tool, name: t.tool, full: t.tool, mark: t.kind === 'unknown' ? 'not a real tool' : undefined, value: t.calls, cells: callCells(c), tip: tipOfCalls(t.kind === 'unknown' ? `${t.tool} (not a real tool)` : t.tool, c) });
+    items.push({ key: t.tool, name: t.tool, full: t.tool, mark: t.kind === 'unknown' ? 'not a real tool' : undefined, value: t.calls, cells: callCells(c, outcomes), tip: tipOfCalls(t.kind === 'unknown' ? `${t.tool} (not a real tool)` : t.tool, c, outcomes) });
   }
   for (const [server, list] of servers) {
     const c = list.reduce((n, t) => add(n, countsOf(t)), NONE);
     const kids = list.map((t): BarItem => {
       const own = countsOf(t);
-      return { key: t.tool, name: mcpToolName(t.tool), full: t.tool, value: t.calls, cells: callCells(own), tip: tipOfCalls(t.tool, own) };
+      return { key: t.tool, name: mcpToolName(t.tool), full: t.tool, value: t.calls, cells: callCells(own, outcomes), tip: tipOfCalls(t.tool, own, outcomes) };
     });
     const title = `${server} (MCP, ${list.length} tool${list.length === 1 ? '' : 's'})`;
-    items.push({ key: `mcp:${server}`, name: server, full: server, mark: `MCP, ${list.length} tool${list.length === 1 ? '' : 's'}`, value: c.calls, cells: callCells(c), tip: tipOfCalls(title, c), kids });
+    items.push({ key: `mcp:${server}`, name: server, full: server, mark: `MCP, ${list.length} tool${list.length === 1 ? '' : 's'}`, value: c.calls, cells: callCells(c, outcomes), tip: tipOfCalls(title, c, outcomes), kids });
   }
   return items.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
 }

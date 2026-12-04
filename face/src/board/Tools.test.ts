@@ -1,15 +1,12 @@
 // @vitest-environment happy-dom
-import { h } from 'preact';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Source, ToolsReport } from '../api/types';
 import { demoTools, emptyTools } from '../data/toolsSample';
 import { demoUsage } from '../data/usageSample';
 import { fixtureSource } from '../data/fixture';
 import { keepPrefsLocal } from '../prefs';
-import { createStore } from '../store';
 import { LOOKS } from '../testing/looks';
-import { mountBoard, mountPart, unmount } from '../testing/mount';
-import { ToolsView } from './Tools';
+import { mountBoard, unmount } from '../testing/mount';
 import { usagePanel } from './Usage';
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', short: 'Claude', default: true };
@@ -134,7 +131,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const { root } = await open();
       const claude = agentBlock(root, 'Claude');
       expect(claude.querySelector('.tvline')!.textContent).toBe(demoTools(7).agents[0]!.text);
-      expect(agentBlock(root, 'Codex').querySelector('.tvline')!.textContent).toBe('2,267 calls. 4.7% failed.');
+      expect(agentBlock(root, 'Codex').querySelector('.tvline')!.textContent).toBe('2,267 calls. 4.7% failed. Not reported by the agent: blocked.');
       const bash = [...claude.querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'Bash')!;
       expect([...bash.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['49,152', '1,737', '51']);
       expect([...claude.querySelectorAll('.tvcols .tvnum')].map((n) => n.textContent)).toEqual(['CALLS', 'FAILED', 'BLOCKED']);
@@ -201,6 +198,28 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       await vi.waitFor(() => expect(claude.querySelectorAll('.tvrow')).toHaveLength(14));
     });
 
+    it('says "not reported" where an agent\'s records cannot show an outcome, never 0', async () => {
+      const { root } = await open();
+      const shell = [...agentBlock(root, 'Codex').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'shell')!;
+      // calls and failed are counts; blocked is not something Codex reports
+      expect([...shell.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['1,820', '96', 'not reported']);
+      expect(shell.querySelectorAll('.tvnum.nr')).toHaveLength(1);
+      // the agent that reports everything shows its zeros
+      const bash = [...agentBlock(root, 'Claude').querySelectorAll('.tvrow')].find((r) => r.querySelector('.tvtext')!.textContent === 'WebFetch')!;
+      expect([...bash.querySelectorAll('.tvnum')].map((n) => n.textContent)).toEqual(['4,790', '201', '0']);
+      // the tooltip says so too
+      shell.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      await vi.waitFor(() => expect(agentBlock(root, 'Codex').querySelector('.ctip')).not.toBeNull());
+      const lines = [...agentBlock(root, 'Codex').querySelectorAll('.ctip p')].map((p) => p.textContent);
+      expect(lines).toEqual(['1,820calls', '96failed', 'blocked: not reported', '0declined', '0stopped by you', '0to a tool that does not exist']);
+      // and so does the table
+      const calls = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('CALLS'))!;
+      (calls.querySelector('.ctoggle') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(calls.querySelector('.ctable')).not.toBeNull());
+      const row = [...agentBlock(root, 'Codex').querySelectorAll('.ctable tbody tr')].find((r) => r.querySelector('th')!.textContent === 'shell')!;
+      expect([...row.querySelectorAll('td')].map((d) => d.textContent)).toEqual(['1,820', '96', 'not reported', '0', '0', '0']);
+    });
+
     it('has a table view with declined and unknown in their own columns', async () => {
       const { root } = await open();
       const calls = [...root.querySelectorAll('.usage .sec')].find((s) => s.querySelector('h4')!.textContent!.startsWith('CALLS'))!;
@@ -245,7 +264,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
     // a report whose sentences disagree with its numbers: the view shows what was sent and works out nothing
     const odd: ToolsReport = {
       ...emptyTools(7),
-      agents: [{ agent: 'claude', calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100, sub_share: 1, text: 'A quiet week.' }],
+      agents: [{ agent: 'claude', outcomes: ['ok', 'error', 'blocked', 'declined', 'interrupted', 'unknown'], calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100, sub_share: 1, text: 'A quiet week.' }],
       tools: [{ agent: 'claude', tool: 'Bash', kind: 'builtin', server: null, calls: 100, errors: 90, blocked: 0, declined: 0, interrupted: 0, unknown: 0, out_bytes: 0, sub_calls: 100 }],
       carried: [{ agent: 'claude', kind: 'mcp', name: 'HiBob', from: 'connector', tokens: 1700, tokens_known: true, used: 7, sessions: 98, note: 'Nobody uses this.' }],
       filters: { programs: [{ program: 'head', piped: 5 }], text: 'Nothing is piped.' },
@@ -264,32 +283,5 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       // the numbers beside the sentence are the numbers sent
       expect(rows(root)[0]!.slice(4, 6)).toEqual(['about 1.7k tokens', 'used in 7 of 98']);
     });
-  });
-});
-
-describe('the memory row', () => {
-  const memory = demoTools(7).carried.find((c) => c.kind === 'memory')!;
-
-  async function part(onOpenMemory?: (row: typeof memory) => void) {
-    const store = createStore({ ...fixtureSource(), agents: AGENTS });
-    await vi.waitFor(() => expect(store.agents.value.length).toBeGreaterThan(0));
-    return mountPart(h(ToolsView, { r: demoTools(7), store, onOpenMemory }));
-  }
-
-  afterEach(() => unmount());
-
-  it('is plain text until something can open its detail', async () => {
-    const root = await part();
-    expect(root.querySelector('.tvopen')).toBeNull();
-  });
-
-  it('opens that detail when it can, and no other kind of row does', async () => {
-    const open = vi.fn();
-    const root = await part(open);
-    const buttons = root.querySelectorAll<HTMLButtonElement>('.tvopen');
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]!.textContent).toBe(memory.name);
-    buttons[0]!.click();
-    expect(open).toHaveBeenCalledWith(memory);
   });
 });

@@ -1,4 +1,4 @@
-import type { ToolsAgent, ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
+import type { ToolOutcomeName, ToolsAgent, ToolsCarried, ToolsReport, ToolsTool } from '../api/types';
 
 // The demo board's TOOLS data, shaped like GET /api/tools. The counts are the order of magnitude of a real month of
 // Claude Code use, with a little Codex beside it (the demo board lists these two agents). The face draws every number and sentence as given, so each
@@ -40,11 +40,15 @@ const CODEX: ToolsTool[] = [
 
 const sum = (tools: ToolsTool[], key: 'calls' | 'errors' | 'blocked' | 'declined' | 'interrupted' | 'unknown' | 'out_bytes' | 'sub_calls') => tools.reduce((n, t) => n + t[key], 0);
 
-function agentOf(agent: string, tools: ToolsTool[], text: string): ToolsAgent {
+/** What each agent's records can show: Codex reads a rule's refusal as a decline, so it never reports "blocked". */
+const ALL_OUTCOMES: ToolOutcomeName[] = ['ok', 'error', 'blocked', 'declined', 'interrupted', 'unknown'];
+const CODEX_OUTCOMES: ToolOutcomeName[] = ['ok', 'error', 'declined', 'interrupted', 'unknown'];
+
+function agentOf(agent: string, tools: ToolsTool[], outcomes: ToolOutcomeName[], text: string): ToolsAgent {
   const calls = sum(tools, 'calls');
   const sub = sum(tools, 'sub_calls');
   return {
-    agent, calls, errors: sum(tools, 'errors'), blocked: sum(tools, 'blocked'), declined: sum(tools, 'declined'), interrupted: sum(tools, 'interrupted'),
+    agent, outcomes, calls, errors: sum(tools, 'errors'), blocked: sum(tools, 'blocked'), declined: sum(tools, 'declined'), interrupted: sum(tools, 'interrupted'),
     unknown: sum(tools, 'unknown'), out_bytes: sum(tools, 'out_bytes'), sub_calls: sub, sub_share: Math.round((sub / Math.max(1, calls)) * 1000) / 1000, text,
   };
 }
@@ -60,7 +64,7 @@ const CARRIED: ToolsCarried[] = [
   row('codex', 'mcp', 'docs', 'config', null, 0, 5, 'Configured, never used in 30 days.'),
   row('claude', 'mcp', 'G2', 'connector', 1_800, 2, 98, 'Loaded in 98 sessions, used in 2.'),
   row('claude', 'mcp', 'HiBob', 'connector', 1_700, 4, 98, 'Loaded in 98 sessions, used in 4.'),
-  row('claude', 'memory', 'memory index', 'global', 4_600, null, 122, '77% of its limit · about 5 weeks left'),
+  row('claude', 'memory', 'memory index', 'global', 4_600, null, 122, '77% of its limit · about 5 weeks left · 28 never opened'),
   row('claude', 'instructions', 'CLAUDE.md', 'global', 1_900, null, 122, 'Loaded in 122 sessions.'),
   row('claude', 'mcp', 'Slack', 'connector', 1_100, 38, 98, 'Loaded in 98 sessions, used in 38.'),
   row('claude', 'skill', 'frontend-design', 'plugin', 210, 6, 98, 'Loaded in 98 sessions, used in 6.'),
@@ -76,8 +80,8 @@ export function emptyTools(days: number): ToolsReport {
 
 /** The demo board's TOOLS: Claude with sub-agents and MCP servers, a little Codex, and what each agent carries. */
 export function demoTools(days: number): ToolsReport {
-  const claude = agentOf('claude', CLAUDE, '68,125 calls, 75% inside sub-agents. 3.0% failed, 51 blocked, 27 declined, 15 stopped by you, 51 to tools that do not exist.');
-  const codex = agentOf('codex', CODEX, '2,267 calls. 4.7% failed.');
+  const claude = agentOf('claude', CLAUDE, ALL_OUTCOMES, '68,125 calls, 75% inside sub-agents. 3.0% failed, 51 blocked, 27 declined, 15 stopped by you, 51 to tools that do not exist.');
+  const codex = agentOf('codex', CODEX, CODEX_OUTCOMES, '2,267 calls. 4.7% failed. Not reported by the agent: blocked.');
   return {
     days, from: days === 7 ? '2026-11-23' : '2026-10-31', to: '2026-11-29',
     agents: [claude, codex],
