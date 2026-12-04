@@ -28,7 +28,7 @@ const MACOS: bool = cfg!(target_os = "macos");
 /// Start a program with `start` (a spawn or an output), trying again for a moment when Linux
 /// refuses with "text file busy": another thread still has the program open for writing, which
 /// happens when a script was written a moment ago. It passes on its own.
-fn retry_busy<T>(mut start: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub(crate) fn retry_busy<T>(mut start: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let mut tries = 0;
     loop {
         match start() {

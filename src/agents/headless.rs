@@ -73,7 +73,7 @@ pub(super) fn run(
     })
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
-    let mut child = cmd.spawn().with_context(|| {
+    let mut child = crate::platform::retry_busy(|| cmd.spawn()).with_context(|| {
         format!(
             "starting `{}` (is it on PATH?)",
             cmd.get_program().to_string_lossy()

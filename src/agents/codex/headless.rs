@@ -36,11 +36,13 @@ pub fn flags_check(exe: &str) -> Result<()> {
     if checked.contains(exe) {
         return Ok(());
     }
-    let out = Command::new(exe)
-        .args(["exec", "--help"])
-        .stdin(Stdio::null())
-        .output()
-        .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
+    let out = crate::platform::retry_busy(|| {
+        Command::new(exe)
+            .args(["exec", "--help"])
+            .stdin(Stdio::null())
+            .output()
+    })
+    .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
     let help = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),

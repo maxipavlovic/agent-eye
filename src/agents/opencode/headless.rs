@@ -47,11 +47,9 @@ pub fn flags_check(c: &OpenCode) -> Result<()> {
     if let Some(r) = CHECKED.lock().unwrap_or_else(|e| e.into_inner()).get(&exe) {
         return r.clone().map_err(anyhow::Error::msg);
     }
-    let out = c
-        .command(&["run", "--help"])
-        .stdin(Stdio::null())
-        .output()
-        .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
+    let out =
+        crate::platform::retry_busy(|| c.command(&["run", "--help"]).stdin(Stdio::null()).output())
+            .with_context(|| format!("starting `{exe}` (is it on PATH?)"))?;
     let help = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -98,12 +96,13 @@ fn free_model(c: &OpenCode, dir: &Path) -> Option<String> {
     {
         return m.clone();
     }
-    let out = c
-        .command(&["models"])
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
+    let out = crate::platform::retry_busy(|| {
+        c.command(&["models"])
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .output()
+    })
+    .ok()?;
     let m = pick_free(&String::from_utf8_lossy(&out.stdout));
     FREE_MODEL
         .lock()
