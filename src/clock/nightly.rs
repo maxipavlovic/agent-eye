@@ -314,6 +314,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_decisions_pass_makes_the_night_due_with_or_without_the_corrections_check() {
+        let now = at("2026-11-26", "10:00");
+        let due = |t: &str| due(&cfg(t), now, None, &plus2).is_some();
+        // a pair that passed: due, whatever the clock does
+        let sonnet = "[summary]\nmodel = \"sonnet\"\n";
+        assert!(due(sonnet));
+        assert!(due(&format!("{sonnet}[clock]\nllm = false\n")));
+        assert!(due(&format!("{sonnet}[clock]\nenabled = false\n")));
+        // the cheap default: only the corrections check makes it due
+        assert!(due(""));
+        assert!(!due("[clock]\nllm = false\n"));
+        assert!(!due("[clock]\nenabled = false\n"));
+        // summaries off stops both
+        assert!(!due("[summary]\nenabled = false\nmodel = \"sonnet\"\n"));
+        // a model that has not passed is not enough
+        assert!(!due("[summary]\nmodel = \"opus\"\n[clock]\nllm = false\n"));
+    }
+
     fn db_with_prompt_at(ts: i64) -> crate::db::Db {
         let db = crate::db::Db::open_memory().unwrap();
         db.conn

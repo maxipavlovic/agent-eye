@@ -1,5 +1,6 @@
 use super::*;
 use crate::agents::Asked;
+use crate::decisions::items::{Kind, Status};
 use crate::asked::store::record;
 use std::path::Path;
 
@@ -383,4 +384,119 @@ fn a_session_with_no_folder_belongs_to_other_and_is_in_every_search() {
     let l = log(&db, opts(&["colour"]), "/work/alpha");
     assert_eq!(l.items.len(), 1);
     assert_eq!(l.items[0].from.project, "other");
+}
+
+/// What the nightly pass found in the two sessions: alpha has a decision made, one left for later,
+/// one turned down, a reversed one (only its final state counts) and two questions, one still
+/// open; beta has one decision.
+fn found() -> Db {
+    use items::{put, Item};
+    let db = world();
+    let at = |days: i64| NOW - days * DAY;
+    let item = |kind, key: &str, text: &str, status, quote: &str, days: i64| Item {
+        kind,
+        key: key.into(),
+        text: text.into(),
+        quote: quote.into(),
+        status,
+        at: at(days),
+    };
+    let alpha = [
+        item(Kind::Decision, "d1", "No password fallback", Status::Accepted, "drop the fallback", 1),
+        item(Kind::Decision, "d2", "Single sign-on for teams", Status::Deferred, "later, after launch", 4),
+        item(Kind::Decision, "d3", "Make params required", Status::Rejected, "no, keep them optional", 6),
+        item(Kind::Decision, "d3~1", "Make params required", Status::Superseded, "make them required", 8),
+        item(Kind::Question, "q1", "Who owns the rotation schedule?", Status::Open, "who rotates it", 1),
+        item(Kind::Question, "q2", "Rename the module?", Status::Resolved, "rename it?", 5),
+    ];
+    put(&db.conn, "aaaaaaaa-1111", &alpha).unwrap();
+    let beta = [item(Kind::Decision, "d1", "Count cached tokens as input", Status::Accepted, "cached", 9)];
+    put(&db.conn, "bbbbbbbb-2222", &beta).unwrap();
+    db
+}
+
+#[test]
+fn what_the_pass_found_is_in_the_log_with_its_status_beside_the_picks() {
+    let db = found();
+    let l = log(&db, opts(&[]), "/work/alpha");
+    // 2 picks and 3 decisions that stand; the reversed one shows only its final state
+    assert_eq!(l.header, "alpha · 5 decisions, 2 open questions");
+    let lines = l.lines();
+    let texts: Vec<&str> = lines[1..].iter().map(|s| s.as_str()).collect();
+    assert_eq!(texts.len(), 7, "{lines:#?}");
+    let line_of = |words: &str| texts.iter().find(|t| t.contains(words)).unwrap().to_string();
+    // the date, then the status, then the words; the questions come last, "open as of" (the text
+    // column is as far right as "open as of 17 Nov: " needs)
+    for (words, start) in [
+        ("No password fallback", " 17 Nov  accepted "),
+        ("Where do tokens live?", " 17 Nov  picked "),
+        ("Make params required", " 12 Nov  rejected "),
+        ("Single sign-on", " 14 Nov  deferred "),
+        ("Who owns the rotation", " open as of 17 Nov: "),
+    ] {
+        assert!(line_of(words).starts_with(start), "{words}: {lines:#?}");
+    }
+    assert!(texts[5..].iter().all(|t| t.contains("open as of")), "{lines:#?}");
+    // settled and earlier states are not there
+    assert!(!lines.join("\n").contains("Rename the module?"));
+    assert_eq!(l.items.iter().filter(|i| i.text == "Make params required").count(), 1);
+    // the same column starts every text
+    let starts: Vec<usize> = l
+        .items
+        .iter()
+        .map(|i| i.line.find(&i.text[..8.min(i.text.len())]).unwrap())
+        .collect();
+    assert!(starts.windows(2).all(|w| w[0] == w[1]), "{starts:?} {lines:#?}");
+}
+
+#[test]
+fn what_the_pass_found_comes_with_its_source_and_the_words_it_rests_on_in_the_json() {
+    let db = found();
+    let l = log(&db, opts(&[]), "/work/alpha");
+    let v = l.to_json();
+    let find = |text: &str| v["items"].as_array().unwrap().iter().find(|i| i["text"] == text).unwrap().clone();
+    let d = find("No password fallback");
+    assert_eq!((d["status"].as_str(), d["source"].as_str(), d["quote"].as_str()), (Some("accepted"), Some("read"), Some("drop the fallback")));
+    assert_eq!(d["session"]["title"], "login rework");
+    assert!(d["answer"].is_null());
+    let q = find("Who owns the rotation schedule?");
+    assert_eq!((q["status"].as_str(), q["source"].as_str()), (Some("open"), Some("read")));
+    // a pick is from the agent's own question and has no quote
+    let p = find("Where do tokens live? → OS keychain");
+    assert_eq!((p["source"].as_str(), p["quote"].is_null()), (Some("asked"), true));
+    let printed = l.lines();
+    for (i, item) in v["items"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(item["line"], printed[i + 1].as_str());
+    }
+}
+
+#[test]
+fn open_lists_the_questions_of_both_sources_and_words_look_in_the_quotes() {
+    let db = found();
+    let open = log(&db, Options { open: true, ..opts(&[]) }, "/work/alpha");
+    assert_eq!(open.header, "alpha · 2 open questions");
+    let sources: Vec<&str> = open.items.iter().map(|i| i.source).collect();
+    assert_eq!(sources.iter().filter(|s| **s == "read").count(), 1);
+    assert_eq!(sources.iter().filter(|s| **s == "asked").count(), 1);
+    // a word that is only in the words a decision rests on finds it
+    let by_quote = log(&db, opts(&["launch"]), "/");
+    assert_eq!(by_quote.items.len(), 1);
+    assert!(by_quote.items[0].text.contains("Single sign-on"));
+    // a decision in another project is found by its words, and `--project` keeps to one
+    let cached = log(&db, opts(&["cached"]), "/");
+    assert_eq!(cached.items[0].from.project, "beta");
+    assert_eq!(log(&db, Options { project: Some("alpha".into()), ..opts(&["cached"]) }, "/").items.len(), 0);
+}
+
+#[test]
+fn what_the_pass_found_in_a_hidden_archived_or_programs_session_is_left_out_like_the_picks() {
+    let db = found();
+    db.conn.execute("UPDATE session SET hidden=1 WHERE id='bbbbbbbb-2222'", []).unwrap();
+    assert!(log(&db, opts(&["cached"]), "/").items.is_empty());
+    assert_eq!(log(&db, Options { all: true, ..opts(&["cached"]) }, "/").items.len(), 1);
+    db.conn.execute("UPDATE session SET origin='night'", []).unwrap();
+    assert!(log(&db, Options { all: true, ..opts(&["fallback"]) }, "/").items.is_empty());
+    // and the items of a session that is not there (forgotten) are not listed
+    db.conn.execute("DELETE FROM session", []).unwrap();
+    assert!(log(&db, Options { all: true, ..opts(&["fallback"]) }, "/").items.is_empty());
 }

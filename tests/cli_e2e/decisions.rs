@@ -189,3 +189,54 @@ fn show_lists_what_the_session_asked_and_keeps_the_rows_out_of_the_stream_lines(
         .collect();
     assert_eq!(kinds.iter().filter(|k| **k == "asked").count(), 7);
 }
+
+/// What the nightly pass would have stored for alpha's session.
+fn stored(w: &World, id: &str) {
+    use agent_eye::decisions::items::{put, Item, Kind, Status};
+    let item = |kind, key: &str, text: &str, status, quote: &str, at: i64| Item {
+        kind,
+        key: key.into(),
+        text: text.into(),
+        quote: quote.into(),
+        status,
+        at,
+    };
+    let day = 86_400_000;
+    let base = 1_793_000_000_000;
+    put(
+        &w.db().conn,
+        id,
+        &[
+            item(Kind::Decision, "d1", "No password fallback", Status::Accepted, "drop the fallback", base),
+            item(Kind::Decision, "d2", "Single sign-on for teams", Status::Deferred, "after launch", base + day),
+            item(Kind::Decision, "d2~1", "Single sign-on now", Status::Superseded, "now", base - day),
+            item(Kind::Question, "q1", "Who owns the rotation schedule?", Status::Open, "who owns", base + 2 * day),
+            item(Kind::Question, "q2", "Rename the module?", Status::Resolved, "rename", base),
+        ],
+    )
+    .unwrap();
+}
+
+#[test]
+fn show_and_decisions_list_what_the_pass_found_and_the_stream_lines_do_not_repeat_it() {
+    let (w, alpha, _, a, _) = two_projects();
+    stored(&w, &a);
+    let shown = w.ok(&["show", &a]);
+    assert!(shown.contains("decided:  2 decisions"), "{shown}");
+    assert!(shown.contains("accepted  No password fallback"), "{shown}");
+    assert!(shown.contains("deferred  Single sign-on for teams"), "{shown}");
+    assert!(shown.contains("open:     1 question"), "{shown}");
+    assert!(shown.contains("open as of") && shown.contains("Who owns the rotation schedule?"), "{shown}");
+    for gone in ["Single sign-on now", "Rename the module?", "[decision]", "[question]"] {
+        assert!(!shown.contains(gone), "{gone}: {shown}");
+    }
+    // the log has them beside the picks, with the statuses and the open questions
+    let log = decisions(&w, &alpha, &[]);
+    assert!(log.contains("accepted") && log.contains("deferred") && log.contains("picked"), "{log}");
+    assert!(log.contains("Who owns the rotation schedule?"), "{log}");
+    let open = decisions(&w, &alpha, &["--open"]);
+    assert!(open.contains("Who owns the rotation schedule?") && !open.contains("accepted"), "{open}");
+    let j: serde_json::Value = serde_json::from_str(&decisions(&w, &alpha, &["--json", "after", "launch"])).unwrap();
+    assert_eq!(j["items"][0]["source"], "read");
+    assert_eq!(j["items"][0]["quote"], "after launch");
+}
