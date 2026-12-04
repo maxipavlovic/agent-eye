@@ -27,7 +27,7 @@ const SCRATCH: &str = "/tmp/scratch-filters";
 /// A stand-in agent: it writes what it was asked to a log and answers nothing useful.
 const STUB: &str = r#"for last; do :; done
 printf '%s\n' "$last" >> "$(dirname "$0")/calls.log"
-echo '{"structured_output":{}}'"#;
+echo '{"structured_output":{"decisions":[],"open_questions":[]}}'"#;
 
 fn id(n: u32) -> String {
     format!("aaaaaaaa-0000-4000-8000-{n:012}")
@@ -185,6 +185,33 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
     for gone in ["mark-excluded", "mark-temp", "mark-later", "mark-headless"] {
         assert!(!log(gone), "the pass was asked about {gone}");
     }
+    // the decisions pass reads whole conversations, with a pair that passed its check: it reads the
+    // user's own session and none of the others
+    cfg.summary.model = "sonnet".into();
+    db.conn.execute("DELETE FROM decision_state", []).unwrap();
+    let read = agent_eye::decisions::pass::run(
+        &db,
+        &paths,
+        &cfg,
+        &agents,
+        1_793_600_000_000,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(read.read, 1, "{read:?}");
+    for gone in ["mark-excluded", "mark-temp", "mark-later", "mark-headless"] {
+        assert!(!log(gone), "the decisions pass was asked about {gone}");
+    }
+    let marked: Vec<String> = db
+        .conn
+        .prepare("SELECT session_id FROM decision_state")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // what is left out has no marker and no item: the table sweep below holds every table to that
+    assert_eq!(marked, [id(1)]);
     summarize(
         &db,
         &paths,

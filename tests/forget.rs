@@ -133,6 +133,14 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
             "INSERT INTO decision_state(session_id, messages, at) VALUES(?1, 4, 1)",
             [id],
         );
+        // what the decisions pass found in it
+        for (kind, key, status) in [("decision", "d1", "accepted"), ("question", "q1", "open")] {
+            sql(
+                &w.db.conn,
+                &format!("INSERT INTO stream(session_id, kind, key, title, status) VALUES(?1,'{kind}','{key}','x','{status}')"),
+                [id],
+            );
+        }
     }
     assert!(
         w.rows("worked_hour", CLAUDE_A) > 0
@@ -188,6 +196,20 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
     ] {
         assert_eq!(w.rows(t, CLAUDE_B), 1, "another session's {t} stays");
     }
+    let found = |id: &str| -> i64 {
+        w.db.conn
+            .query_row(
+                "SELECT count(*) FROM stream WHERE session_id=?1 AND kind IN ('decision','question')",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (found(CLAUDE_A), found(CLAUDE_B)),
+        (0, 2),
+        "the decisions and questions found in a forgotten session go, and another's stay"
+    );
     assert!(!archive_a.exists(), "eye's archive copy goes");
     assert!(archive_b.exists(), "another session's copy stays");
     assert!(

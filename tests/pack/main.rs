@@ -221,6 +221,7 @@ fn count(db: &Db, sql: &str) -> i64 {
 }
 
 mod asked;
+mod decisions;
 mod home;
 mod merge;
 mod refuse;
