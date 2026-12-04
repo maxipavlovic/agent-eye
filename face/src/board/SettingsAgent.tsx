@@ -42,8 +42,8 @@ export function AgentSettings({ store, state, save, folds }: { store: Store; sta
   return (
     <>
       {sample && <p class="umeta">This is the sample board: these settings are shown, but nothing is saved.</p>}
-      <Part t="SUMMARIES" sum={s['summary.enabled'].value && modelNow ? `ON · ${modelNow}` : onOff(s['summary.enabled'].value)} folds={folds}>
-        <Row label="Write summaries" restart={s['summary.enabled'].restart} help="Write the state and next step of quiet sessions with an agent, so the card says where you stopped.">
+      <Part t="SUMMARIES" sum={s['summary.enabled'].value && modelNow ? `ON · ${modelNow}${model.decisions?.on ? ' · DECISIONS' : ''}` : onOff(s['summary.enabled'].value)} folds={folds}>
+        <Row label="Write summaries" restart={s['summary.enabled'].restart} help="Write the state and next step of quiet sessions with an agent, so the card says where you stopped. Off also stops the nightly corrections check and the decisions pass.">
           <Switch label="Summaries" on={s['summary.enabled'].value} disabled={sample} onPick={(on) => void save({ 'summary.enabled': on })} />
         </Row>
         <ModelPick m={model} sample={sample} save={save} />
@@ -82,7 +82,7 @@ export function AgentSettings({ store, state, save, folds }: { store: Store; sta
         <Row label="Judge corrections" restart={s['clock.llm'].restart} help="Let your own summary agent tell which prompts were corrections, once a night. This sends the prompt and the reply before it to that agent, as summaries do. Off: corrections stay at zero, and HOURS shows only timing and tool errors.">
           <Switch label="Judge corrections" on={s['clock.llm'].value} disabled={sample || clockOff} onPick={(on) => void save({ 'clock.llm': on })} />
         </Row>
-        <Row label="Hint" restart={s['clock.hints'].restart} help="A quiet mark beside HOURS while you are in an hour where your corrections usually rise. It never pops up.">
+        <Row label="Hint" restart={s['clock.hints'].restart} help="A quiet mark on HOURS while you are in an hour where your corrections usually rise. It never pops up.">
           <Switch label="Hint" on={s['clock.hints'].value} disabled={sample || clockOff} onPick={(on) => void save({ 'clock.hints': on })} />
         </Row>
         <form class="nset" onSubmit={saveBreak}>

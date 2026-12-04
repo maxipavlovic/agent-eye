@@ -305,6 +305,16 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .dasked .qpick { font: 400 17px/1.5 var(--f-body); overflow-wrap: anywhere; }
 .dasked .qnote { font: 400 16px/1.5 var(--f-body); color: var(--mute); overflow-wrap: anywhere; }
 .dasked li.declined .qpick, .dasked li.open .qpick { color: var(--mute); }
+/* what the nightly pass found: when, the decision or the question, then the words of yours it rests on */
+.dfound { list-style: none; margin: 0; padding: 0; }
+.dfound li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 3px 12px; margin-bottom: 14px; max-width: 66ch; }
+.dfound time { grid-row: 1 / span 2; font: 400 16px/1.5 var(--f-body); color: var(--mute); }
+.dfound b { font: 600 17px/1.4 var(--f-body); overflow-wrap: anywhere; }
+.dfound .dstat { margin-left: 10px; font: 400 17px/1.4 var(--f-body); }
+.dfound .dquote { quotes: "\201C" "\201D"; font: 400 16px/1.5 var(--f-body); color: var(--mute); overflow-wrap: anywhere; }
+.dnote { margin: 0 0 12px; max-width: 66ch; font: 400 16px/1.5 var(--f-body); color: var(--mute); }
+/* part of why a card in Needs you is there: the questions the nightly pass found open */
+.qopen { margin: 6px 0 0; max-width: 66ch; font: 500 17px/1.5 var(--f-body); }
 .dtopics span { display: block; font: 400 16px/1.5 var(--f-body); margin-top: 3px; }
 .prompt { margin: 0 0 12px; max-width: 66ch; padding: 3px 0 3px 14px; border-left: var(--line-heavy); font: 400 16px/1.5 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .wstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }

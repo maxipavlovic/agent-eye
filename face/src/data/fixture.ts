@@ -221,7 +221,16 @@ function conversationOf(d: CardDetail): Message[] {
 const SETTINGS: SettingsState = {
   settings: {
     'summary.enabled': { type: 'bool', value: true, restart: true },
-    'summary.model': { type: 'text', max: 64, value: '', restart: true, agent: AGENT.name, default: 'haiku', choices: ['haiku', 'sonnet', 'opus'] },
+    'summary.model': {
+      type: 'text', max: 64, value: '', restart: true, agent: AGENT.name, default: 'haiku', choices: ['haiku', 'sonnet', 'opus'],
+      options: [
+        { agent: AGENT.id, agent_name: AGENT.name, model: 'haiku', value: '', label: `${AGENT.name} · haiku`, default: true, selected: true, usable: true, decisions: false, covers: 'summaries only: decisions need a stronger model' },
+        { agent: AGENT.id, agent_name: AGENT.name, model: 'sonnet', value: 'sonnet', label: `${AGENT.name} · sonnet`, default: false, selected: false, usable: true, decisions: true, covers: 'summaries and decisions' },
+        { agent: AGENT.id, agent_name: AGENT.name, model: 'opus', value: 'opus', label: `${AGENT.name} · opus`, default: false, selected: false, usable: true, decisions: false, covers: 'summaries only: decisions not checked with this model yet' },
+      ],
+      decisions: { on: false, text: `Off: ${AGENT.name} · haiku is not a pair that reads sessions for decisions (summaries only: decisions need a stronger model).` },
+    },
+    'summary.agent': { type: 'text', max: 64, value: '', restart: true },
     'board.quiet': {
       type: 'origins',
       choices: [

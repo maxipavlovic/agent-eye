@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
-import type { SettingsInput, SettingsState, Source } from '../api/types';
+import type { ModelOption, SettingsInput, SettingsState, Source } from '../api/types';
 import { fixtureSource } from '../data/fixture';
 import { keepPrefsLocal } from '../prefs';
 import { keyHelp } from './KeyHelp';
@@ -28,11 +28,29 @@ describe.each(LOOKS)('$name', ({ name, Root }) => {
     delete document.documentElement.dataset.theme;
   });
 
-  /** An engine that keeps what is saved, like the real one. */
-  function engine() {
-    let state: SettingsState = structuredClone(sampleState);
+  /**
+   * An engine that keeps what is saved, like the real one: it also marks the pair in use among the options, adds one the
+   * lists lack, and says whether the decisions pass runs with it, which the board never works out itself.
+   */
+  function engine(from: SettingsState = sampleState) {
+    let state: SettingsState = structuredClone(from);
+    const settle = () => {
+      const m = state.settings['summary.model'];
+      if (!m.options) return;
+      const agent = state.settings['summary.agent'].value || m.options[0]!.agent;
+      const name = m.value || m.options.find((o) => o.agent === agent && o.default)?.model || '';
+      let now = m.options.find((o) => o.agent === agent && o.model === name);
+      if (!now) {
+        const known = m.options.find((o) => o.agent === agent)!;
+        now = { agent, agent_name: known.agent_name, model: name, value: name, label: `${known.agent_name} · ${name}`, default: false, selected: false, usable: true, decisions: false, covers: 'summaries only: decisions not checked with this model yet' };
+        m.options.push(now);
+      }
+      for (const o of m.options) o.selected = o === now;
+      m.decisions = { on: now.decisions, text: now.decisions ? 'On: eye reads whole sessions overnight for the decisions and the questions still open.' : `Off: ${now.label} is not a pair that reads sessions for decisions.` };
+    };
     const saveSettings = vi.fn(async (input: SettingsInput) => {
       for (const [k, v] of Object.entries(input)) (state.settings as Record<string, { value: unknown }>)[k]!.value = v;
+      settle();
       state = structuredClone(state);
       return state;
     });
@@ -481,22 +499,63 @@ describe.each(LOOKS)('$name', ({ name, Root }) => {
     };
     const options = () => [...document.querySelectorAll<HTMLOptionElement>('.settings select option')].map((o) => o.textContent);
 
-    it("is a choice of the summary agent's models, the default first, saved at once, and the help names the agent", async () => {
+    const AGENT_MODEL = 'AGENT · MODEL';
+    const HAIKU = 'Claude Code · haiku — summaries only: decisions need a stronger model';
+    const SONNET = 'Claude Code · sonnet — summaries and decisions';
+    const OPUS = 'Claude Code · opus — summaries only: decisions not checked with this model yet';
+
+    it('is one choice of agent · model pairs, each saying what it covers, saved at once as the agent and the model', async () => {
       const { saveSettings, source } = engine();
       const { $, head, heads, open, unfold } = await mount(source);
       await open();
       await unfold('SUMMARIES');
-      expect(options()).toEqual(['Default: haiku', 'sonnet', 'opus', 'Other…']);
-      expect($<HTMLSelectElement>('.settings select')!.value).toBe('');
-      expect($('.settings form.nset .hint')!.textContent).toBe('The model Claude Code writes summaries with, and judges corrections with from the next nightly pass. Small is fine: a summary is short. Summaries take it when the background service restarts.');
+      expect(options()).toEqual([HAIKU, SONNET, OPUS, 'Other…']);
+      expect(section('SUMMARIES').querySelector('form.nset label')!.firstChild!.textContent).toBe(AGENT_MODEL);
+      expect($<HTMLSelectElement>('.settings select')!.value).toBe('claude|');
+      // the engine's own words about the pair in use, and nothing the board worked out
+      expect($('.settings form.nset .hint')!.textContent).toBe('The agent and model Claude Code uses to write summaries, judge corrections and read sessions for decisions. Off: Claude Code · haiku is not a pair that reads sessions for decisions (summaries only: decisions need a stronger model). A summary is short, so a small model is fine for it. Summaries take it when the background service restarts.');
       expect($('.settings input')).toBeNull();
-      pickModel('sonnet');
-      await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ 'summary.model': 'sonnet' }));
+      pickModel('claude|sonnet');
+      await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ 'summary.agent': 'claude', 'summary.model': 'sonnet' }));
       head('SUMMARIES')!.click();
-      await vi.waitFor(() => expect(heads()[1]).toEqual(['SUMMARIES', 'false', 'ON · sonnet']));
+      await vi.waitFor(() => expect(heads()[1]).toEqual(['SUMMARIES', 'false', 'ON · sonnet · DECISIONS']));
       await unfold('SUMMARIES');
-      pickModel('');
-      await vi.waitFor(() => expect(saveSettings).toHaveBeenLastCalledWith({ 'summary.model': '' }));
+      expect($<HTMLSelectElement>('.settings select')!.value).toBe('claude|sonnet');
+      expect($('.settings form.nset .hint')!.textContent).toContain('On: eye reads whole sessions overnight');
+      // the agent's own default is an empty model
+      pickModel('claude|');
+      await vi.waitFor(() => expect(saveSettings).toHaveBeenLastCalledWith({ 'summary.agent': 'claude', 'summary.model': '' }));
+    });
+
+    /** The sample's settings with Codex followed too and an agent that may not be asked. */
+    function twoAgents(): SettingsState {
+      const state = structuredClone(sampleState);
+      const m = state.settings['summary.model'];
+      const pair = (agent: string, name: string, model: string, over: Partial<ModelOption>): ModelOption =>
+        ({ agent, agent_name: name, model, value: model, label: `${name} · ${model}`, default: false, selected: false, usable: true, decisions: false, covers: 'summaries only: decisions not checked with this model yet', ...over });
+      m.options!.push(
+        pair('codex', 'Codex CLI', 'gpt-6-luna', { value: '', default: true, covers: 'summaries only: decisions need a stronger model' }),
+        pair('codex', 'Codex CLI', 'gpt-5.6-terra', { decisions: true, covers: 'summaries and decisions' }),
+        pair('stranger', 'Stranger CLI', 'small', { value: '', default: true, usable: false, covers: "not used: Stranger CLI's locked-down run has not been checked, so eye sends it nothing" }),
+      );
+      return state;
+    }
+
+    it('lists the pairs of every followed agent under its name, saves the agent with the model, and cannot pick an agent that may not be asked', async () => {
+      const { saveSettings, source } = engine(twoAgents());
+      const { $, $$, open, unfold } = await mount(source);
+      await open();
+      await unfold('SUMMARIES');
+      const groups = $$<HTMLOptGroupElement>('.settings select optgroup').map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.textContent)]);
+      expect(groups.map((g) => g[0])).toEqual(['Claude Code', 'Codex CLI', 'Stranger CLI']);
+      expect(groups[1]![1]).toEqual(['Codex CLI · gpt-6-luna — summaries only: decisions need a stronger model', 'Codex CLI · gpt-5.6-terra — summaries and decisions']);
+      const stranger = $$<HTMLOptionElement>('.settings select option').find((o) => o.value === 'stranger|')!;
+      expect(stranger.disabled).toBe(true);
+      expect(stranger.textContent).toContain('locked-down run has not been checked');
+      pickModel('codex|gpt-5.6-terra');
+      await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ 'summary.agent': 'codex', 'summary.model': 'gpt-5.6-terra' }));
+      await vi.waitFor(() => expect($('.settings form.nset .hint')!.textContent).toContain('On: eye reads whole sessions overnight'));
+      expect($<HTMLSelectElement>('.settings select')!.value).toBe('codex|gpt-5.6-terra');
     });
 
     it('shows a field for any other name on Other…, and SET saves it and puts it in the choice', async () => {
@@ -514,8 +573,8 @@ describe.each(LOOKS)('$name', ({ name, Root }) => {
       field.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledWith({ 'summary.model': 'claude-small-2' }));
       await vi.waitFor(() => expect($('.settings form.nset input')).toBeNull());
-      expect(options()).toEqual(['Default: haiku', 'sonnet', 'opus', 'claude-small-2', 'Other…']);
-      expect($<HTMLSelectElement>('.settings select')!.value).toBe('claude-small-2');
+      expect(options()).toEqual([HAIKU, SONNET, OPUS, 'Claude Code · claude-small-2 — summaries only: decisions not checked with this model yet', 'Other…']);
+      expect($<HTMLSelectElement>('.settings select')!.value).toBe('claude|claude-small-2');
       // Other… again starts from that name, to edit it
       pickModel(' other');
       await vi.waitFor(() => expect($<HTMLInputElement>('.settings form.nset input')!.value).toBe('claude-small-2'));
@@ -527,9 +586,9 @@ describe.each(LOOKS)('$name', ({ name, Root }) => {
       const { $, open, unfold } = await mount({ ...source, saveSettings });
       await open();
       await unfold('SUMMARIES');
-      pickModel('opus');
+      pickModel('claude|opus');
       await vi.waitFor(() => expect($('.toasts')!.textContent).toContain('a model name is up to 64 letters'));
-      await vi.waitFor(() => expect($<HTMLSelectElement>('.settings select')!.value).toBe(''));
+      await vi.waitFor(() => expect($<HTMLSelectElement>('.settings select')!.value).toBe('claude|'));
     });
 
     it('offers the default and Other… from an engine that sends no model names, and names no agent', async () => {

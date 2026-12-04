@@ -20,6 +20,7 @@ import { canContinueTonight, ContinueTonight, NightRunLine, NightRunSection, Ton
 import { openRemind, RemindPanel, RemindRow } from './Remind';
 import { originChip, RemoteMark, Sigil } from './pieces';
 import { Asked } from './Asked';
+import { Decided } from './Decided';
 import { Kids, Outputs, Running, Sec, TokenSec, Topics, Where } from './Sections';
 import { projectKey, projectLabel } from './model';
 import type { Walk } from './walk';
@@ -228,6 +229,7 @@ export function Detail({ store, walk }: { store: Store; walk: Walk }) {
         {snip && <p class="match"><b>MATCH</b><span>{snippetParts(snip).map((p, j) => (p.hit ? <mark key={j}>{p.text}</mark> : p.text))}</span></p>}
         {session && d.state && <p class="lead"><Hl s={d.state} /></p>}
         <Next c={d} hot={need} />
+        {d.open_questions && <p class="qopen">{d.open_questions.text}</p>}
         <NightRunLine d={d} />
         <Leftovers key={d.id} d={d} store={store} />
         <Running d={d} />
@@ -247,6 +249,7 @@ export function Detail({ store, walk }: { store: Store; walk: Walk }) {
         {/* 3. the long or seldom needed parts, folded to one line until you open them (eye remembers which) */}
         <div class="details">
           <NightRunSection d={d} store={store} />
+          {session && <Decided streams={d.streams} />}
           {session && <Asked streams={d.streams} />}
           {session && <Conversation store={store} id={d.id} agent={d.agent_name} fallback={prompts} />}
           {d.tokens && <TokenSec key={d.id} t={d.tokens} />}

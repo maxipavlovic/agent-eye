@@ -3,6 +3,7 @@
 
 export type * from './board';
 export type * from './clock';
+export type * from './decisions';
 export type * from './memory';
 export type * from './night';
 export type * from './settings';

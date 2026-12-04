@@ -10,11 +10,41 @@ export interface RemindSettings {
 /** One setting of GET /api/settings; `restart` says the daemon reads it only when it starts. */
 export interface BoolSetting { type: 'bool'; value: boolean; restart?: boolean }
 export interface TextSetting { type: 'text'; max: number; value: string; restart?: boolean }
+/** One agent · model pair of the gear's choice (`summary.model`, `options`). */
+export interface ModelOption {
+  /** The agent's id (what `summary.agent` is set to). */
+  agent: string;
+  agent_name: string;
+  model: string;
+  /** What `summary.model` is set to for it: empty for the agent's own default. */
+  value: string;
+  /** `Claude Code · sonnet`. */
+  label: string;
+  /** The agent's own model: the default of its choices. */
+  default: boolean;
+  /** The pair in use. */
+  selected: boolean;
+  /** Summaries can be written with it; false for an agent that may not be asked, with the reason in `covers`. */
+  usable: boolean;
+  /** The nightly decisions pass runs with it. */
+  decisions: boolean;
+  /** What the pair covers, as the engine words it: `summaries and decisions`, or `summaries only: ` and why. */
+  covers: string;
+}
+
 /**
  * `summary.model`: also the agent that writes summaries (its name, null when none does), the model it is given while
- * `value` is empty (`""` when it names none) and the model names it takes, the default first. Older engines send none of the three.
+ * `value` is empty (`""` when it names none) and the model names it takes, the default first. `options` is the gear's choice: every
+ * agent · model pair of every followed agent, with what each covers, and `decisions` says whether the nightly decisions pass runs with the pair in use, and why not.
+ * Older engines send none of these.
  */
-export interface ModelSetting extends TextSetting { agent?: string | null; default?: string; choices?: string[] }
+export interface ModelSetting extends TextSetting {
+  agent?: string | null;
+  default?: string;
+  choices?: string[];
+  options?: ModelOption[];
+  decisions?: { on: boolean; text: string };
+}
 export interface IntSetting { type: 'int'; min: number; max: number; value: number; restart?: boolean }
 export interface ChoiceSetting { type: 'choice'; choices: string[]; value: string; restart?: boolean }
 /** `HH:MM-HH:MM`, local time. */
@@ -38,6 +68,8 @@ export interface SettingsState {
   settings: {
     'summary.enabled': BoolSetting;
     'summary.model': ModelSetting;
+    /** The id of the agent that writes summaries; empty is the first agent that is followed. A pick in the gear sets it with `summary.model`. */
+    'summary.agent': TextSetting;
     'board.quiet': OriginsSetting;
     'night.enabled': BoolSetting;
     'night.window': WindowSetting;

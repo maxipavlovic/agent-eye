@@ -143,6 +143,69 @@
         "pick": "no answer yet",
         "note": null,
         "at": 1794214200000
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Dark mode uses the brand accent, not a new colour",
+        "status": "accepted",
+        "detail": "keep the brand accent, no new colour",
+        "link": null,
+        "at": 1794042000000
+      },
+      {
+        "kind": "decision",
+        "key": "d2",
+        "title": "Payment form borders stay as they are",
+        "status": "accepted",
+        "detail": "finance asked for the borders",
+        "link": null,
+        "at": 1794128400000
+      },
+      {
+        "kind": "decision",
+        "key": "d3",
+        "title": "Follow the system setting for the toggle",
+        "status": "deferred",
+        "detail": "decide later, after the first release",
+        "link": null,
+        "at": 1794204400000
+      },
+      {
+        "kind": "decision",
+        "key": "d4",
+        "title": "Add a per-user theme preference page",
+        "status": "rejected",
+        "detail": "no, a toggle is enough",
+        "link": null,
+        "at": 1794208400000
+      },
+      {
+        "kind": "question",
+        "key": "q1",
+        "title": "Ship dark mode behind a flag?",
+        "status": "open",
+        "detail": "Should we ship it behind a flag?",
+        "link": null,
+        "at": 1794214800000
+      },
+      {
+        "kind": "question",
+        "key": "q2",
+        "title": "Who tests the contrast in the payment form?",
+        "status": "open",
+        "detail": "who checks the contrast on the payment form",
+        "link": null,
+        "at": 1794214400000
+      },
+      {
+        "kind": "question",
+        "key": "q3",
+        "title": "Which browsers must the dark theme support?",
+        "status": "resolved",
+        "detail": "which browsers do we support",
+        "link": null,
+        "at": 1794100000000
       }
     ],
     "outputs": [
@@ -851,6 +914,24 @@
         "status": "done",
         "detail": "",
         "link": null
+      },
+      {
+        "kind": "question",
+        "key": "q1",
+        "title": "How many retries before giving up?",
+        "status": "open",
+        "detail": "how many retries do we want",
+        "link": null,
+        "at": 1794214200000
+      },
+      {
+        "kind": "question",
+        "key": "q2",
+        "title": "Tell the customer after the last retry?",
+        "status": "open",
+        "detail": "should the customer be told",
+        "link": null,
+        "at": 1794214800000
       }
     ],
     "outputs": [
@@ -1035,7 +1116,11 @@
     ],
     "first_prompt": "Webhook deliveries hammer customers that are slow or down. Propose a retry policy with backoff and show me the options.",
     "last_assistant_text": "Both options keep the retry load under 2% of normal traffic. Five attempts over one hour gives up sooner; eight over 24 hours rescues 11% more deliveries but keeps failed events around longer. Which one do you want?",
-    "resume_mode": "iterm"
+    "resume_mode": "iterm",
+    "open_questions": {
+      "count": 2,
+      "text": "2 questions still open"
+    }
   },
   "4cb1c619-ef09-4107-a61a-86d0badf0db2": {
     "id": "4cb1c619-ef09-4107-a61a-86d0badf0db2",

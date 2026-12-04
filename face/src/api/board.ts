@@ -1,6 +1,7 @@
 // Shapes of the eye board API (docs/api.md): cards, the board, ideas, `Source`. Times are Unix milliseconds.
 
 import type { ClockReport } from './clock';
+import type { DecisionStatus, OpenQuestions, QuestionStatus } from './decisions';
 import type { NightPlanInput, NightRun, NightState } from './night';
 import type { RemindSettings, SettingsInput, SettingsState } from './settings';
 import type { ToolsReport } from './tools';
@@ -18,11 +19,13 @@ export type LiveStatus = 'busy' | 'idle';
 export type TopicStatus = 'done' | 'active' | 'paused' | 'waiting_on_others' | 'needs_you';
 
 /** topic: a part of the work the agent split out; child: a sub-agent or background child;
- *  output: something the session produced; asked: a multiple-choice question the agent asked. */
-export type StreamKind = 'topic' | 'child' | 'output' | 'asked';
+ *  output: something the session produced; asked: a multiple-choice question the agent asked;
+ *  decision, question: what the nightly pass found in the whole conversation. */
+export type StreamKind = 'topic' | 'child' | 'output' | 'asked' | 'decision' | 'question';
 /** topic: TopicStatus. child: running | done. output: opened (pr) | published (artifact) |
- *  mentioned (jira) | committed (commit) | written (folder). asked: answered | declined | open. */
-export type StreamStatus = TopicStatus | 'running' | 'opened' | 'published' | 'mentioned' | 'committed' | 'written' | 'answered' | 'declined' | 'open';
+ *  mentioned (jira) | committed (commit) | written (folder). asked: answered | declined | open.
+ *  decision: DecisionStatus. question: QuestionStatus. */
+export type StreamStatus = TopicStatus | 'running' | 'opened' | 'published' | 'mentioned' | 'committed' | 'written' | 'answered' | 'declined' | 'open' | DecisionStatus | QuestionStatus;
 
 export interface Stream {
   kind: StreamKind;
@@ -35,7 +38,8 @@ export interface Stream {
   pick?: string;
   /** asked: what you typed beside your pick, or when you turned the question down. */
   note?: string | null;
-  /** asked: when you answered or turned it down, or for an open question when it was asked (Unix ms). */
+  /** asked: when you answered or turned it down, or for an open question when it was asked (Unix ms). decision: when it was made.
+   *  question: when it was last seen open ("open as of"). */
   at?: number;
 }
 
@@ -144,6 +148,8 @@ export interface Card {
   prompt_count: number;
   /** Sessions: token use, or null when unknown. */
   tokens: Tokens | null;
+  /** A card in Needs you whose session has questions the nightly pass found open: part of why it is there, never a reason to move it. */
+  open_questions?: OpenQuestions;
   /** Idea cards only (id is "idea:<n>"). */
   idea_id?: number;
   /** Idea cards only: a start sends a first message (else the agent opens and waits). */
