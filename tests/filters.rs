@@ -252,6 +252,30 @@ fn left_out_sessions_gain_no_rows_in_any_table_from_any_pass() {
             .unwrap()
     };
     assert_eq!((asked(1), asked(2), asked(3), asked(4)), (1, 0, 0, 0));
+    // the reports leave them out too, whatever rows they hold (`R2 #9` of the v0.6 review: the
+    // tables are swept above, the reports were not): 4 was excluded after it was indexed and is
+    // given 99 calls, and a quiet headless run is left out of the counts
+    db.conn
+        .execute(
+            "INSERT INTO tool_day(session_id, day, agent, tool, sub, calls) VALUES(?1,'2026-11-01','claude','Bash',0,99)",
+            [id(4)],
+        )
+        .unwrap();
+    let now = 1_793_600_000_000;
+    let counted = |cfg: &Config| {
+        agent_eye::tools::report::build(&db, cfg, 3650, now, &|_| 0)
+            .unwrap()
+            .totals
+            .counts
+            .calls
+    };
+    assert_eq!(
+        counted(&cfg),
+        calls(1) + calls(5),
+        "the excluded folder's rows"
+    );
+    cfg.board.quiet = vec!["headless".into()];
+    assert_eq!(counted(&cfg), calls(1), "a quiet origin's rows");
     // headless: read for the record, never judged
     let judged: i64 = db
         .conn

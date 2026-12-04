@@ -625,3 +625,41 @@ fn the_memory_rows_are_worked_out_as_of_the_windows_now_not_the_clock_on_the_wal
     let r = row(&rows, "claude", "memory", "memory index");
     assert!(r.note.contains("left"), "{}", r.note);
 }
+
+// ---- the scans are bounded
+
+/// The first moment of the window's first local day: the UTC time of its local midnight.
+fn first_local_day_start(zone: &dyn Fn(i64) -> i64) -> i64 {
+    let day = day_of(NOW - 6 * DAY, zone);
+    let utc = crate::util::iso_to_ms(&format!("{day}T00:00:00.000Z")).unwrap();
+    utc - zone(utc)
+}
+
+#[test]
+fn only_sessions_near_the_window_are_read_and_the_first_local_day_is_kept_in_every_time_zone() {
+    // 14 hours east: the window's first local day starts 14 hours before its UTC midnight
+    let east = |_: i64| 14 * 3_600_000;
+    let db = Db::open_memory().unwrap();
+    // local 2026-11-15 00:10 is the first minutes of a 7-day window that ends on 2026-11-21
+    session(&db, "first", "claude", "/work/x", 0);
+    db.conn
+        .execute(
+            "UPDATE session SET last_activity_at=?1 WHERE id='first'",
+            [first_local_day_start(&east) + 10 * 60_000],
+        )
+        .unwrap();
+    session(&db, "old", "claude", "/work/x", 90);
+    for sid in ["first", "old"] {
+        seen(&db, sid, "server", "claude_ai_Slack", 400);
+        call(&db, sid, "Bash", 0);
+    }
+    let home = empty_home();
+    let c = cfg(&[("claude", home.path())]);
+    let agents = crate::agents::enabled(&c);
+    let (from, to) = (day_of(NOW - 6 * DAY, &east), day_of(NOW, &east));
+    let left_out = gates::left_out(&db, &c, Purpose::Counts).unwrap();
+    let r = build(&db, &agents, 7, (&from, &to), NOW, &east, &left_out).unwrap();
+    let slack = row(&r, "claude", "mcp", "Slack");
+    // the old session is outside the window and is not counted, the first one is
+    assert_eq!(slack.sessions, 1, "{from} to {to}");
+}
