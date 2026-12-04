@@ -2,10 +2,11 @@
 
 use crate::activity;
 use crate::agents::{self, Agents};
+use crate::asked::Stored;
 use crate::columns;
 use crate::config::{Config, UserCfg};
 use crate::db::Db;
-use crate::decisions::items::{Kind, Status};
+use crate::decisions::items::{Item, Kind, Status};
 use crate::decisions::shown;
 use crate::folder::{self, FolderState};
 use crate::model::{Column, Idea, Output, Session, Stream};
@@ -176,6 +177,10 @@ pub fn card_json(
         .unwrap_or_else(|| "(untitled)".into());
     let remind = remind::of_session(s, now);
     let resume_cmd = cx.agents.resume_line(s);
+    // a question the agent asked and nobody answered is listed with the agent's questions: the
+    // open question the pass found that repeats it is neither listed again nor counted
+    let asked: Vec<Stored> = streams.iter().filter_map(Stored::of).collect();
+    let repeats = |x: &Stream| Item::of(x).is_some_and(|i| shown::repeats_asked(&i, &asked));
     // the questions the nightly pass found open: part of why a card is in Needs you, never a
     // reason to put it there
     let open_questions = streams
@@ -183,6 +188,7 @@ pub fn card_json(
         .filter(|x| {
             x.kind == Kind::Question.as_str() && x.status.as_deref() == Some(Status::Open.as_str())
         })
+        .filter(|x| !repeats(x))
         .count();
     let resumable = s.kind.as_deref() != Some("history_only") && resume_cmd.is_some();
     let agent_id = if s.agent.is_empty() {
@@ -217,7 +223,7 @@ pub fn card_json(
         "loops": loops_json(s, now),
         "remote_url": activity::remote_url(s),
         "kind": s.kind,
-        "streams": streams.iter().filter(|x| (detail || x.kind == "topic") && is_listed(x)).map(stream_json).collect::<Vec<_>>(),
+        "streams": streams.iter().filter(|x| (detail || x.kind == "topic") && is_listed(x) && !repeats(x)).map(stream_json).collect::<Vec<_>>(),
         "outputs": card_outputs(s, outputs),
         "output_counts": count_by_kind(outputs),
         "topics": topics_json,
@@ -457,6 +463,72 @@ mod tests {
             !board.contains("words of d1") && !board.contains("text of q1"),
             "the board's card carries topics only"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_question_of_the_agent_is_in_the_panel_once_and_counted_once() {
+        use crate::agents::{Asked, AskedStatus};
+        use crate::decisions::items::{put, Item, Kind, Status};
+        let e = env();
+        add_session(&e.db, "abababab-1", "Twice", Some("needs_you"), 3, now_ms());
+        let asked = Asked {
+            key: "t1:0".into(),
+            ts: 1_000,
+            answered_at: None,
+            question: "How many retries before giving up?".into(),
+            header: String::new(),
+            answers: vec![],
+            note: None,
+            status: AskedStatus::Open,
+        };
+        crate::asked::store::record(&e.db.conn, "abababab-1", &[asked], true).unwrap();
+        // the pass lists it as an open question too, beside one of its own
+        let item = |key: &str, text: &str, quote: &str| Item {
+            kind: Kind::Question,
+            key: key.into(),
+            text: text.into(),
+            quote: quote.into(),
+            status: Status::Open,
+            at: 5_000,
+        };
+        let rows = [
+            item(
+                "q1",
+                "How many retries before giving up?",
+                "How many retries",
+            ),
+            item("q2", "Who rotates the signing key?", "who rotates the key"),
+        ];
+        put(&e.db.conn, "abababab-1", &rows).unwrap();
+
+        let (_, c) = call(&e, req("GET", "/api/cards/abababab-1", None)).await;
+        let titles = |kind: &str| -> Vec<String> {
+            c["streams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["kind"] == kind)
+                .map(|s| s["title"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(titles("asked"), ["How many retries before giving up?"]);
+        assert_eq!(titles("question"), ["Who rotates the signing key?"]);
+        assert_eq!(c["open_questions"]["count"], 1);
+        // once it is answered it is no open question, and the pass's copy of it is listed again
+        // until the next read settles it
+        let answered = Asked {
+            key: "t1:0".into(),
+            ts: 1_000,
+            answered_at: Some(2_000),
+            question: "How many retries before giving up?".into(),
+            header: String::new(),
+            answers: vec!["5".into()],
+            note: None,
+            status: AskedStatus::Answered,
+        };
+        crate::asked::store::record(&e.db.conn, "abababab-1", &[answered], false).unwrap();
+        let (_, c) = call(&e, req("GET", "/api/cards/abababab-1", None)).await;
+        assert_eq!(c["open_questions"]["count"], 2);
     }
 
     #[tokio::test]

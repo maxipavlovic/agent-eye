@@ -596,6 +596,53 @@ fn open_lists_the_questions_of_both_sources_and_words_look_in_the_quotes() {
 }
 
 #[test]
+fn a_question_the_agent_asked_and_the_pass_found_open_is_listed_once() {
+    let db = found();
+    let open = |db: &Db| {
+        log(
+            db,
+            Options {
+                open: true,
+                ..opts(&[])
+            },
+            "/work/alpha",
+        )
+    };
+    let before = open(&db);
+    let asked: Vec<&str> = before
+        .items
+        .iter()
+        .filter(|i| i.source == "asked")
+        .map(|i| i.question.as_str())
+        .collect();
+    assert_eq!(asked.len(), 1);
+    // the pass lists the same question as open, in its own words and quoting the agent's
+    let same = items::Item {
+        kind: Kind::Question,
+        key: "q9".into(),
+        text: "Which one first?".into(),
+        quote: format!("{} (A, B)", asked[0]),
+        status: Status::Open,
+        at: NOW,
+    };
+    items::put(&db.conn, "aaaaaaaa-1111", &[same]).unwrap();
+    let after = open(&db);
+    assert_eq!(after.items.len(), before.items.len(), "{:?}", after.lines());
+    assert_eq!(after.open, before.open);
+    // a question of the pass that is not the agent's stays
+    let own = items::Item {
+        kind: Kind::Question,
+        key: "q10".into(),
+        text: "Who owns the rollout?".into(),
+        quote: "who owns the rollout".into(),
+        status: Status::Open,
+        at: NOW,
+    };
+    items::put(&db.conn, "aaaaaaaa-1111", &[own]).unwrap();
+    assert_eq!(open(&db).items.len(), before.items.len() + 1);
+}
+
+#[test]
 fn what_the_pass_found_in_a_hidden_archived_or_programs_session_is_left_out_like_the_picks() {
     let db = found();
     db.conn

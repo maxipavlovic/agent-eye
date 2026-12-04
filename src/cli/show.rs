@@ -361,11 +361,12 @@ pub fn show(g: &Global, id: &str, json: bool, conversation: bool, n: usize) -> R
     if let Some(v) = &s.first_prompt {
         println!("first:    {}", printable(&head_chars(v, 300)));
     }
-    for line in crate::asked::lines(&crate::asked::store::of_session(&env.db.conn, &id)?, now) {
+    let asked = crate::asked::store::of_session(&env.db.conn, &id)?;
+    for line in crate::asked::lines(&asked, now) {
         println!("{line}");
     }
     let found = crate::decisions::items::of_session(&env.db.conn, &id)?;
-    for line in crate::decisions::shown::lines(&found, now) {
+    for line in crate::decisions::shown::lines(&found, &asked, now) {
         println!("{line}");
     }
     // the questions asked and what was found are printed above, in words of their own

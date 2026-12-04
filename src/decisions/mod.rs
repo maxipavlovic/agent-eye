@@ -197,17 +197,26 @@ fn entries(db: &Db, cfg: &Config, all: bool) -> Result<Vec<Entry>> {
         (key, from)
     };
     let mut out = vec![];
+    let mut asked: HashMap<String, Vec<Stored>> = HashMap::new();
     for q in asked::store::all(&db.conn)? {
         let Some(s) = sessions.get(&q.session_id) else {
             continue;
         };
         let (key, from) = source(s);
+        asked
+            .entry(q.session_id.clone())
+            .or_default()
+            .push(q.clone());
         out.extend(Entry::of(q, key, from));
     }
     for (sid, item) in items::all(&db.conn)? {
         let Some(s) = sessions.get(&sid) else {
             continue;
         };
+        // an agent's question nobody answered is listed once, as the question it was asked as
+        if shown::repeats_asked(&item, asked.get(&sid).map_or(&[], Vec::as_slice)) {
+            continue;
+        }
         let (key, from) = source(s);
         out.extend(Entry::read(item, key, from));
     }

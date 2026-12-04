@@ -11,6 +11,7 @@
 //! - **A reversed decision shows only its final state.** When a read lists a decision with another
 //!   status, the earlier state stays as a row marked `superseded`, which no list shows.
 
+use crate::model::Stream;
 use crate::util::head_chars;
 use anyhow::{bail, Result};
 use rusqlite::{params, Connection};
@@ -94,6 +95,18 @@ pub struct Item {
 }
 
 impl Item {
+    /// The item of a [`Stream`] row, as [`Item::of_row`] reads its columns.
+    pub fn of(s: &Stream) -> Option<Item> {
+        Item::of_row(
+            &s.kind,
+            &s.key,
+            s.title.as_deref(),
+            s.status.as_deref(),
+            s.detail.as_deref(),
+            s.updated_at,
+        )
+    }
+
     /// The item a `stream` row holds; None for a row of another kind or a status this version does
     /// not know.
     pub fn of_row(
@@ -193,7 +206,7 @@ impl Answer {
 
 /// The words of a text as items are compared: lower case, letters and digits only, one space
 /// between words.
-fn norm(s: &str) -> String {
+pub(super) fn norm(s: &str) -> String {
     let spaced: String = s
         .to_lowercase()
         .chars()
@@ -203,7 +216,7 @@ fn norm(s: &str) -> String {
 }
 
 /// The shortest quote that tells two items apart: "yes" is the quote of many.
-const QUOTE_MIN: usize = 12;
+pub(super) const QUOTE_MIN: usize = 12;
 
 /// The stored item of `kind` that a listed one stands for, not yet taken by another: the one with
 /// the same words, else the one resting on the same quote.
