@@ -16,6 +16,7 @@ mod install;
 mod live;
 mod memory;
 mod prompt;
+mod reach;
 mod signals;
 mod tools;
 mod transcript;

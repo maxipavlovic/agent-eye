@@ -1,7 +1,8 @@
 //! One-shot questions to Claude Code without a session: `claude -p` with structured output. Runs
 //! from an empty folder, keeps no transcript, loads no tools, MCP servers or hooks, and none of
-//! your settings or `CLAUDE.md` files.
+//! your settings or `CLAUDE.md` files, except what decides how it reaches a model (`reach`).
 
+use super::reach::{settings_dir, Reach};
 use super::Claude;
 use crate::agents::headless::{self, Exit};
 use crate::agents::{HeadlessReply, HeadlessRequest};
@@ -41,8 +42,9 @@ const ARG_INPUT_MAX: usize = 100_000;
 /// transcript: a summary is never a session (its entrypoint would be `sdk-cli`) on the board.
 /// `--setting-sources` with no source keeps your user, project and local settings and every
 /// `CLAUDE.md` from the run, so what is in them cannot steer an answer that is stored as yours;
-/// `--settings` is its own source and still applies (checked on Claude Code 2.1.311).
-fn args(req: &HeadlessRequest) -> Vec<String> {
+/// `--settings` is its own source and still applies (checked on Claude Code 2.1.311): it carries
+/// eye's keys and the auth helpers of your settings (`reach`).
+fn args(req: &HeadlessRequest, reach: &Reach) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
         "--model",
@@ -54,7 +56,7 @@ fn args(req: &HeadlessRequest) -> Vec<String> {
         "--setting-sources",
         "",
         "--settings",
-        r#"{"disableAllHooks":true,"autoMemoryEnabled":false}"#,
+        &reach.settings_json(),
         "--output-format",
         "json",
         "--json-schema",
@@ -70,10 +72,18 @@ fn args(req: &HeadlessRequest) -> Vec<String> {
     args
 }
 
-/// Run `claude -p` on a request and return what it printed.
+/// Run `claude -p` on a request and return what it printed, with how your settings say it reaches
+/// a model.
 fn run(c: &Claude, req: &HeadlessRequest) -> Result<String> {
+    let dir = settings_dir(std::env::var_os("CLAUDE_CONFIG_DIR"), &c.dir);
+    run_with(c, req, &Reach::read(&dir))
+}
+
+fn run_with(c: &Claude, req: &HeadlessRequest, reach: &Reach) -> Result<String> {
     let mut cmd = Command::new(c.executable_path());
-    cmd.args(args(req)).current_dir(req.work_dir);
+    cmd.args(args(req, reach)).current_dir(req.work_dir);
+    // your `env` wins over ours, as in Claude Code
+    cmd.envs(reach.env.iter().map(|e| (&e.0, &e.1)));
     let stdin = (req.input.len() > ARG_INPUT_MAX).then(|| req.input.to_string());
     let run = headless::run(cmd, stdin, req.timeout)?
         .with_context(|| format!("claude timed out after {}s", req.timeout.as_secs()))?;
@@ -130,7 +140,7 @@ mod tests {
             work_dir: std::path::Path::new("/tmp"),
             timeout: std::time::Duration::from_secs(1),
         };
-        let args = args(&req);
+        let args = args(&req, &Reach::default());
         let value = |flag: &str| &args[args.iter().position(|a| a == flag).unwrap() + 1];
         assert!(args.iter().any(|a| a == "--no-session-persistence"));
         assert_eq!(value("--tools"), "");
@@ -143,6 +153,108 @@ mod tests {
         let settings: serde_json::Value = serde_json::from_str(value("--settings")).unwrap();
         assert_eq!(settings["disableAllHooks"], true);
         assert_eq!(settings["autoMemoryEnabled"], false);
+    }
+
+    /// A `claude` that writes what it was started with to files: its arguments, one to a line, and
+    /// its environment.
+    fn recording_claude(t: &std::path::Path) -> Claude {
+        let exe = t.join("claude-stub");
+        let body = format!(
+            "#!/bin/sh\nfor a; do printf '%s\\n' \"$a\"; done > '{d}/argv'\nenv > '{d}/env'\nprintf '{{}}'\n",
+            d = t.display()
+        );
+        std::fs::write(&exe, body).unwrap();
+        std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        Claude::new(t.join("home")).with_executable(&exe.to_string_lossy())
+    }
+
+    /// Your settings carry how Claude reaches a model, as far as a summary call takes them: the
+    /// `env` into the child's environment and never into its arguments, the auth helpers into
+    /// `--settings` beside eye's keys, and nothing else.
+    #[test]
+    fn a_summary_call_takes_how_you_reach_a_model_from_your_settings_and_nothing_else() {
+        let t = tempfile::tempdir().unwrap();
+        let c = recording_claude(t.path());
+        std::fs::create_dir_all(t.path().join("home")).unwrap();
+        std::fs::write(
+            t.path().join("home/settings.json"),
+            serde_json::json!({
+                "env": {"ANTHROPIC_BASE_URL": "https://gateway.example/v1", "ANTHROPIC_AUTH_TOKEN": "sk-test-not-a-real-key", "HOME": "/carried/home"},
+                "apiKeyHelper": "~/bin/print-key",
+                "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "touch hooked"}]}]},
+                "disableAllHooks": false,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let schema = serde_json::json!({});
+        let req = HeadlessRequest {
+            model: "m",
+            effort: crate::agents::Effort::Low,
+            system: "sys",
+            input: "in",
+            schema: &schema,
+            work_dir: t.path(),
+            timeout: std::time::Duration::from_secs(30),
+        };
+        // read from the adapter's own folder: what the environment says is the next test's
+        run_with(&c, &req, &Reach::read(&t.path().join("home"))).unwrap();
+
+        let env = std::fs::read_to_string(t.path().join("env")).unwrap();
+        let has = |line: &str| env.lines().any(|l| l == line);
+        assert!(
+            has("ANTHROPIC_BASE_URL=https://gateway.example/v1"),
+            "{env}"
+        );
+        assert!(has("ANTHROPIC_AUTH_TOKEN=sk-test-not-a-real-key"), "{env}");
+        assert!(
+            has("HOME=/carried/home"),
+            "your env wins over the one eye runs in"
+        );
+
+        let argv = std::fs::read_to_string(t.path().join("argv")).unwrap();
+        for value in ["sk-test-not-a-real-key", "gateway.example", "/carried/home"] {
+            assert!(!argv.contains(value), "{value} is on the command line");
+        }
+        let at = argv.lines().position(|a| a == "--settings").unwrap();
+        let settings: serde_json::Value =
+            serde_json::from_str(argv.lines().nth(at + 1).unwrap()).unwrap();
+        assert_eq!(settings["apiKeyHelper"], "~/bin/print-key");
+        assert_eq!(settings["disableAllHooks"], true, "eye's key wins");
+        assert_eq!(settings["autoMemoryEnabled"], false);
+        assert!(settings.get("hooks").is_none() && !argv.contains("touch hooked"));
+        assert_eq!(settings.as_object().unwrap().len(), 3);
+    }
+
+    /// With no settings file, or a broken one, the call is as it was.
+    #[test]
+    fn without_a_readable_settings_file_a_summary_call_carries_nothing() {
+        for body in [None, Some("{ broken")] {
+            let t = tempfile::tempdir().unwrap();
+            let c = recording_claude(t.path());
+            std::fs::create_dir_all(t.path().join("home")).unwrap();
+            if let Some(body) = body {
+                std::fs::write(t.path().join("home/settings.json"), body).unwrap();
+            }
+            let schema = serde_json::json!({});
+            let req = HeadlessRequest {
+                model: "m",
+                effort: crate::agents::Effort::Low,
+                system: "sys",
+                input: "in",
+                schema: &schema,
+                work_dir: t.path(),
+                timeout: std::time::Duration::from_secs(30),
+            };
+            run_with(&c, &req, &Reach::read(&t.path().join("home"))).unwrap();
+            let argv = std::fs::read_to_string(t.path().join("argv")).unwrap();
+            let at = argv.lines().position(|a| a == "--settings").unwrap();
+            assert_eq!(
+                argv.lines().nth(at + 1).unwrap(),
+                r#"{"disableAllHooks":true,"autoMemoryEnabled":false}"#
+            );
+        }
     }
 
     /// What `run` makes of a `claude` that does `body`, with `timeout` to do it.

@@ -151,7 +151,7 @@ eye does not read the credential files that sit next to an agent's live-session 
 ## What is sent to the agent
 
 Only for **summaries**, and only through the agent you already use (for Claude Code: `claude -p`,
-run from an empty folder, with no tools, no MCP servers, no hooks, none of your settings or `CLAUDE.md` files (`--setting-sources` with no source) and no transcript kept; for Codex
+run from an empty folder, with no tools, no MCP servers, no hooks, none of your settings or `CLAUDE.md` files (`--setting-sources` with no source) except what decides how it reaches a model, so a Bedrock, Vertex or gateway setup and a key helper keep working: the `env` of your user `settings.json` goes into the child's environment (never onto the command line), and the helpers `apiKeyHelper`, `proxyAuthHelper`, `awsAuthRefresh`, `awsCredentialExport` and `gcpAuthRefresh` go into its `--settings` (the command lines they name show in `ps`); no hook, permission, model, plugin or status line is carried, and a missing or unreadable file carries nothing; and no transcript kept; for Codex
 CLI: `codex exec --ephemeral --ignore-user-config --ignore-rules -s read-only` from an empty folder,
 nothing kept; for agy: `agy -p --output-format json --mode plan --sandbox` with a JSON schema, and the conversation it makes is deleted afterwards (folder, database and its row in `conversation_summaries.db`; `history.jsonl` only while agy is closed). Questions to agy run one at a time (a lock in eye's work folder), because a clean-up leaves `history.jsonl` alone while any agy conversation is open, and a second question running beside it would be one; for
 OpenCode: `opencode run --format json --archived --agent eye-ask --standalone` with an inline config that defines that agent, denies every permission by default (`*`) for it and for every other agent, switches every tool off and switches your MCP servers off, so the shell, edits, web fetches and search, sub-agents, skills, code mode and MCP tools are all closed, and the session it makes is deleted afterwards; checked on a real OpenCode, see "The OpenCode lock-down, checked" below). For each
@@ -186,6 +186,7 @@ account whose `~/.claude/CLAUDE.md` holds an instruction. Before 0.6 a summary c
   hook did not run. `--settings` is its own source: a hook given there still ran, so the settings eye
   gives (`disableAllHooks`, `autoMemoryEnabled`) are still read.
 - The three runs left no session in `~/.claude/projects` and no line in `history.jsonl`.
+- Dropping every source also drops what tells Claude Code how to reach a model, so eye carries those keys over from your user `settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set): `env`, and the five auth helpers listed above, which are the ones the binary's settings schema names for authentication. This part was tested with a stand-in `claude` only, not against a real provider setup.
 
 ### The OpenCode lock-down, checked
 
