@@ -170,6 +170,9 @@ fn reads_everything(h: &Home) {
         "{log}"
     );
     assert!(h.ok(&["idea", "ls"]).contains("Look at the queue"));
+    // memory: no agent folder here, so nothing is found, and no reading is stored
+    assert!(h.ok(&["memory"]).contains("No memory found for"));
+    assert!(h.ok(&["memory", "--json"]).contains("\"stores\":[]"));
     assert!(h.ok(&["night", "ls"]).contains("night shift"));
     assert!(h.ok(&["usage"]).contains("no usage in this window"));
     assert!(h.ok(&["loose"]).contains("no leftovers"));

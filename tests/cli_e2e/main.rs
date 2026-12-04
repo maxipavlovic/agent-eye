@@ -212,5 +212,6 @@ mod export;
 mod find;
 mod idea;
 mod loose;
+mod memory;
 mod night;
 mod usage;

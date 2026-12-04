@@ -300,3 +300,24 @@ fn no_store_to_look_for_is_no_opens() {
     std::fs::write(&p, "{}\n").unwrap();
     assert!(opens(&p, &[], Path::new(HOME)).unwrap().is_empty());
 }
+
+#[test]
+fn a_folder_in_the_home_is_looked_for_by_the_part_after_it() {
+    let home = Path::new(HOME);
+    // however the path is written: `~/notes/x.md`, `$HOME/notes/x.md` or the whole path
+    assert_eq!(needle(Path::new("/home/me/notes"), home), "notes/");
+    assert_eq!(needle(Path::new("/home/me/.claude/memory"), home), ".claude/memory/");
+    // outside the home it can only be written one way
+    assert_eq!(needle(Path::new("/srv/shared/memory"), home), "/srv/shared/memory/");
+}
+
+#[test]
+fn a_file_of_a_folder_directly_under_the_home_is_opened_by_cat_with_a_tilde() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("s.jsonl");
+    let store = store_at("/home/me/notes", "notes");
+    let line = assistant(tool_use("Bash", json!({"command": "cat ~/notes/a.md"})));
+    std::fs::write(&p, [line, b"\n".to_vec()].concat()).unwrap();
+    let got = opens(&p, &[store], Path::new(HOME)).unwrap();
+    assert_eq!(got.len(), 1);
+}

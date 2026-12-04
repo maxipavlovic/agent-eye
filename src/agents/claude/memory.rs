@@ -249,36 +249,31 @@ fn line_opens(line: &[u8], stores: &[MemoryStore], home: &str) -> Vec<MemoryOpen
         .collect()
 }
 
-/// The last two folders of a path, with a slash on each side, which any mention of a file of the
-/// store has in it however the path is written (`~/.claude/memory/x.md`, `/Users/me/.claude/
-/// memory/x.md`): what a line must hold to be worth parsing.
-fn needle(dir: &Path) -> String {
-    let parts: Vec<String> = dir
-        .components()
-        .rev()
-        .take(2)
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let tail: Vec<&str> = parts.iter().rev().map(String::as_str).collect();
-    format!("{}/", tail.join("/"))
+/// What a line must hold to be worth parsing: the folder of the store, with a slash after it. In
+/// the home folder, as the part after it (`.claude/memory/`), which `~/.claude/memory/x.md`,
+/// `$HOME/.claude/memory/x.md` and `/Users/me/.claude/memory/x.md` all hold; elsewhere the whole
+/// path, which only the last can be.
+fn needle(dir: &Path, home: &Path) -> String {
+    let shown = dir.strip_prefix(home).unwrap_or(dir);
+    format!("{}/", shown.to_string_lossy())
 }
 
 /// The files of the stores that the transcript at `path` opened, each time it did.
 pub(super) fn opens(path: &Path, stores: &[MemoryStore], home: &Path) -> Result<Vec<MemoryOpen>> {
     let pattern = stores
         .iter()
-        .map(|s| regex::escape(&needle(&s.dir)))
+        .map(|s| regex::escape(&needle(&s.dir, home)))
         .collect::<Vec<_>>()
         .join("|");
     if pattern.is_empty() {
         return Ok(vec![]);
     }
     let re = Regex::new(&pattern)?;
-    let home = home.to_string_lossy();
+    let home_text = home.to_string_lossy();
     let mut out = vec![];
     for_each_line(path, 0, |line| {
         if re.is_match(line) {
-            out.extend(line_opens(line, stores, &home));
+            out.extend(line_opens(line, stores, &home_text));
         }
     })?;
     Ok(out)

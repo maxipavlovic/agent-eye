@@ -410,3 +410,89 @@ fn the_rows_are_sorted_unused_first_then_by_what_they_took_over_the_window() {
         ]
     );
 }
+
+// ---- the memory rows
+
+/// A Claude folder whose settings name a memory folder with `n` made-up notes.
+fn claude_with_memory(n: usize) -> (tempfile::TempDir, std::path::PathBuf) {
+    let t = tempfile::tempdir().unwrap();
+    let mem = t.path().join("memory");
+    fs::create_dir_all(&mem).unwrap();
+    let notes: Vec<(String, &str)> = (0..n).map(|i| (format!("n{i:02}.md"), "project")).collect();
+    let refs: Vec<(&str, &str)> = notes.iter().map(|(f, k)| (f.as_str(), *k)).collect();
+    crate::memory::testing::write_store(&mem, &[("Notes", &refs)]);
+    fs::write(
+        t.path().join("settings.json"),
+        serde_json::json!({"autoMemoryDirectory": mem}).to_string(),
+    )
+    .unwrap();
+    (t, mem)
+}
+
+fn session_in(db: &Db, id: &str, project_dir: &str, days_ago: i64) {
+    session(db, id, "claude", "/work/app", days_ago);
+    db.conn
+        .execute("UPDATE session SET project_dir=?2 WHERE id=?1", params![id, project_dir])
+        .unwrap();
+}
+
+#[test]
+fn a_memory_store_is_a_row_with_its_note_and_the_sessions_that_loaded_it() {
+    let db = Db::open_memory().unwrap();
+    let (claude, _) = claude_with_memory(12);
+    for (id, ago) in [("a", 1), ("b", 3), ("old", 40)] {
+        session_in(&db, id, "-work-app", ago);
+    }
+    let rows = rows(&db, &cfg(&[("claude", claude.path())]), 30);
+    let r = row(&rows, "claude", "memory", "memory index");
+    assert_eq!((r.from.as_str(), r.sessions, r.used), ("global", 2, None));
+    assert!(r.tokens.is_some_and(|t| t > 0));
+    // 14 lines of 200 and a few hundred bytes of 25,000
+    assert!(r.note.starts_with("7% of its limit") || r.note.starts_with("6% of its limit"), "{}", r.note);
+    // use was not read, and the row does not say "never opened" for what nobody looked at
+    assert!(!r.note.contains("never opened"), "{}", r.note);
+}
+
+#[test]
+fn a_memory_no_session_of_the_window_loaded_has_no_row() {
+    let db = Db::open_memory().unwrap();
+    let (claude, _) = claude_with_memory(3);
+    session_in(&db, "old", "-work-app", 90);
+    let rows = rows(&db, &cfg(&[("claude", claude.path())]), 30);
+    assert!(rows.iter().all(|r| r.kind != "memory"));
+}
+
+#[test]
+fn a_project_store_counts_the_sessions_of_its_own_project_only() {
+    let db = Db::open_memory().unwrap();
+    let claude = tempfile::tempdir().unwrap();
+    fs::write(claude.path().join("settings.json"), "{}").unwrap();
+    for folder in ["-srv-app", "-srv-lib"] {
+        let m = claude.path().join("projects").join(folder).join("memory");
+        fs::create_dir_all(&m).unwrap();
+        fs::write(m.join("MEMORY.md"), "- [A](a.md)\n").unwrap();
+        fs::write(m.join("a.md"), "x").unwrap();
+    }
+    session_in(&db, "a", "-srv-app", 1);
+    session_in(&db, "b", "-srv-app", 2);
+    session_in(&db, "c", "-srv-other", 2);
+    let rows = rows(&db, &cfg(&[("claude", claude.path())]), 30);
+    let memory: Vec<(&str, i64, &str)> = rows
+        .iter()
+        .filter(|r| r.kind == "memory")
+        .map(|r| (r.name.as_str(), r.sessions, r.from.as_str()))
+        .collect();
+    assert_eq!(memory, [("memory of srv-app", 2, "project")]);
+}
+
+#[test]
+fn an_unused_server_comes_before_the_memory_rows() {
+    let (db, _home) = servers();
+    let (claude, _) = claude_with_memory(3);
+    session_in(&db, "mem", "-work-app", 1);
+    let rows = rows(&db, &cfg(&[("claude", claude.path())]), 30);
+    let order: Vec<&str> = rows.iter().map(|r| r.kind).collect();
+    let first_memory = order.iter().position(|k| *k == "memory").unwrap();
+    let unused = rows.iter().position(|r| r.used == Some(0)).unwrap();
+    assert!(unused < first_memory, "{order:?}");
+}

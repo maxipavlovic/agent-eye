@@ -42,4 +42,4 @@ pub const TREND_DAYS: i64 = 14;
 pub const TREND_MIN_DAYS: usize = 7;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
