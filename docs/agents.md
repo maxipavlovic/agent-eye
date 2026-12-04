@@ -218,6 +218,25 @@ The CARRIED table (`carried` in `GET /api/tools`) lists what each agent loads in
 
 **Use.** A server is used in a session when that session, or a sub-agent of it, called a tool named `mcp__<server>__<tool>` (`tool_day`); a skill, when it ran. Use is shown only where eye sees it: for a server of an agent whose tool calls are in the window (every adapter that reports calls should name MCP tools this way), and for a Claude skill. Anything else says "not reported". Project instruction files, project and plugin skills and MCP servers set in a project of an agent other than Claude Code are not read; for Claude Code the transcript lists them all.
 
+## Memory, by agent
+
+What an agent keeps across sessions, how full it is, and what in it nobody opens. `Agent::memory_stores` says where each store is and what the agent loads of it; `Agent::memory_opens` says which of its files a transcript opened. eye measures the folders itself (`memory/`), reads them only for sizes, links, front matter and the words used by the duplicate check, and never keeps, logs or sends what a memory says: the report holds names, numbers and sentences.
+
+| Agent | Where | What it loads | Limit | Opens |
+|---|---|---|---|---|
+| Claude Code | `autoMemoryDirectory` from `settings.json` or `settings.local.json` in Claude's folder (`~/.claude/memory/` for a folder of your own), shared by every project; without it each project's own `projects/<project>/memory/`. Off by `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY` in the settings' `env`. A project's own `.claude/settings.json` can name another folder: eye does not go through every project's files, so that folder is not listed. | the first 200 lines or 25 KB of `MEMORY.md` (the index, one line per memory), whichever comes first; topic files are read when the agent needs them | 200 lines, 25,000 bytes (Claude Code's messages call it 24.4 KB). Its own front matter and block comments are not loaded and do not count | `Read` of a file of the store, a shell command that reads one, a `file` attachment |
+| Codex | `memories/` of the Codex home, else `memories_v2/`; off until the user turns memories on | `memory_summary.md`; `MEMORY.md`, `raw_memories.md` and `rollout_summaries/` are opened when needed | none documented | not read from transcripts; Codex records `usage_count` and `last_usage` per remembered thread in `memories_<n>.sqlite` (`stage1_outputs`), which eye reads read-only. Codex does not document the unit of `last_usage`: under 10^11 is read as seconds |
+| agy | none found. Its prompts describe Knowledge Items (a `knowledge/` folder), but none exists on the machine this was checked on, so nothing is read | | | |
+| OpenCode | none: it has rules files (`AGENTS.md`), which are instructions, not memory | | | |
+
+What was counted on real files, read-only: Claude's `Read` calls, `file` attachments and shell commands that name a file of the memory folder, in 30 days of transcripts. The shapes (`assistant` records with `tool_use` blocks, `attachment` records with `type: file` and an absolute `filename`) are Claude Code's own and can change with a release, so they are read defensively and the report says "not read yet" rather than 0 when it has nothing.
+
+- **A shell line reads a file** when it runs `cat`, `head`, `tail`, `less`, `more`, `bat`, `sed` (not `-i`), `awk`, `grep`, `egrep`, `fgrep`, `rg`, `wc`, `nl`, `cut`, `diff`, `jq` or `strings` and names the file with a path (`~/`, `$HOME/` or absolute), with nothing redirecting into it. Not opens: a write or edit (`Write`, `Edit`, `>`, `>>`, a heredoc, `cp`, `mv`, `rm`, `touch`, `sed -i`), a listing (`ls`, `find`, a folder given to `grep -r`), a glob, a path that climbs out of the folder, a sibling folder that starts with the same name, and text inside a heredoc. A read in a script (`python3 -c`) cannot be told from a write and is not counted. The tests name each of these.
+- **Sub-agents count** for their session, through `Agent::subagents`.
+- **Memory is global, so every session counts**: a session in an excluded or temporary folder, a hidden one or one a script started opened a file as much as any other, and its read counts. `eye forget` removes sessions from eye and never touches a memory folder, which eye only reads.
+- **What eye keeps** is in `meta` (`memory_opens:<agent>`): the store, the file's name, a short hash of the session and the time of its last open. No session id, folder path or text. A transcript that changed is read again whole and merged by the same key, so reading twice adds nothing.
+- **The window is 30 days.** The oldest transcript the agent still has says how far back the opens reach (a new install, or a short `cleanupPeriodDays`, has less). With fewer than 30 days the report says how many, and says that stale cannot be told yet.
+
 ## Codex CLI: what a real second agent needed
 
 `src/agents/codex/` reads one rollout per session, and what it had to settle is typical:
