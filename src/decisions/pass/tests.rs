@@ -387,6 +387,23 @@ fn a_session_whose_transcript_changed_without_new_words_is_not_asked_again() {
 }
 
 #[test]
+fn a_session_read_again_from_the_start_never_gets_an_item_twice() {
+    let mut e = Env::new();
+    e.write(SID, CWD, &TALK);
+    e.run();
+    let rows = || items::of_session(&e.db.conn, SID).unwrap();
+    let first = rows();
+    assert_eq!(first.len(), 6);
+    // the marker is lost (a pack from another machine, a database restored from a backup): the
+    // session is read whole again, and what it finds is what is stored already
+    e.db.conn.execute("DELETE FROM decision_state", []).unwrap();
+    let out = e.run();
+    assert_eq!(out.read, 1);
+    assert_eq!(rows(), first);
+    assert_eq!(out.written, 0, "nothing new to write");
+}
+
+#[test]
 fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
     let mut e = Env::new();
     e.write(SID, CWD, &TALK);

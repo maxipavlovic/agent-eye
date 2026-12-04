@@ -4,8 +4,8 @@
 //!
 //! A read gives the model's whole list again, and this module merges it into what is stored, so
 //! reading in several steps gives the items one read would:
-//! - **Keys carry over.** An item the model lists again (the same words, or the same quote) keeps
-//!   its key, and so its place and date.
+//! - **Keys carry over.** An item the model lists again (the same words, else the same quote when
+//!   that has 12 characters or more) keeps its key, and so its place and date.
 //! - **Nothing is lost silently.** A decision a later read does not list keeps its status. A
 //!   question it does not list is no longer open: it is marked `resolved`, never deleted.
 //! - **A reversed decision shows only its final state.** When a read lists a decision with another
@@ -191,23 +191,36 @@ impl Answer {
     }
 }
 
-/// The words of a text as items are compared: lower case, one space between words, no punctuation
-/// at either end.
+/// The words of a text as items are compared: lower case, letters and digits only, one space
+/// between words.
 fn norm(s: &str) -> String {
-    let lower = s.to_lowercase();
-    lower
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim_matches(|c: char| !c.is_alphanumeric())
-        .to_string()
+    let spaced: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Does a stored item answer to a listed one: the same words, or the same quote?
-fn same(stored: &Item, said: &Said) -> bool {
-    let (a, b) = (norm(&stored.text), norm(&said.text));
-    let (qa, qb) = (norm(&stored.quote), norm(&said.quote));
-    (!a.is_empty() && a == b) || (!qa.is_empty() && qa == qb)
+/// The shortest quote that tells two items apart: "yes" is the quote of many.
+const QUOTE_MIN: usize = 12;
+
+/// The stored item of `kind` that a listed one stands for, not yet taken by another: the one with
+/// the same words, else the one resting on the same quote.
+fn find<'a>(stored: &'a [Item], kind: Kind, said: &Said, taken: &[String]) -> Option<&'a Item> {
+    let free = |i: &&Item| i.kind == kind && !taken.contains(&i.key) && i.is_current();
+    let words = norm(&said.text);
+    let quote = norm(&said.quote);
+    stored
+        .iter()
+        .filter(free)
+        .find(|i| !words.is_empty() && norm(&i.text) == words)
+        .or_else(|| {
+            stored
+                .iter()
+                .filter(free)
+                .find(|i| quote.chars().count() >= QUOTE_MIN && norm(&i.quote) == quote)
+        })
 }
 
 /// What the stored items look like to the model, for a read that goes on from them: the decisions
@@ -250,9 +263,7 @@ pub fn merge(stored: &[Item], answer: &Answer, dates: &Dates) -> Vec<Item> {
         if repeated(&mut listed, said) {
             continue;
         }
-        let current = stored.iter().find(|i| {
-            i.kind == Kind::Decision && i.is_current() && !taken.contains(&i.key) && same(i, said)
-        });
+        let current = find(stored, Kind::Decision, said, &taken);
         let at = (dates.said_at)(&said.quote).unwrap_or(dates.as_of);
         match current {
             None => out.push(Item {
@@ -295,9 +306,7 @@ pub fn merge(stored: &[Item], answer: &Answer, dates: &Dates) -> Vec<Item> {
         if repeated(&mut listed, said) {
             continue;
         }
-        let known = stored
-            .iter()
-            .find(|i| i.kind == Kind::Question && !taken.contains(&i.key) && same(i, said));
+        let known = find(stored, Kind::Question, said, &taken);
         match known {
             None => out.push(Item {
                 kind: Kind::Question,

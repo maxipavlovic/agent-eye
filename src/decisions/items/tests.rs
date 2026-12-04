@@ -82,11 +82,11 @@ fn an_item_listed_again_keeps_its_key_and_is_not_written_again() {
         vec![decision(
             "Drop the password fallback",
             Status::Accepted,
-            "drop it",
+            "drop the fallback entirely",
         )],
         vec![],
     );
-    let stored = step(&db, &a, &[("drop it", 400)]);
+    let stored = step(&db, &a, &[("drop the fallback entirely", 400)]);
     // the same words: nothing to write
     assert!(read(&stored, &a, &[]).is_empty());
     // the same quote in other words: the text follows, the key and the date stay
@@ -94,11 +94,11 @@ fn an_item_listed_again_keeps_its_key_and_is_not_written_again() {
         vec![decision(
             "No password fallback",
             Status::Accepted,
-            "Drop it",
+            "Drop the fallback, entirely!",
         )],
         vec![],
     );
-    let rows = read(&stored, &again, &[("Drop it", 900)]);
+    let rows = read(&stored, &again, &[("Drop the fallback, entirely!", 900)]);
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].key.as_str(), rows[0].at), ("d1", 400));
     assert_eq!(rows[0].text, "No password fallback");
@@ -350,4 +350,50 @@ fn the_marker_is_kept_per_session_and_replaced() {
         })
     );
     assert_eq!(marker(&db.conn, "other").unwrap().unwrap().messages, 1);
+}
+
+#[test]
+fn words_come_before_a_quote_and_a_short_quote_never_makes_two_items_one() {
+    let db = Db::open_memory().unwrap();
+    // two decisions the user agreed to with the same "yes", and two with the same long words
+    let first = answer(
+        vec![
+            decision("Use Postgres", Status::Accepted, "yes"),
+            decision("Ship on Friday", Status::Accepted, "yes"),
+            decision(
+                "Keep the audit trail",
+                Status::Accepted,
+                "keep it for thirty days please",
+            ),
+        ],
+        vec![],
+    );
+    step(&db, &first, &[]);
+    // a later read lists them in another order: each is still its own item
+    let later = answer(
+        vec![
+            decision("Ship on Friday", Status::Accepted, "yes"),
+            decision("Use Postgres", Status::Accepted, "yes"),
+            decision(
+                "Audit trail for 30 days",
+                Status::Accepted,
+                "Keep it for thirty days, please",
+            ),
+        ],
+        vec![],
+    );
+    let stored = step(&db, &later, &[]);
+    let by_key: Vec<(&str, &str)> = stored
+        .iter()
+        .map(|i| (i.key.as_str(), i.text.as_str()))
+        .collect();
+    assert_eq!(
+        by_key,
+        [
+            ("d1", "Use Postgres"),
+            ("d2", "Ship on Friday"),
+            ("d3", "Audit trail for 30 days")
+        ],
+        "a long quote follows its item and a short one does not"
+    );
 }
