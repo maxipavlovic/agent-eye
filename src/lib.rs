@@ -33,6 +33,8 @@ pub mod files;
 /// Whether an idea's folder exists and may be created.
 pub mod folder;
 pub mod forget;
+/// Which sessions a report or a pass leaves out.
+pub mod gates;
 /// Sessions that are left out of lists.
 pub mod hide;
 /// The hook entry point.

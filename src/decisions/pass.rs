@@ -19,9 +19,9 @@ use super::models::{self, Run};
 use super::prompt;
 use crate::agents::{Agents, HeadlessRequest};
 use crate::archive;
-use crate::clock::signals::left_out;
 use crate::config::Config;
 use crate::db::Db;
+use crate::gates::{self, Purpose};
 use crate::model::Session;
 use crate::paths::Paths;
 use crate::summarize::mask_secrets;
@@ -142,14 +142,11 @@ pub fn run(
 
 /// The sessions that grew since they were last read, newest first: those of an agent that is on,
 /// with a transcript or a copy, not busy and quiet for `[summary] quiet_minutes`, active in the
-/// last [`LOOKBACK_WEEKS`] weeks. Left out: a folder `[exclude]` keeps out (and temp folders), hidden
-/// sessions, those a program started (a script, the night shift, `[board] quiet`), whose words are
-/// not yours, and the sessions that tidied memory (a night run of kind `memory`).
+/// last [`LOOKBACK_WEEKS`] weeks. Left out: what `gates::left_out` leaves out of your words (a folder
+/// `[exclude]` keeps out, hidden sessions, those a program started and the sessions that tidied
+/// memory).
 fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Session>> {
-    let hidden = crate::hide::hidden_ids(db, cfg)?;
-    // a session that tidied memory read every memory: what it quotes is not a decision of yours
-    let tidies = crate::memory::tidy::session_ids(db)?;
-    let not_yours = left_out(cfg);
+    let left_out = gates::left_out(db, cfg, Purpose::Words)?;
     let mut st = db.conn.prepare(
         "SELECT s.id FROM session s LEFT JOIN decision_state d ON d.session_id=s.id
          WHERE s.transcript_state IN ('present','archived') AND s.kind IS NOT 'history_only'
@@ -170,12 +167,7 @@ fn candidates(db: &Db, cfg: &Config, agents: &Agents, now: i64) -> Result<Vec<Se
         let Some(s) = db.session_by_id(&id)? else {
             continue;
         };
-        let left_out = hidden.contains(&s.id)
-            || tidies.contains(&s.id)
-            || s.cwd.as_deref().is_some_and(|c| cfg.is_excluded(c))
-            || s.origin.as_deref().is_some_and(|o| not_yours.contains(&o))
-            || agents.of_session(&s).is_none();
-        if !left_out {
+        if !left_out.contains(&s.id) && agents.of_session(&s).is_some() {
             out.push(s);
         }
     }
