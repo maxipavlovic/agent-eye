@@ -19,7 +19,9 @@ mod reader;
 
 #[cfg(test)]
 pub use event::decode;
-pub use event::{exit_code, origin_of_meta, read_line, Event, Tool, Usage, PATCH_START};
+pub use event::{
+    argv_script, exit_code, origin_of_meta, read_line, Event, Tool, Usage, PATCH_START,
+};
 pub use patch::patch_files;
 pub use reader::{last_total, parse_file};
 

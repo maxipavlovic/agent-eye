@@ -4,6 +4,7 @@ use super::event::{exit_code, read_line, Event, Tool, Usage};
 use super::patch::{file_dirs, patch_dirs};
 use crate::agents::append_only::for_each_line;
 use crate::agents::codex::background::Tracker;
+use crate::agents::codex::tools::Tools;
 use crate::agents::codex::turns::Turns;
 use crate::agents::codex::usage::{limits_of, Steps};
 use crate::agents::codex::work::work_event;
@@ -41,6 +42,9 @@ pub(super) struct Carry {
     /// The open turn and the reasoning total (see `turns`).
     #[serde(default)]
     pub(super) turns: Option<Value>,
+    /// The tool calls still waiting for their output (see `tools`).
+    #[serde(default)]
+    pub(super) tools: Option<Value>,
 }
 
 /// What reading a file found.
@@ -67,6 +71,7 @@ pub struct Reader<'a> {
     order: Vec<String>,
     background: Tracker,
     turns: Turns,
+    tools: Tools,
     restart: bool,
 }
 
@@ -95,6 +100,7 @@ impl<'a> Reader<'a> {
             commits: carry.commits.into_iter().collect(),
             background,
             turns: Turns::resume(carry.turns.as_ref()),
+            tools: Tools::resume(carry.tools.as_ref()),
             restart: false,
         }
     }
@@ -120,6 +126,7 @@ impl<'a> Reader<'a> {
             self.turns.line(&v, &event, t);
         }
         let ts = ts.unwrap_or(0);
+        self.tools.line(&v, &event, ts);
         self.background.line(&v);
         self.steps.context(&v);
         if let Some(l) = limits_of(&v, ts) {
@@ -312,8 +319,11 @@ impl<'a> Reader<'a> {
         self.d.signals = Some(self.background.signals());
         let (turn_events, turns_carry) = self.turns.finish();
         self.d.turns = turn_events;
+        let (tool_calls, tools_carry) = self.tools.finish();
+        self.d.tool_calls = tool_calls;
         let carry = Carry {
             turns: turns_carry,
+            tools: tools_carry,
             cwd: self.cwd.clone(),
             background: self.background.state(),
             total: self.total.or(self.before),

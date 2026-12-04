@@ -194,21 +194,26 @@ pub fn exit_code(text: &str) -> Option<i64> {
         .as_i64()
 }
 
-/// `["/bin/zsh", "-lc", "<script>"]` is the script; any other argv is its words.
-pub(super) fn argv_command(argv: &[Value]) -> String {
+/// The script of `["/bin/zsh", "-lc", "<script>"]`; None for any other argv.
+pub fn argv_script<'a>(words: &[&'a str]) -> Option<&'a str> {
     const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
-    let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
-    match words.as_slice() {
+    match words {
         [shell, "-lc" | "-c", script, ..]
             if Path::new(shell)
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| SHELLS.contains(&n)) =>
         {
-            (*script).to_string()
+            Some(script)
         }
-        _ => words.join(" "),
+        _ => None,
     }
+}
+
+/// `["/bin/zsh", "-lc", "<script>"]` is the script; any other argv is its words.
+pub(super) fn argv_command(argv: &[Value]) -> String {
+    let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+    argv_script(&words).map_or_else(|| words.join(" "), String::from)
 }
 
 /// A shell command that applies a patch (`apply_patch <<'EOF' ...`) is a patch.

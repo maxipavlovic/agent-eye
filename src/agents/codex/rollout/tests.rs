@@ -479,6 +479,7 @@ fn a_token_total_that_went_down_asks_for_a_fresh_read() {
         commits: vec![],
         background: None,
         turns: None,
+        tools: None,
     })
     .unwrap();
     let jt = HashSet::new();

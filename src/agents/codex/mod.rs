@@ -18,6 +18,7 @@ mod memory;
 mod results;
 mod rollout;
 mod script;
+mod tools;
 mod turns;
 mod usage;
 mod work;
@@ -214,6 +215,10 @@ impl Agent for Codex {
         usage::read_msgs(path)
     }
 
+    fn tool_calls(&self, path: &Path) -> Result<Vec<ToolCall>> {
+        tools::read_calls(path)
+    }
+
     fn origin_raw(&self, path: &Path) -> Option<String> {
         let name = path.file_name()?.to_str()?;
         let (_, thread) = files::parse_file_name(name)?;
@@ -286,6 +291,7 @@ impl Agent for Codex {
         Ok(UsageRead {
             tokens: rollout::last_total(&source.path)?.tokens(),
             msgs: usage::read_msgs(&source.path)?,
+            tool_calls: tools::read_calls(&source.path)?,
             last_id,
             marker: source.stamp.size.to_string(),
             replaces: true,

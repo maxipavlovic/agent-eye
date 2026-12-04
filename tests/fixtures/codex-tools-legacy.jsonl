@@ -1,0 +1,27 @@
+{"timestamp":"2026-11-17T09:00:00.000Z","type":"session_meta","payload":{"id":"019a7100-0000-7000-8000-0000000070a2","cwd":"/tmp/demo","originator":"codex_cli_rs","source":"cli"}}
+{"timestamp":"2026-11-17T09:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"check the tools"}}
+{"timestamp":"2026-11-17T09:00:05.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"rg -n retry server\", \"workdir\": \"/tmp/demo\"}","call_id":"c1"}}
+{"timestamp":"2026-11-17T09:00:06.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Chunk ID: a1b2c3\nWall time: 0.1 seconds\nProcess exited with code 0\nOriginal token count: 9\nOutput:\nserver/retry.py:3: def retry():\n"}}
+{"timestamp":"2026-11-17T09:00:07.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"git status && git commit -m x\", \"workdir\": \"/tmp/demo\"}","call_id":"c2"}}
+{"timestamp":"2026-11-17T09:00:08.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"Chunk ID: d4e5f6\nWall time: 0.4 seconds\nProcess exited with code 1\nOutput:\nnothing to commit\n"}}
+{"timestamp":"2026-11-17T09:00:09.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\": [\"bash\", \"-lc\", \"ls docs | head -n 3\"], \"workdir\": \"/tmp/demo\"}","call_id":"c3"}}
+{"timestamp":"2026-11-17T09:00:09.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\": [\"python3\", \"-c\", \"import os\\nprint(1); import sys\"], \"workdir\": \"/tmp/demo\"}","call_id":"c4"}}
+{"timestamp":"2026-11-17T09:00:10.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c4","output":"{\"output\": \"1\\n\", \"metadata\": {\"exit_code\": 0, \"duration_seconds\": 0.1}}"}}
+{"timestamp":"2026-11-17T09:00:10.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c3","output":"{\"output\": \"index.md\\n\", \"metadata\": {\"exit_code\": 0, \"duration_seconds\": 0.0}}"}}
+{"timestamp":"2026-11-17T09:00:11.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"c5","name":"apply_patch","input":"*** Begin Patch\n*** Update File: a.py\n@@\n-x\n+y\n*** End Patch\n"}}
+{"timestamp":"2026-11-17T09:00:12.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c5","output":"Success. Updated the following files:\nM a.py\n"}}
+{"timestamp":"2026-11-17T09:00:13.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"rm -rf build\", \"workdir\": \"/tmp/demo\"}","call_id":"c6"}}
+{"timestamp":"2026-11-17T09:00:14.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c6","output":"exec command rejected by user"}}
+{"timestamp":"2026-11-17T09:00:15.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"c7","name":"exec","input":"const r = await tools.exec_command({cmd:\"cat a.py | wc -l\",yield_time_ms:1000}); text(r.output);\n"}}
+{"timestamp":"2026-11-17T09:00:16.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c7","output":[{"type":"input_text","text":"Script completed\nWall time 0.1 seconds\nOutput:\n"},{"type":"input_text","text":"12\n"}]}}
+{"timestamp":"2026-11-17T09:00:17.000Z","type":"response_item","payload":{"type":"function_call","name":"frobnicate","arguments":"{}","call_id":"c8"}}
+{"timestamp":"2026-11-17T09:00:18.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c8","output":"unsupported call: frobnicate"}}
+{"timestamp":"2026-11-17T09:00:19.000Z","type":"response_item","payload":{"type":"local_shell_call","call_id":"c9","status":"completed","action":{"type":"exec","command":["bash","-lc","sleep 600"]}}}
+{"timestamp":"2026-11-17T09:00:20.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c9","output":"Wall time: 5.0 seconds\naborted by user"}}
+{"timestamp":"2026-11-17T09:00:21.000Z","type":"response_item","payload":{"type":"function_call","name":"search","arguments":"{\"query\": \"retry\"}","call_id":"c10","namespace":"mcp__docs"}}
+{"timestamp":"2026-11-17T09:00:22.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c10","output":"3 results"}}
+{"timestamp":"2026-11-17T09:00:23.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"c11","name":"exec","input":"const r = await tools.exec_command({cmd:\"npm test\",yield_time_ms:1000}); text(r.output);\n"}}
+{"timestamp":"2026-11-17T09:00:24.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c11","output":[{"type":"input_text","text":"Script failed\nWall time 0.2 seconds\nOutput:\n"},{"type":"input_text","text":"Error: boom\n"}]}}
+{"timestamp":"2026-11-17T09:00:25.000Z","type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"quokka diet"}}}
+{"timestamp":"2026-11-17T09:00:26.000Z","type":"event_msg","payload":{"type":"agent_message","message":"done"}}
+{"timestamp":"2026-11-17T09:00:27.000Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\": \"pytest -q\", \"workdir\": \"/tmp/demo\"}","call_id":"c12"}}
