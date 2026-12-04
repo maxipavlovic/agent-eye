@@ -72,6 +72,10 @@ impl ContextReader {
     }
 
     fn put(&mut self, kind: ContextKind, name: &str, items: i64, chars: i64) {
+        // names only: nothing a model or a user typed that reads as a path
+        if name.contains(['/', '\\']) || name.chars().any(char::is_control) {
+            return;
+        }
         let name = head_chars(name, MAX_NAME);
         let item = ContextItem {
             kind,
@@ -216,6 +220,10 @@ impl ContextReader {
             Some(Value::String(t)) => t.as_str(),
             _ => return,
         };
+        // a command line starts with its tags; a message that quotes one is not a command
+        if !text.trim_start().starts_with("<command-") {
+            return;
+        }
         let Some(rest) = text.split_once("<command-name>").map(|(_, r)| r) else {
             return;
         };

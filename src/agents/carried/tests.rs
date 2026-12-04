@@ -34,6 +34,21 @@ fn a_file_that_is_missing_or_empty_carries_nothing() {
 }
 
 #[test]
+fn a_file_over_a_mebibyte_or_not_text_carries_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let big = write(t.path(), "big.md", &"a".repeat(MAX_FILE as usize + 1));
+    assert!(instructions(&big, "global").is_none());
+    let edge = write(t.path(), "edge.md", &"a".repeat(MAX_FILE as usize));
+    assert_eq!(
+        instructions(&edge, "global").unwrap().chars,
+        Some(MAX_FILE as i64)
+    );
+    let binary = t.path().join("bin.md");
+    fs::write(&binary, [0xff, 0xfe, 0x00, 0x80]).unwrap();
+    assert!(instructions(&binary, "global").is_none());
+}
+
+#[test]
 fn the_files_an_instructions_file_imports_are_rows_of_their_own() {
     // the real global CLAUDE.md of one user is only this import
     let t = tempfile::tempdir().unwrap();
@@ -153,6 +168,23 @@ fn a_server_is_its_name_and_the_settings_that_start_it_are_never_read_into_a_row
     let rows = servers(toml_servers(&toml, "mcp_servers"), "config");
     assert_eq!(names(&rows), ["docs", "search"]);
     assert!(!format!("{rows:?}").contains("SECRET"));
+}
+
+#[test]
+fn a_server_that_is_switched_off_is_not_carried() {
+    let t = tempfile::tempdir().unwrap();
+    let json = write(
+        t.path(),
+        "mcp_config.json",
+        r#"{"mcpServers":{"on":{"command":"a"},"off":{"command":"b","disabled":true},"off2":{"enabled":false},"odd":"x"}}"#,
+    );
+    assert_eq!(json_servers(&json, "mcpServers"), ["on"]);
+    let toml = write(
+        t.path(),
+        "config.toml",
+        "[mcp_servers.on]\ncommand = \"a\"\n[mcp_servers.off]\ncommand = \"b\"\nenabled = false\n",
+    );
+    assert_eq!(toml_servers(&toml, "mcp_servers"), ["on"]);
 }
 
 #[test]

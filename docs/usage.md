@@ -65,6 +65,17 @@ starts: lines where the program began a command, after && || ; & or a new line. 
 - A path or a local script is counted as `(script)`. There is no failure rate per program: one failed line cannot say which of its programs failed.
 - `--json` is the report that `--by tool --json` prints: `programs` is `[{program, starts, lines}]` and `filters` is `{programs: [{program, piped}], text}`, where `text` is the sentence the terminal prints (empty when no program is used mostly after a pipe).
 
+## What each agent carries
+
+`carried` in `eye usage --by tool --json` (and in `GET /api/tools`) is one list for all agents of what they load into a session before you type: instruction files, MCP servers and skills. Each row has the agent, the kind, the name, where it comes from (`global`, `project`, `plugin`, `connector`, `built-in`, `config`), a size in tokens, how many of the window's sessions carried it, in how many of those it was used, and a sentence: "Loaded in 82 sessions, used in 5." or "Configured, never used in 30 days."
+
+- **Carried and never used comes first.** The rest follows, each group by what it took over the window: its size in every session that carried it. A size eye cannot see (an MCP server's tool schemas, for an agent that does not list them) is null and comes last in its group.
+- **The size is an estimate: the characters of the text divided by four.** For Claude Code it is what the session's listing gave the model: a server's tool names and its instructions, a skill's line (its name and description, not the file), an instruction file's text. The ranking is reliable, the totals are rough: a tokenizer would give other numbers, and a server's tool schemas are not in any listing.
+- **Use is not reported where eye cannot see it.** `used` is null, never 0, for a skill of an agent other than Claude Code, and for a server of an agent whose tool calls are not in the window. Claude Code is the only agent whose sessions list what they loaded, so only its rows say "Loaded in N sessions"; the others say "Configured".
+- **Turning something off stays with each agent:** `/doctor` in Claude Code, and the config file of the others.
+
+The window is the same days as the tool calls. A session counts in it by its last activity, and a session whose transcript has no listing (an older Claude Code) is not counted for what it did not list. Hidden sessions, a quiet origin, `[exclude]` folders and agents that are switched off are left out, as for tool calls.
+
 ## Where the numbers come from
 
 Each agent's adapter reports the token use of every assistant message with its time and model (`Agent::usage_msgs` for a whole transcript, `Delta::usage_msgs` as the scanner reads it). The core adds them into local days per model in `usage_day` (schema 15). A session's sub-agents count toward the session, like `tok_sub`.

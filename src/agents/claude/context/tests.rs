@@ -198,6 +198,30 @@ fn skills_that_ran_are_counted_by_name_from_calls_and_from_slash_commands() {
 }
 
 #[test]
+fn a_message_that_quotes_a_command_is_not_a_command() {
+    // counted on real transcripts: every command line is a string that starts with its tags
+    let quoted = serde_json::json!({"type": "user", "isSidechain": false, "message": {
+        "role": "user", "content": "why does <command-name>/eye</command-name> print nothing?"}});
+    let in_blocks = serde_json::json!({"type": "user", "isSidechain": false, "message": {
+        "role": "user", "content": [{"type": "text", "text": "<command-name>/eye</command-name>"}]}});
+    assert!(read(&quoted.to_string()).is_empty());
+    assert!(read(&in_blocks.to_string()).is_empty());
+}
+
+#[test]
+fn a_name_that_reads_as_a_path_is_not_kept() {
+    let line = |skill: &str| {
+        serde_json::json!({"type": "assistant", "isSidechain": false, "message": {"role": "assistant",
+            "content": [{"type": "tool_use", "id": "t", "name": "Skill", "input": {"skill": skill}}]}})
+            .to_string()
+    };
+    for bad in ["/home/u/.claude/skills/eye", "../x", "a\\b", "two\nlines"] {
+        assert!(read(&line(bad)).is_empty(), "{bad:?}");
+    }
+    assert_eq!(read(&line("demo:beta")).len(), 1);
+}
+
+#[test]
 fn a_transcript_without_listings_says_nothing_which_is_not_reported_and_not_zero() {
     let plain = [
         r#"{"type":"user","isSidechain":false,"message":{"role":"user","content":"hello"}}"#,

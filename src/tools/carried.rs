@@ -93,16 +93,21 @@ impl Window {
             agent_of: HashMap::new(),
             per_agent: BTreeMap::new(),
         };
-        for s in db.all_sessions()? {
-            let Some(at) = s.last_activity_at.or(s.started_at) else {
+        let mut st = db
+            .conn
+            .prepare("SELECT id, agent, COALESCE(last_activity_at, started_at) FROM session")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let (id, agent, at): (String, String, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            let Some(at) = at else {
                 continue;
             };
             let day = day_of(at, offset);
-            if left_out.contains(&s.id) || day.as_str() < from || day.as_str() > to {
+            if left_out.contains(&id) || day.as_str() < from || day.as_str() > to {
                 continue;
             }
-            *w.per_agent.entry(s.agent.clone()).or_default() += 1;
-            w.agent_of.insert(s.id, s.agent);
+            *w.per_agent.entry(agent.clone()).or_default() += 1;
+            w.agent_of.insert(id, agent);
         }
         Ok(w)
     }

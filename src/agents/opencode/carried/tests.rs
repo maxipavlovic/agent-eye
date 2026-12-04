@@ -14,8 +14,9 @@ fn config(files: &[(&str, &str)]) -> tempfile::TempDir {
 
 /// A config folder made on a real OpenCode 2.3.2 (run with its own `XDG_*` folders): `AGENTS.md`, a
 /// skill folder `skill/<name>/SKILL.md`, and `opencode.json` with a server under `mcp.<name>`,
-/// which `opencode debug config` then prints as `mcp.servers.<name>`.
-const CONFIG: &str = r#"{"$schema":"https://opencode.ai/config.json","mcp":{"probe-server":{"type":"local","command":["true"],"enabled":false}}}"#;
+/// which `opencode debug config` then prints as `mcp.servers.<name>`. A server with `enabled`
+/// false is not started, so it is not carried.
+const CONFIG: &str = r#"{"$schema":"https://opencode.ai/config.json","mcp":{"probe-server":{"type":"local","command":["true"],"enabled":true},"off-server":{"type":"local","command":["true"],"enabled":false}}}"#;
 const SKILL: &str = "---\nname: probe\ndescription: A probe skill\n---\nBody\n";
 
 #[test]

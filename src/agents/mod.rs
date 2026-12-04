@@ -138,9 +138,11 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn tool_calls(&self, _path: &Path) -> Result<Vec<ToolCall>> {
         Ok(vec![])
     }
-    /// What the session whose transcript is at `path` loaded before its first prompt: the servers
-    /// and skills the agent listed, with their size, read from the transcript and nothing else.
-    /// `path` exists. The default knows none, which says "not reported", never "nothing loaded".
+    /// What the session whose transcript is at `path` loaded before its first prompt: the servers,
+    /// skills and instruction files the agent listed, with their size, and the skills that ran,
+    /// read from the transcript and nothing else. A sub-agent's transcript gives only the skills
+    /// it ran. `path` exists. The default knows none, which says "not reported", never "nothing
+    /// loaded".
     fn context_seen(&self, _path: &Path) -> Result<Vec<ContextItem>> {
         Ok(vec![])
     }

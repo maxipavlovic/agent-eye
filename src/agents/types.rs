@@ -191,9 +191,9 @@ pub struct Delta {
     /// sessions' tool counts stop growing; one that reads the whole session every time sets
     /// `replaces`, which leaves the session to the backfill (`Agent::tool_calls`).
     pub tool_calls: Vec<ToolCall>,
-    /// What the lines read say the session carried or ran: what is new when `replaces` is false,
-    /// the whole session otherwise (`Agent::context_seen`). An adapter that reports none leaves
-    /// the session's context to the backfill, which finds none either.
+    /// What the lines read say the session listed or ran (`Agent::context_seen`): what is new when
+    /// `replaces` is false, the whole session otherwise. An adapter whose sessions list nothing
+    /// leaves it empty, which is "not reported".
     pub context: Vec<ContextItem>,
     /// Token use of the lines read (`subagents_total` stays 0).
     pub usage: Tokens,

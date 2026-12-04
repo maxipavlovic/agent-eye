@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// The most of a file that is read: instruction files are small, and a bigger one is not text a
+/// The biggest file that is read: instruction files are small, and a bigger one is not text a
 /// person wrote.
 const MAX_FILE: u64 = 1 << 20;
 /// The longest name kept.
@@ -22,12 +22,12 @@ const MAX_DEPTH: usize = 5;
 
 /// The text of the file at `path`, or None when it cannot be read as text.
 pub fn read_text(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > MAX_FILE {
+        return None;
+    }
     let mut buf = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_FILE)
-        .read_to_string(&mut buf)
-        .ok()?;
+    file.take(MAX_FILE).read_to_string(&mut buf).ok()?;
     Some(buf)
 }
 
@@ -199,30 +199,46 @@ pub fn servers(names: impl IntoIterator<Item = String>, from: &str) -> Vec<Carri
 }
 
 /// The names of the servers in the JSON object `key` of the file at `path`
-/// (`{"mcpServers": {"docs": {...}}}`). A file that is empty or not JSON gives none.
+/// (`{"mcpServers": {"docs": {...}}}`), those that are not switched off. A file that is empty or
+/// not JSON gives none.
 pub fn json_servers(path: &Path, key: &str) -> Vec<String> {
-    let Some(text) = read_text(path) else {
-        return vec![];
-    };
-    serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get(key)?.as_object().map(|o| o.keys().cloned().collect()))
+    read_text(path)
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get(key).cloned())
+        .map(|o| json_server_names(&o))
         .unwrap_or_default()
 }
 
-/// The names of the tables under `[<table>]` in the TOML file at `path` (`[mcp_servers.docs]`).
-pub fn toml_servers(path: &Path, table: &str) -> Vec<String> {
-    let Some(text) = read_text(path) else {
-        return vec![];
-    };
-    text.parse::<toml::Table>()
-        .ok()
-        .and_then(|t| {
-            t.get(table)?
-                .as_table()
-                .map(|t| t.keys().cloned().collect())
+/// The names of the entries of a JSON object of servers that are not switched off
+/// (`"enabled": false` or `"disabled": true`). Anything that is not an object of objects gives none.
+pub fn json_server_names(servers: &serde_json::Value) -> Vec<String> {
+    servers
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, s)| {
+            s.is_object()
+                && s.get("enabled").and_then(|e| e.as_bool()) != Some(false)
+                && s.get("disabled").and_then(|d| d.as_bool()) != Some(true)
         })
-        .unwrap_or_default()
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+/// The names of the tables under `[<table>]` in the TOML file at `path` (`[mcp_servers.docs]`),
+/// those that are not switched off (`enabled = false`).
+pub fn toml_servers(path: &Path, table: &str) -> Vec<String> {
+    read_text(path)
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .and_then(|t| t.get(table)?.as_table().cloned())
+        .into_iter()
+        .flatten()
+        .filter(|(_, s)| {
+            s.as_table()
+                .is_some_and(|t| t.get("enabled").and_then(|e| e.as_bool()) != Some(false))
+        })
+        .map(|(name, _)| name)
+        .collect()
 }
 
 #[cfg(test)]
