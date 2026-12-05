@@ -2,6 +2,35 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.6.0-rc.2 - 2026-12-05
+
+Everything that was left for later in 0.6, done now, and a review's fixes.
+
+### Upgrading from 0.6.0-rc.1
+
+- Tool and program counts are made again once, in the background, by the new rules: about four minutes for a large history. `eye usage --by tool` and `--by program` fill back in as it goes.
+
+### Changed
+
+- **Decisions read every agent's replies whole.** For Codex CLI, agy and OpenCode the pass now gets each reply in full and cuts it the way it cuts Claude Code's, so a long reply's closing decision or question is no longer lost.
+- A session read again from its start (its transcript was rewritten) is shown the items already found, so a reworded decision keeps its row and its open questions stay open until a read answers them.
+- OpenCode's sub-agent sessions count toward their session, calls and tokens alike.
+- Programs are counted more exactly: `case` patterns, arithmetic, array words, calls of a function the line defines and heredocs inside `$(…)` are no longer programs, while a program run inside `(( … ))`, through `"${cmd[@]}"` or as `command git` is.
+
+### Fixed
+
+- A call you declined as the last thing in a session is counted (as stopped instead when the notice comes after it).
+- Stopping eye (Ctrl-C, SIGTERM, SIGHUP, a daemon restart or upgrade) or a timeout ends the agent run's whole process group, helpers included, and a helper left behind after a run no longer keeps eye waiting. Under `nohup` a hangup is still ignored.
+- ESC no longer covers Settings, Tonight or a session's panel on wide screens, panel titles keep their whole width, and a phone's walk arrows are no longer cut.
+- No text on the board is under 14.5 px in either look, chart words and tooltips included, and no capital text is muted (empty lanes, `+N DONE`, folded summaries, `LOADING…` included).
+- On a phone, the HOURS and USAGE tables stack their rows, so nothing scrolls sideways at 360 or 390 px; Settings no longer scrolls sideways in Safari.
+- HOURS band names no longer touch each other in iris.
+- A card's owner name is never cut while the words after it can give.
+
+### Security
+
+- Codex's summary, corrections and decisions runs no longer read the `AGENTS.md` files of a project. Codex's own `~/.codex/AGENTS.md` still goes in, since Codex has no switch for it; `docs/security.md` says so.
+
 ## 0.6.0-rc.1 - 2026-12-05
 
 ### Upgrading from 0.5
