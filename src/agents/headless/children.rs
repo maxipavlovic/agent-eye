@@ -100,14 +100,41 @@ extern "C" fn on_signal(signal: libc::c_int) {
 /// signals themselves and call [`stop`], so they never install this.
 pub fn end_runs_with_eye() {
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-        // SAFETY: an action built from zeroes plus a handler and an empty mask, handed to sigaction.
-        unsafe {
-            let mut action: libc::sigaction = std::mem::zeroed();
-            action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-            action.sa_flags = libc::SA_RESTART;
-            libc::sigemptyset(&mut action.sa_mask);
-            libc::sigaction(signal, &action, std::ptr::null_mut());
+        end_runs_on(signal);
+    }
+}
+
+/// The daemon once the runtime that took its signals is gone: from here SIGINT, SIGTERM and SIGHUP
+/// end the live groups and the daemon, as they end a command, instead of being written to a pipe
+/// nobody reads while the daemon goes on to exec its new binary. A signal that is ignored (a hangup
+/// under `nohup`) stays ignored.
+pub fn end_runs_with_eye_after_serving() {
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        if !ignored(signal) {
+            end_runs_on(signal);
         }
+    }
+}
+
+/// On `signal`, end the live groups, then die of it.
+fn end_runs_on(signal: libc::c_int) {
+    // SAFETY: an action built from zeroes plus a handler and an empty mask, handed to sigaction.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        libc::sigaction(signal, &action, std::ptr::null_mut());
+    }
+}
+
+/// Is `signal` ignored?
+fn ignored(signal: libc::c_int) -> bool {
+    // SAFETY: asking for the current action (a null new one) changes nothing.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(signal, std::ptr::null(), &mut current) == 0
+            && current.sa_sigaction == libc::SIG_IGN
     }
 }
 

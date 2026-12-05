@@ -100,3 +100,37 @@ fn a_run_leaves_the_table_when_its_child_is_reaped_not_when_its_pipes_close() {
     }
     assert!(run.join().unwrap().unwrap().is_some());
 }
+
+/// What a runtime's handler does with a signal once the runtime is gone: nothing anyone sees.
+extern "C" fn swallow(_: libc::c_int) {}
+
+#[test]
+fn after_serving_a_stop_signal_ends_the_daemon_and_an_ignored_hangup_stays_ignored() {
+    // SAFETY: the child calls only atomics, sigaction, raise and _exit, which are safe after fork
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork");
+    if pid == 0 {
+        // the child's copy of the table holds the groups of the tests running beside this one
+        for g in &GROUPS {
+            g.store(0, SeqCst);
+        }
+        unsafe {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+            libc::signal(
+                libc::SIGTERM,
+                swallow as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            );
+            end_runs_with_eye_after_serving();
+            libc::raise(libc::SIGHUP);
+            libc::raise(libc::SIGTERM);
+            libc::_exit(0);
+        }
+    }
+    let mut status = 0;
+    // SAFETY: waiting for the child this test forked
+    assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+    assert!(
+        libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGTERM,
+        "the hangup was ignored and the SIGTERM ended it, not {status:#x}"
+    );
+}

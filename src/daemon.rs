@@ -50,6 +50,8 @@ pub fn run(paths: Paths, cfg: Config, port: u16, board: bool) -> Result<()> {
     } else {
         wait_for_signal()
     };
+    // the runtime that listened for signals is gone: from here one ends the daemon at once
+    crate::agents::children::end_runs_with_eye_after_serving();
     stop.store(true, Ordering::Relaxed);
     let _ = worker.join();
     log(&paths, "daemon stop");
