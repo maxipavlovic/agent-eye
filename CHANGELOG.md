@@ -2,7 +2,13 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.0-rc.1 - 2026-12-05
+
+### Upgrading from 0.5
+
+- The first run moves `eye.db` to schema 19 and snapshots the old one first: `eye backup ls` lists it as `pre-v19`.
+- **If your summary model is Claude Code `sonnet` or Codex `gpt-5.6-terra`, the decisions pass starts on the first night:** at most 30 sessions a night from the last 12 weeks, about $0.18 each on Sonnet. `eye decisions --read` reads a night's worth now. To keep it off, pick a model the gear marks "summaries only".
+- Run `agent-eye install` once to update the `/eye` skills.
 
 ### Added
 
@@ -12,7 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `eye usage --by program` ranks the programs that shell commands ran by how often each starts a command, and names in one line those used mostly after a pipe (head, tail, cut).
 - eye keeps which MCP servers, skills and instruction files each Claude session loaded, and which skills ran (names and sizes only), and lists what each agent is set up to load. `eye usage --by tool --json` gains `carried`: what rides along unused.
 - `eye memory` (and `GET /api/memory`) reports each agent's memory: how full the index is against the agent's limit, entries past the cut, weeks left at the current growth, and files that are unopened, stale, oversized, repeated or unlinked. Names and numbers only; eye never writes memory on its own. CARRIED shows memory as a row.
-- **Decisions and open questions.** With a model that passed the check (Claude Code `sonnet`, Codex `gpt-5.6-terra`), a nightly pass reads each session's whole conversation once, then only what is new. It keeps the decisions you made or agreed to and the questions still open at the end, each with the line it rests on. The panel shows DECIDED and STILL OPEN, Needs you names open questions without moving a card for them, and `eye decisions` lists them with your picks, and `eye decisions --read` runs the pass now instead of at night. `docs/decisions.md` says how it was checked.
+- **Decisions and open questions.** With a model that passed the check (Claude Code `sonnet`, Codex `gpt-5.6-terra`), a nightly pass reads each session's whole conversation once, then only what is new. It keeps the decisions you made or agreed to and the questions still open at the end, each with the line it rests on. The panel shows DECIDED and STILL OPEN, Needs you names open questions without moving a card for them, and `eye decisions` lists them with your picks; `eye decisions --read` runs the pass now instead of at night. `docs/decisions.md` says how it was checked.
 - **One model choice in the gear:** pick the agent and the model together. Each choice says whether it covers summaries only or summaries and decisions, and why.
 - **Tidy memory tonight:** `eye memory tidy --tonight`, or the memory row in CARRIED, plans a night run that proposes a leaner, better ordered memory on a copy. You look at the report and the diff, then `apply` (after a verified backup, and only if every memory's text is kept) or `undo`. eye never writes memory without your apply.
 - `eye decisions` lists your answers to the agent's multiple-choice questions, across sessions and projects, and `--open` the questions you left unanswered. The panel shows them as ASKED & ANSWERED.
