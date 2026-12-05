@@ -54,7 +54,7 @@ Names only are kept: tool names, MCP server names and bare program names, never 
 
 ### Programs
 
-`eye usage --by program` ranks the programs the shell lines ran by how often each one **starts a command**: it follows `&&`, `||`, `;`, `&` or a new line, or begins the line. `cd`, variable settings and the words that only open a clause (`do`, `then`) are not programs, nor are the patterns of a `case` arm (`NONE)`, `start|stop)`), arithmetic (`((i++))`), the words of an array (`names=(a b)`) or the call of a function the line defines, and a wrapper such as `timeout`, `sudo`, `env` or `xargs` is stepped over to the command it runs. In `cd x && git log | head && cargo test`, `git` and `cargo` start commands and `head` only filters one.
+`eye usage --by program` ranks the programs the shell lines ran by how often each one **starts a command**: it follows `&&`, `||`, `;`, `&` or a new line, or begins the line. `cd`, variable settings and the words that only open a clause (`do`, `then`) are not programs, nor are the patterns of a `case` arm (`NONE)`, `start|stop)`), arithmetic (`((i++))`, though a command substitution inside it is read), the words of an array (`names=(a b)`; one the line then runs, `cmd=(git log); "${cmd[@]}"`, is `git`) or the call of a function the line defines (`command git` and `builtin git` still run `git`), and a wrapper such as `timeout`, `sudo`, `env` or `xargs` is stepped over to the command it runs. In `cd x && git log | head && cargo test`, `git` and `cargo` start commands and `head` only filters one.
 
 ```
 2026-11-05 to 2026-12-04 (30 days), by program

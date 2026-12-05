@@ -9,11 +9,15 @@
 //!
 //! What is not a program is skipped: `cd`, variable assignments, redirections, the keywords that
 //! only start a clause (`do`, `then`, ...), the body of a heredoc, the patterns of a `case` arm
-//! (`NONE)`, `a|b)`), arithmetic (`((i++))`), the words of an array (`names=(a b)`), the call of a
-//! function the line defines, and the wrappers that run another command (`env`, `sudo`,
-//! `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`, `xargs`, `rtk`),
-//! whose own command is the program. Runners such as `npx` or `docker exec` stay programs. A path
-//! or a local script is no name to keep: it becomes `(script)`.
+//! (`NONE)`, `a|b)`), arithmetic (`((i++))`, though a command substitution in it runs), the words
+//! of an array (`names=(a b)`), the call of a function the line defines (but not `command NAME`
+//! or `builtin NAME`, which skip the function), and the wrappers that run another command (`env`,
+//! `sudo`, `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`, `xargs`,
+//! `rtk`), whose own command is the program. An array the line assigns and then runs
+//! (`cmd=(git log); "${cmd[@]}"`) is read as the words it holds. Runners such as `npx` or
+//! `docker exec` stay programs. A path or a local script is no name to keep: it becomes `(script)`.
+
+use std::collections::HashMap;
 
 /// What a path, a local script or a name that is too long becomes.
 pub const SCRIPT: &str = "(script)";
@@ -59,7 +63,7 @@ pub fn programs(line: &str) -> Programs {
     let mut out = Programs::default();
     let (segs, functions) = segments(line);
     for seg in segs {
-        let Some(p) = program_of(&seg.words).filter(|p| !functions.contains(p)) else {
+        let Some(p) = program_of(&seg.words, &functions) else {
             continue;
         };
         if !seg.piped && !out.starts.contains(&p) {
@@ -120,6 +124,10 @@ struct Lexer<'a> {
     in_pattern: bool,
     /// Functions the text defines.
     functions: Vec<String>,
+    /// The words of the arrays the text assigns, by name.
+    arrays: HashMap<String, Vec<String>>,
+    /// The words an array lexer has read, which are values (see [`Inside::Array`]).
+    values: Vec<String>,
 }
 
 impl<'a> Lexer<'a> {
@@ -138,6 +146,8 @@ impl<'a> Lexer<'a> {
             cases: 0,
             in_pattern: false,
             functions: vec![],
+            arrays: HashMap::new(),
+            values: vec![],
         }
     }
 
@@ -175,7 +185,7 @@ impl<'a> Lexer<'a> {
     fn end_segment(&mut self) {
         self.end_word();
         if self.inside == Inside::Array {
-            self.cur.clear();
+            self.values.append(&mut self.cur);
             return;
         }
         if self.cur.is_empty() {
@@ -191,10 +201,29 @@ impl<'a> Lexer<'a> {
             }
             _ => {}
         }
+        let words = std::mem::take(&mut self.cur);
         self.segs.push(Segment {
-            words: std::mem::take(&mut self.cur),
+            words: self.expand_arrays(words),
             piped: std::mem::take(&mut self.after_pipe),
         });
+    }
+
+    /// The words of a command with each `${NAME[@]}` of an array the text has assigned replaced
+    /// by the words the array holds, as the shell does: `cmd=(git log); "${cmd[@]}"` runs `git`.
+    fn expand_arrays(&self, words: Vec<String>) -> Vec<String> {
+        if self.arrays.is_empty() {
+            return words;
+        }
+        words
+            .into_iter()
+            .flat_map(|w| {
+                let held = w
+                    .strip_prefix("${")
+                    .and_then(|w| w.strip_suffix("[@]}"))
+                    .and_then(|name| self.arrays.get(name));
+                held.cloned().unwrap_or_else(|| vec![w])
+            })
+            .collect()
     }
 
     fn push(&mut self, c: char) {
@@ -248,10 +277,14 @@ impl<'a> Lexer<'a> {
                     self.cur.clear();
                     self.at += 2;
                 }
-                // `((...))` is arithmetic, which runs no command
+                // `((...))` is arithmetic, which runs no command (but a substitution in it does)
                 '(' if !self.in_pattern && self.arithmetic_end().is_some() => {
                     self.end_word();
-                    self.at = self.arithmetic_end().unwrap_or(self.at + 1);
+                    self.at += 2;
+                    self.arithmetic();
+                    // what the body left in the word (substitutions) is no part of a command
+                    self.word.clear();
+                    self.in_word = false;
                 }
                 // `name=( ... )`: an array, whose words are values
                 '(' if !self.in_pattern && self.in_word && is_assignment(&self.word) => {
@@ -385,55 +418,76 @@ impl<'a> Lexer<'a> {
         self.inner(&inner);
     }
 
-    /// `$(...)`, `<(...)` and `>(...)`; `$((...))` is arithmetic and holds no command.
+    /// `$(...)`, `<(...)` and `>(...)`; `$((...))` is arithmetic.
     fn substitution(&mut self, open: usize) {
         let arithmetic = self.chars[self.at] == '$' && self.peek(2) == Some('(');
         self.at += open;
-        if !arithmetic {
+        if arithmetic {
+            self.at += 1;
+            self.arithmetic();
+        } else {
             self.nested(Inside::Substitution);
-            self.push(SUBSTITUTION);
-            return;
         }
-        let mut depth = 1;
+        self.push(SUBSTITUTION);
+    }
+
+    /// The body of arithmetic (`((...))`, `$((...))`), read from just after its `((` to just
+    /// after its `))`. Its words are numbers, names and operators, none of them a command, but a
+    /// command substitution in it runs.
+    fn arithmetic(&mut self) {
+        let mut depth = 0;
         while let Some(c) = self.peek(0) {
             match c {
-                '\\' => self.at += 1,
-                '\'' | '"' => {
+                '\\' => self.at += 2,
+                '\'' => self.single_quoted(),
+                '"' => self.double_quoted(),
+                '`' => self.backticks(),
+                '$' if self.peek(1) == Some('(') => self.substitution(2),
+                '(' => {
+                    depth += 1;
                     self.at += 1;
-                    while self.peek(0).is_some_and(|q| q != c) {
-                        self.at += usize::from(self.peek(0) == Some('\\')) + 1;
-                    }
                 }
-                '(' => depth += 1,
-                ')' => {
+                ')' if depth > 0 => {
                     depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
+                    self.at += 1;
                 }
-                _ => {}
+                // the `))` that closes it
+                ')' => {
+                    self.at += if self.peek(1) == Some(')') { 2 } else { 1 };
+                    return;
+                }
+                _ => self.at += 1,
             }
-            self.at += 1;
         }
-        self.at += 1;
-        self.push(SUBSTITUTION);
     }
 
     /// Read what lies between the brackets just opened with a lexer of its own, which knows the
     /// quotes, heredocs and `case` patterns that hide a `)`, and go on after the one that closes
-    /// them. The commands it finds join the others.
-    fn nested(&mut self, inside: Inside) {
+    /// them. The commands it finds join the others. What it kept as values (an array's words) is
+    /// given back.
+    fn nested(&mut self, inside: Inside) -> Vec<String> {
         let mut lexer = Lexer::new(&self.chars[self.at.min(self.chars.len())..], inside);
         lexer.functions = self.functions.clone();
+        lexer.arrays = self.arrays.clone();
         lexer.run();
         self.segs.extend(lexer.segs);
         self.at += lexer.at + 1;
+        lexer.values
     }
 
-    /// `name=( ... )`: the words of the array are values. A substitution among them runs.
+    /// `name=( ... )`: the words of the array are values, no command; a substitution among them
+    /// runs. They are kept, for the line that runs the array as a command.
     fn array(&mut self) {
+        let name = self.word.split('=').next().unwrap_or_default();
+        let append = name.ends_with('+');
+        let name = name.trim_end_matches('+').to_string();
         self.at += 1;
-        self.nested(Inside::Array);
+        let values = self.nested(Inside::Array);
+        let held = self.arrays.entry(name).or_default();
+        if !append {
+            held.clear();
+        }
+        held.extend(values);
         self.push(SUBSTITUTION);
     }
 
@@ -573,8 +627,11 @@ enum Wrapper {
     Lookup,
 }
 
-/// The program the words of one command run, None when it runs none that is kept.
-fn program_of(words: &[String]) -> Option<String> {
+/// The program the words of one command run, None when it runs none that is kept. The call of one
+/// of `functions` is no program, unless `command` or `builtin` was put before it: they skip the
+/// function and run the program of that name.
+fn program_of(words: &[String], functions: &[String]) -> Option<String> {
+    let mut skips_functions = false;
     let mut i = 0;
     while i < words.len() {
         let w = words[i].as_str();
@@ -589,9 +646,14 @@ fn program_of(words: &[String]) -> Option<String> {
             return None;
         } else {
             match wrapper(&words[i..]) {
-                Wrapper::Skip(n) => i += n,
+                Wrapper::Skip(n) => {
+                    skips_functions |= matches!(w, "command" | "builtin");
+                    i += n;
+                }
                 Wrapper::Lookup => return None,
-                Wrapper::Not => return name(w),
+                Wrapper::Not => {
+                    return name(w).filter(|p| skips_functions || !functions.contains(p));
+                }
             }
         }
     }

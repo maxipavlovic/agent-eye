@@ -194,8 +194,21 @@ fn a_line_cut_in_the_middle_of_a_quote_or_a_substitution_does_not_panic() {
         "cat <<'",
         "$(",
         "\\",
+        "((",
+        "echo $((",
+        "(( $(date",
+        "(( `date",
+        "(( \"a",
+        "echo $(( 1 + (2 )",
+        "x=(",
+        "cmd=(git log); \"${cmd[@]}",
     ] {
         let _ = p(line);
+    }
+    // and every cut of a line that holds arithmetic, an array and a function
+    let line = "f() { cmd=(git log); (( n = (1 + $(wc -l < f)) * 2 )); \"${cmd[@]}\"; }; f";
+    for end in 0..=line.len() {
+        let _ = p(&line[..end]);
     }
 }
 
@@ -368,6 +381,43 @@ fn arithmetic_runs_no_command() {
 }
 
 #[test]
+fn a_command_substitution_inside_arithmetic_or_a_test_still_runs() {
+    assert_eq!(
+        p("if (( $(wc -l < f) > 10 )); then head f; fi"),
+        ["wc", "head"]
+    );
+    assert_eq!(
+        p("while (( $(jobs -r | wc -l) >= 4 )); do sleep 1; done"),
+        ["jobs", "wc", "sleep"]
+    );
+    assert_eq!(
+        p("(( $(date +%s) - start > 60 )) && echo slow"),
+        ["date", "echo"]
+    );
+    // the expansion, the three parts of a for loop, backticks, quotes and groups in it
+    assert_eq!(p("echo $(( $(date +%s) - start ))"), ["date", "echo"]);
+    assert_eq!(
+        p("for (( i=0; i<$(wc -l < f); i++ )); do echo; done"),
+        ["wc", "echo"]
+    );
+    assert_eq!(p("(( `date +%s` > 1 ))"), ["date"]);
+    assert_eq!(p("(( \"$(date +%s)\" > 1 )) || ls"), ["date", "ls"]);
+    assert_eq!(p("(( n = (1 + $(wc -l < f)) * 3 )); ls"), ["wc", "ls"]);
+    assert_eq!(
+        p("echo $(( 1 + $(( $(date +%s) * 2 )) ))"),
+        ["date", "echo"]
+    );
+    // `[[ ... ]]`, which may hold `&&` and `||` of its own
+    assert_eq!(p("[[ $(wc -l < f) -gt 10 ]] && head f"), ["wc", "head"]);
+    assert_eq!(p("[[ -f a && $(stat -c %s a) -gt 5 ]]"), ["stat"]);
+    // the words of arithmetic are still no programs, and a shift is no heredoc
+    assert!(p("(( total = a + b * 2 ))").is_empty());
+    assert_eq!(p("(( x = 1 << 3 ))\nls"), ["ls"]);
+    assert_eq!(p("echo $(( 1 << 3 ))\nls"), ["echo", "ls"]);
+    assert_eq!(p("(( x = 1 << $(wc -l < f) ))\nls"), ["wc", "ls"]);
+}
+
+#[test]
 fn the_words_of_an_array_are_values_but_a_substitution_in_it_runs() {
     assert_eq!(
         p("arr=(one two three); echo ${arr[@]} | wc"),
@@ -391,6 +441,55 @@ fn the_call_of_a_function_the_line_defines_is_no_program() {
     assert_eq!(p("g"), ["g"]);
     // a function defined in a substitution of the line does not hide the program of that name
     assert_eq!(p("x=$(f() { ls; }; f); f"), ["ls", "f"]);
+}
+
+#[test]
+fn command_and_builtin_skip_a_function_of_the_same_name() {
+    // the function's own body runs the program it wraps
+    assert_eq!(p("git() { command git \"$@\"; }; git status"), ["git"]);
+    assert_eq!(
+        p("git() { command -p git \"$@\"; }; git log | head"),
+        ["git", "head"]
+    );
+    assert_eq!(p("ls() { builtin ls; }\nls"), ["ls"]);
+    assert_eq!(s("git() { command git \"$@\"; }; git status | wc"), ["git"]);
+    // the calls of the function itself stay out, and so does a lookup
+    assert_eq!(p("git() { echo hi; }; git status"), ["echo"]);
+    assert_eq!(p("git() { echo hi; }; time git status"), ["echo"]);
+    assert!(p("git() { true; }; command -v git").is_empty());
+    // a name that is no function here is a program behind `command` as before
+    assert_eq!(p("g() { ls; }; command git status"), ["ls", "git"]);
+}
+
+#[test]
+fn an_array_the_line_runs_is_read_as_the_words_it_holds() {
+    assert_eq!(p("cmd=(git log); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(
+        p("cmd=(docker run --rm img); ${cmd[@]} | tail"),
+        ["docker", "tail"]
+    );
+    // the other words, here and after it, stay values
+    assert_eq!(p("cmd=(git log); \"${cmd[@]}\" --oneline"), ["git"]);
+    assert_eq!(p("names=(alice bob); echo \"${names[@]}\""), ["echo"]);
+    // `+=` adds to an array and `=` makes it new
+    assert_eq!(p("cmd=(git); cmd+=(log); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(p("cmd=(git); cmd=(ls); \"${cmd[@]}\""), ["ls"]);
+    assert_eq!(p("cmd+=(make); \"${cmd[@]}\" all"), ["make"]);
+    // what is before the program in the array is taken off as in any command
+    assert_eq!(p("cmd=(sudo -u deploy git pull); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(p("cmd=(./run.sh a); \"${cmd[@]}\""), [SCRIPT]);
+    // no program: a variable or nothing first, an array not assigned (yet) in the line
+    assert!(p("cmd=($GIT log); \"${cmd[@]}\"").is_empty());
+    assert!(p("cmd=(); \"${cmd[@]}\"").is_empty());
+    assert!(p("\"${cmd[@]}\"").is_empty());
+    assert!(p("\"${cmd[@]}\"; cmd=(git)").is_empty());
+    // in a group, a pipeline and a substitution, which also holds assignments of its own
+    assert_eq!(p("cmd=(git log); (\"${cmd[@]}\") | head"), ["git", "head"]);
+    assert_eq!(
+        p("cmd=(git log); echo \"$(\"${cmd[@]}\")\""),
+        ["git", "echo"]
+    );
+    assert_eq!(p("x=$(cmd=(git log); \"${cmd[@]}\")"), ["git"]);
 }
 
 #[test]
