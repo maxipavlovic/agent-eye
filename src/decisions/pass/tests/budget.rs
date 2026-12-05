@@ -117,13 +117,14 @@ fn a_session_that_does_not_fit_in_what_is_left_of_the_night_waits_for_the_next()
 }
 
 #[test]
-fn a_session_longer_than_one_call_is_read_a_part_a_night() {
+fn a_session_longer_than_one_call_is_read_a_part_a_night_and_the_rest_is_still_to_read() {
     let mut e = Env::new();
     // 130 messages of 4,000 characters: more than one call takes
     let talk = long_talk(130);
     e.write(SID, CWD, &long_lines(&talk));
     let night = e.run();
-    assert_eq!((night.read, night.waiting), (1, 0));
+    // read, and still to read: `--read all` does not say everything is read while a part waits
+    assert_eq!((night.read, night.waiting), (1, 1));
     let m = e.marker(SID).unwrap();
     assert!(
         m.messages > 100 && m.messages < talk.len(),
@@ -132,7 +133,8 @@ fn a_session_longer_than_one_call_is_read_a_part_a_night() {
     );
     // the session is still due: its marker keeps it so
     assert_eq!(m.at, 0);
-    assert_eq!(e.run().read, 1);
+    let night = e.run();
+    assert_eq!((night.read, night.waiting), (1, 0));
     let m = e.marker(SID).unwrap();
     assert_eq!(m.messages, talk.len());
     assert_ne!(m.at, 0);

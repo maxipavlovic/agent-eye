@@ -446,6 +446,11 @@ impl Agent for Agy {
         headless::ask(self, req)
     }
 
+    /// One question at a time: the others wait for the lock in the work folder (`headless`).
+    fn asks_at_once(&self) -> Option<usize> {
+        Some(1)
+    }
+
     fn executable(&self) -> String {
         self.executable_path()
     }

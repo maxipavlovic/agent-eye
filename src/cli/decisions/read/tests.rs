@@ -25,7 +25,7 @@ fn the_line_says_what_was_read_and_what_waits() {
 
 fn session<'a>(n: usize, title: &'a str, items: Result<usize, &'a str>) -> Progress<'a> {
     Progress::Session {
-        n,
+        n: Some(n),
         of: 30,
         id: "abcd1234",
         project: "billing",
@@ -59,11 +59,11 @@ fn the_start_line_says_how_many_wait_how_many_are_read_and_how_many_at_a_time() 
     };
     assert_eq!(
         progress_line(&start(37, 30, 4), 100),
-        "37 sessions wait; reading 30, newest first, 4 at a time"
+        "37 sessions wait; reading up to 30, newest first, 4 at a time"
     );
     assert_eq!(
         progress_line(&start(1, 1, 1), 100),
-        "1 session waits; reading 1, newest first, 1 at a time"
+        "1 session waits; reading up to 1, newest first, 1 at a time"
     );
 }
 
@@ -95,4 +95,20 @@ fn a_title_or_reason_with_line_breaks_or_escape_codes_stays_on_one_plain_line() 
         "[1/30] billing · two lines [31mred · failed: bad thing"
     );
     assert!(!line.contains('\u{1b}') && !line.contains('\n'));
+}
+
+#[test]
+fn a_session_that_failed_before_a_call_is_not_one_of_the_count() {
+    let p = Progress::Session {
+        n: None,
+        of: 30,
+        id: "abcd1234",
+        project: "billing",
+        title: "Gone",
+        items: Err("no transcript"),
+    };
+    assert_eq!(
+        progress_line(&p, 100),
+        "[-/30] billing · Gone · failed: no transcript"
+    );
 }

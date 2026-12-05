@@ -53,7 +53,7 @@ fn progress_line(p: &Progress, width: usize) -> String {
             takes,
             parallel,
         } => format!(
-            "{} {}; reading {takes}, newest first, {parallel} at a time",
+            "{} {}; reading up to {takes}, newest first, {parallel} at a time",
             plural(*waiting, "session", "sessions"),
             if *waiting == 1 { "waits" } else { "wait" }
         ),
@@ -65,6 +65,8 @@ fn progress_line(p: &Progress, width: usize) -> String {
             items,
             ..
         } => {
+            // a session that failed before a model was asked is not one of the `of`
+            let n = n.map_or("-".to_string(), |n| n.to_string());
             let head = format!("[{n}/{of}] {} · ", clip(&plain(project), PROJECT_COLUMNS));
             let tail = match items {
                 Ok(k) => format!(" · {}", plural(*k, "item", "items")),

@@ -360,6 +360,11 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     fn ask(&self, _req: &HeadlessRequest) -> Result<HeadlessReply> {
         anyhow::bail!("{} cannot write summaries", self.name())
     }
+    /// How many `ask` calls run at once however many are started, when the agent holds the others
+    /// back itself; the default: as many as are started.
+    fn asks_at_once(&self) -> Option<usize> {
+        None
+    }
     /// The model `ask` is given for summaries when `[summary] model` names none: a model that is
     /// cheap and fast, in the agent's own naming.
     fn default_summary_model(&self) -> &'static str {

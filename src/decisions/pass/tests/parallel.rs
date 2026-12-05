@@ -242,7 +242,7 @@ fn a_pass_says_what_it_takes_and_each_session_as_it_finishes() {
 }
 
 #[test]
-fn a_session_that_failed_is_a_line_and_one_of_the_sessions_a_run_takes() {
+fn a_session_whose_answer_could_not_be_used_is_a_line_and_one_of_the_sessions_a_run_takes() {
     let mut e = Env::new();
     sessions(&mut e, NIGHTLY_SESSIONS + 2, &SMALL);
     e.agent.breaks(Some(Break::Garble));
@@ -304,4 +304,63 @@ fn an_agent_that_panics_is_one_that_cannot_be_asked_and_the_pass_does_not_wait_f
     assert_eq!((out.read, out.failed, out.waiting), (0, 0, 3));
     assert!(out.stopped.as_deref().unwrap().contains("panicked"));
     assert!(items::all(&e.db.conn).unwrap().is_empty());
+}
+
+#[test]
+fn a_session_that_fails_before_any_call_is_a_line_and_holds_no_place() {
+    let mut e = Env::new();
+    sessions(&mut e, NIGHTLY_SESSIONS + 2, &SMALL);
+    // the 30 newest lose their transcript after the scan, so they are still candidates and
+    // `archive::readable` fails for each before a model is asked
+    for i in 2..NIGHTLY_SESSIONS + 2 {
+        let path = e
+            .tmp
+            .path()
+            .join(format!("claude/projects/-work-demo/{}.jsonl", sid(i)));
+        std::fs::remove_file(path).unwrap();
+    }
+    let (out, said) = e.run_plan(Plan::NIGHT);
+    assert_eq!(
+        e.agent.calls().len(),
+        2,
+        "the two readable sessions were asked about"
+    );
+    assert_eq!(
+        (out.read, out.failed, out.waiting, out.stopped.clone()),
+        (2, NIGHTLY_SESSIONS, 0, None),
+        "a failure before the call is a line, not one of the 30 the night takes"
+    );
+    // the failures are lines with no number; the two calls are 1 and 2 of the 30
+    let numbers: Vec<(usize, bool)> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Session { n, items, .. } => Some((*n, items.is_ok())),
+            Said::Start(..) => None,
+        })
+        .collect();
+    assert_eq!(
+        numbers.iter().filter(|(n, ok)| *n == 0 && !ok).count(),
+        NIGHTLY_SESSIONS
+    );
+    assert_eq!(
+        numbers
+            .iter()
+            .filter(|(_, ok)| *ok)
+            .map(|(n, _)| *n)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    // and the night after reads nothing new: the two are read to their end
+    assert_eq!(e.run().read, 0);
+}
+
+#[test]
+fn an_agent_that_asks_one_question_at_a_time_is_started_one_at_a_time_and_says_so() {
+    let mut e = Env::new();
+    sessions(&mut e, 6, &SMALL);
+    e.agent.at_once.store(1, SeqCst);
+    e.agent.pace.take_ms.store(20, SeqCst);
+    let (out, said) = e.run_plan(Plan::now(Take::All));
+    assert_eq!((out.read, e.agent.peak()), (6, 1));
+    assert_eq!(said[0], Said::Start(6, 6, 1));
 }

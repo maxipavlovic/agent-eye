@@ -121,7 +121,7 @@ fn read_says_what_it_takes_and_each_session_it_finishes_and_runs_four_at_a_time(
     let lines: Vec<&str> = stderr.lines().collect();
     assert_eq!(
         lines[0],
-        "9 sessions wait; reading 3, newest first, 3 at a time"
+        "9 sessions wait; reading up to 3, newest first, 3 at a time"
     );
     // one line a session, numbered as they finish, with the project and the title
     assert_eq!(lines.len(), 4, "{stderr}");
@@ -140,7 +140,7 @@ fn read_says_what_it_takes_and_each_session_it_finishes_and_runs_four_at_a_time(
     let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
     assert!(out.status.success(), "{stderr}");
     assert!(
-        stderr.starts_with("6 sessions wait; reading 6, newest first, 4 at a time\n"),
+        stderr.starts_with("6 sessions wait; reading up to 6, newest first, 4 at a time\n"),
         "{stderr}"
     );
     assert_eq!(stderr.lines().count(), 7, "{stderr}");

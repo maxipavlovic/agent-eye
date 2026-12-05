@@ -127,7 +127,8 @@ pub struct Outcome {
     pub read: usize,
     /// Rows written: items found, and items whose status changed.
     pub written: usize,
-    /// Sessions that grew and were not read: the budget was spent, or the pass stopped.
+    /// Sessions with more to read: not read (the budget was spent, or the pass stopped), or read
+    /// in part (a long one is read a part a pass).
     pub waiting: usize,
     /// Sessions whose read did not work out (no transcript, an answer that was not one).
     pub failed: usize,
@@ -139,16 +140,18 @@ pub struct Outcome {
 /// What a pass says as it goes.
 #[derive(Debug)]
 pub enum Progress<'a> {
-    /// Before the first call: the sessions that wait, how many this pass takes (newest first) and
-    /// how many calls run at once.
+    /// Before the first call: the sessions that wait, how many this pass sends to a model at most
+    /// (newest first) and how many calls run at once.
     Start {
         waiting: usize,
         takes: usize,
         parallel: usize,
     },
-    /// A session is done, `n` of the `of` this pass takes, counted as they finish.
+    /// A session is done, `n` of the `of` this pass takes at most, counted as they finish. A
+    /// session that failed before a model was asked (its transcript is gone) has no `n`: it is not
+    /// one of them.
     Session {
-        n: usize,
+        n: Option<usize>,
         of: usize,
         id: &'a str,
         project: &'a str,
@@ -231,6 +234,11 @@ pub fn run_plan(
     };
     let _alone = lock::take(paths)?;
     let candidates = candidates(db, cfg, agents, now)?;
+    // an agent that asks one question at a time whatever eye starts is started one at a time
+    let parallel = match ask.agent.asks_at_once() {
+        Some(most) => plan.parallel.min(most.max(1)),
+        None => plan.parallel,
+    };
     let work = paths.home.join("work");
     std::fs::create_dir_all(&work).with_context(|| format!("creating {}", work.display()))?;
     let night = Night {
@@ -246,11 +254,12 @@ pub fn run_plan(
         say(Progress::Start {
             waiting: candidates.len(),
             takes,
-            parallel: plan.parallel.min(takes),
+            parallel: parallel.min(takes),
         });
     }
     let mut out = Outcome::default();
-    // sessions sent to a model, or that failed before: each of them is a line
+    // sessions sent to a model: each of them is a numbered line. One that failed before a call is
+    // a line too, but takes no place: it costs no call, and the next night tries it again.
     let mut taken = 0;
     let mut said = 0;
     // characters sent, and in the calls still running
@@ -258,11 +267,11 @@ pub fn run_plan(
     let mut next = 0;
     let mut running: HashMap<usize, Keep> = HashMap::new();
     let (tx, rx) = mpsc::channel::<(usize, Result<HeadlessReply>)>();
-    let mut finish = |s: &Session, items: Result<usize, &str>| {
-        said += 1;
+    let mut finish = |s: &Session, called: bool, items: Result<usize, &str>| {
+        said += usize::from(called);
         let (project, title) = (project_of(s).1, crate::pick::session_title(s));
         say(Progress::Session {
-            n: said,
+            n: called.then_some(said),
             of: takes,
             id: crate::util::short_id(&s.id),
             project: &project,
@@ -273,7 +282,7 @@ pub fn run_plan(
     std::thread::scope(|scope| {
         loop {
             while out.stopped.is_none()
-                && running.len() < plan.parallel
+                && running.len() < parallel
                 && taken < plan.sessions
                 && next < candidates.len()
             {
@@ -287,9 +296,8 @@ pub fn run_plan(
                     Prepared::Unchanged => {}
                     Prepared::Waits => out.waiting += 1,
                     Prepared::Failed(why) => {
-                        taken += 1;
                         out.failed += 1;
-                        finish(s, Err(&why));
+                        finish(s, false, Err(&why));
                     }
                     Prepared::Call(call) => {
                         let Call {
@@ -326,12 +334,14 @@ pub fn run_plan(
                     Ok(written) => {
                         out.read += 1;
                         out.written += written;
-                        finish(&keep.session, Ok(written));
+                        // a long session read in part is due again: the rest is still to read
+                        out.waiting += usize::from(keep.end < keep.turns);
+                        finish(&keep.session, true, Ok(written));
                     }
                     Err(e) => {
                         used -= keep.chars;
                         out.failed += 1;
-                        finish(&keep.session, Err(&format!("{e:#}")));
+                        finish(&keep.session, true, Err(&format!("{e:#}")));
                     }
                 },
             }

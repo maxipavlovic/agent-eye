@@ -43,6 +43,8 @@ struct Echo {
     says: Mutex<Option<Says>>,
     /// How the calls overlap in time (`Pace`).
     pace: Pace,
+    /// How many calls the agent says run at once (0: as many as are started), as Antigravity's 1.
+    at_once: AtomicUsize,
 }
 
 /// What a stand-in call does with time: it is slow, so that calls that may overlap do, and it
@@ -115,6 +117,7 @@ impl Echo {
             breaks: Mutex::new(None),
             says: Mutex::new(None),
             pace: Pace::default(),
+            at_once: AtomicUsize::new(0),
         })
     }
 
@@ -205,6 +208,9 @@ impl Agent for Echo {
     }
     fn default_summary_model(&self) -> &'static str {
         "haiku"
+    }
+    fn asks_at_once(&self) -> Option<usize> {
+        Some(self.at_once.load(SeqCst)).filter(|n| *n > 0)
     }
     fn ask(&self, req: &HeadlessRequest) -> anyhow::Result<HeadlessReply> {
         let before = {
@@ -350,7 +356,8 @@ impl Env {
                     Progress::Session {
                         n, of, id, items, ..
                     } => Said::Session {
-                        n,
+                        // 0: a session that failed before a call, which is not numbered
+                        n: n.unwrap_or(0),
                         of,
                         id: id.to_string(),
                         items: items.map_err(String::from),
@@ -634,6 +641,7 @@ fn only_a_pair_that_passed_the_check_reads_sessions() {
         breaks: Mutex::new(None),
         says: Mutex::new(None),
         pace: Pace::default(),
+        at_once: AtomicUsize::new(0),
     });
     e.write(SID, CWD, &TALK);
     let out = run(
