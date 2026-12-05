@@ -11,7 +11,7 @@ mod fixtures;
 mod world;
 
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -88,15 +88,26 @@ impl Setup {
 
     /// `eye <args>` on this home, with the stand-in agent as `codex`.
     fn eye(&self, args: &[&str]) -> Eye {
-        let child = world::eye_at(&self.home)
-            .env("EYE_CODEX_BIN", &self.stub)
+        self.eye_with_hangup(args, libc::SIG_DFL)
+    }
+
+    /// The same, started with SIGHUP set to `hangup` (`SIG_IGN` is how `nohup` starts a program;
+    /// `SIG_DFL` makes the test the same wherever it runs).
+    fn eye_with_hangup(&self, args: &[&str], hangup: libc::sighandler_t) -> Eye {
+        let mut cmd = world::eye_at(&self.home);
+        cmd.env("EYE_CODEX_BIN", &self.stub)
             .args(args)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::null());
+        // SAFETY: only `signal`, which is async-signal-safe, runs between the fork and the exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::signal(libc::SIGHUP, hangup);
+                Ok(())
+            });
+        }
         Eye {
-            child,
+            child: cmd.spawn().unwrap(),
             pids: self.pids.clone(),
         }
     }
@@ -219,5 +230,73 @@ fn stopping_the_daemon_ends_the_agents_it_runs_and_what_they_forked() {
         status.success(),
         "the daemon still stops in order: {status:?}"
     );
+    assert_nothing_left(&eye);
+}
+
+#[test]
+fn a_hangup_to_the_daemon_ends_the_agents_it_runs_and_what_they_forked() {
+    // run from a terminal that closes, the daemon dies of SIGHUP, and the agent's group (no longer
+    // eye's, so without the terminal's hangup of its own) would finish on the user's plan
+    let s = setup();
+    let mut eye = s.eye(&["daemon", "--no-board"]);
+    eye.wait_for_the_agent();
+    let status = eye.signal_and_wait(libc::SIGHUP);
+    assert!(
+        status.success(),
+        "the daemon stops in order on a hangup, as on SIGTERM: {status:?}"
+    );
+    assert_nothing_left(&eye);
+}
+
+#[test]
+fn a_hangup_to_the_board_stops_it_in_order() {
+    let s = setup();
+    for _ in 0..5 {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut eye = s.eye(&["serve", "--port", &port.to_string()]);
+        let since = Instant::now();
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            if eye.child.try_wait().unwrap().is_some() {
+                break; // another process took the port in between: try another
+            }
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "no board came up"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if eye.child.try_wait().unwrap().is_some() {
+            continue;
+        }
+        let status = eye.signal_and_wait(libc::SIGHUP);
+        assert!(status.success(), "the board stops in order: {status:?}");
+        return;
+    }
+    panic!("the board did not come up on any of 5 ports");
+}
+
+#[test]
+fn a_daemon_started_to_outlive_its_terminal_ignores_a_hangup() {
+    // `nohup eye daemon &` asks for exactly this: the hangup that closes the terminal is ignored,
+    // and so is it by the agent the daemon runs (it inherits the setting)
+    let s = setup();
+    let mut eye = s.eye_with_hangup(&["daemon", "--no-board"], libc::SIG_IGN);
+    eye.wait_for_the_agent();
+    // SAFETY: a signal to the child this test started.
+    unsafe { libc::kill(eye.child.id() as libc::pid_t, libc::SIGHUP) };
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        eye.child.try_wait().unwrap().is_none(),
+        "the daemon went on"
+    );
+    for pid in eye.agent_pids() {
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the agent run went on");
+    }
+    assert!(eye.signal_and_wait(libc::SIGTERM).success());
     assert_nothing_left(&eye);
 }

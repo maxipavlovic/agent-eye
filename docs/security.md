@@ -175,9 +175,10 @@ plan.
 Every one of these runs is a child of eye that leads a process group of its own, and eye ends the
 whole group, with what the agent started, when the run goes over its time, when the child has
 ended (a helper left behind would hold the answer's pipe open), on Ctrl-C, SIGTERM or
-SIGHUP to a command that runs an agent, and on SIGINT or SIGTERM to the daemon or the board (a
-restart or an upgrade stops it that way). A SIGKILL to eye cannot be caught, so an agent run may
-outlive it and finish on your plan.
+SIGHUP to a command that runs an agent, and on SIGINT, SIGTERM or SIGHUP to the daemon or the board
+(a restart or an upgrade stops it that way; a daemon started with `nohup` keeps ignoring the hangup
+it was told to ignore). A SIGKILL to eye cannot be caught, so an agent run may outlive it and
+finish on your plan.
 
 ### The Claude lock-down, checked
 

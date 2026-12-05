@@ -93,7 +93,7 @@ fn serve_board(paths: &Paths, cfg: Config, port: u16) -> Result<()> {
     }
 }
 
-/// Block until SIGINT or SIGTERM.
+/// Block until SIGINT, SIGTERM or SIGHUP.
 fn wait_for_signal() -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
