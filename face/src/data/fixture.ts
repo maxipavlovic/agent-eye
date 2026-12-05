@@ -1,4 +1,5 @@
 import { demoClock, emptyClock } from './clockSample';
+import { sampleLog } from './decisionsSample';
 import { demoTools, emptyTools } from './toolsSample';
 import { demoUsage, emptyUsage } from './usageSample';
 import { tidySource } from './tidySample';
@@ -73,7 +74,7 @@ function shiftTimes(v: unknown, by: number): void {
   const o = v as Record<string, unknown>;
   for (const k of Object.keys(o)) {
     const x = o[k];
-    if (typeof x === 'number' && /_at$|^ts$/.test(k)) o[k] = x + by;
+    if (typeof x === 'number' && /_at$|^ts$|^at$/.test(k)) o[k] = x + by;
     else shiftTimes(x, by);
   }
 }
@@ -382,6 +383,7 @@ export function fixtureSource(demo = false): Source {
     usage: (days, series) => delay(demo ? demoUsage(days, series) : emptyUsage(days, series)),
     tools: (days) => delay(demo ? demoTools(days) : emptyTools(days)),
     clock: (weeks) => delay(demo ? demoClock(weeks) : emptyClock(weeks)),
+    decisions: (q) => delay(sampleLog(allCards().filter((c) => c.kind !== 'idea').map((c) => ({ card: c, streams: detailOf(c).streams ?? [] })), q)),
     move: (id, to) => {
       const c = find(id);
       if (!c) return Promise.reject(new Error(`No card ${id}`));

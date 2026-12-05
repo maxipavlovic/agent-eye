@@ -119,6 +119,38 @@ const KINDS: Record<string, string> = { instructions: 'instructions', memory: 'm
 
 export const kindText = (kind: string) => KINDS[kind] ?? kind;
 
+/** The columns of CARRIED that sort: the size, how many sessions used it, and how many sessions carried it. */
+export type CarriedSortKey = 'size' | 'used' | 'sessions';
+
+export interface CarriedSort {
+  key: CarriedSortKey;
+  dir: 'asc' | 'desc';
+}
+
+/** The number a column sorts by, never its text; null where eye cannot see it ("unknown" size, "not reported" use). */
+export function carriedValue(r: ToolsCarried, key: CarriedSortKey): number | null {
+  if (key === 'size') return r.tokens_known ? r.tokens : null;
+  return key === 'used' ? r.used : r.sessions;
+}
+
+/**
+ * The rows by one column, or as they are with none picked (the server's order: carried but unused first). A row whose
+ * number is unknown is last whichever way the column goes, and rows with the same number keep the server's order.
+ */
+export function sortCarried(rows: ToolsCarried[], sort: CarriedSort | null): ToolsCarried[] {
+  if (!sort) return rows;
+  const sign = sort.dir === 'asc' ? 1 : -1;
+  return rows
+    .map((row, at) => ({ row, at, n: carriedValue(row, sort.key) }))
+    .sort((a, b) => (a.n === null || b.n === null ? Number(a.n === null) - Number(b.n === null) : (a.n - b.n) * sign) || a.at - b.at)
+    .map((x) => x.row);
+}
+
+/** What a press on a column does: it picks the column, biggest first; a press on the picked column flips the direction. */
+export function nextSort(now: CarriedSort | null, key: CarriedSortKey): CarriedSort {
+  return now?.key === key ? { key, dir: now.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' };
+}
+
 /** The agents that carry something, in the order the server listed them first. */
 export function carriedAgents(rows: ToolsCarried[]): string[] {
   return [...new Set(rows.map((r) => r.agent))];

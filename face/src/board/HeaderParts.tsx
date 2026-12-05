@@ -1,5 +1,6 @@
 import type { Store } from '../store';
 import { needsLane } from './gaze';
+import { decisionsPanel } from './Decisions';
 import { hoursPanel } from './Hours';
 import { ideaForm } from './IdeaForm';
 import { TonightChip } from './Night';
@@ -63,6 +64,11 @@ export function HoursButton({ store }: { store: Store }) {
   );
 }
 
+/** DECISIONS: what was decided and what is still open, in every project. */
+export function DecisionsButton() {
+  return <button class="btn" title="What was decided and what is still open, in every project" aria-haspopup="dialog" onClick={() => { decisionsPanel.value = !decisionsPanel.value; }}>DECISIONS</button>;
+}
+
 /** The gear: it opens SETTINGS (look, colour, layout, theme and the agent settings). */
 export function SettingsGear() {
   return (
@@ -75,13 +81,14 @@ export function SettingsGear() {
   );
 }
 
-/** The end of the row: the night, USAGE, HOURS (with its mark while there is a hint), the gear and + IDEA. */
+/** The end of the row: the night, USAGE, HOURS (with its mark while there is a hint), DECISIONS, the gear and + IDEA. */
 export function HeaderEnd({ store }: { store: Store }) {
   return (
     <>
       <TonightChip store={store} />
       <UsageButton />
       <HoursButton store={store} />
+      <DecisionsButton />
       <SettingsGear />
       <button class="btn plus" onClick={() => { ideaForm.value = {}; }}>+ IDEA</button>
     </>

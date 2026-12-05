@@ -1,7 +1,7 @@
 // Shapes of the eye board API (docs/api.md): cards, the board, ideas, `Source`. Times are Unix milliseconds.
 
 import type { ClockReport } from './clock';
-import type { DecisionStatus, OpenQuestions, QuestionStatus } from './decisions';
+import type { DecisionsLog, DecisionsQuery, DecisionStatus, OpenQuestions, QuestionStatus } from './decisions';
 import type { NightPlanInput, NightRun, NightState } from './night';
 import type { RemindSettings, SettingsInput, SettingsState } from './settings';
 import type { TidySource } from './tidy';
@@ -370,6 +370,8 @@ export interface Source extends TidySource {
   tools(days: number): Promise<ToolsReport>;
   /** The steering clock over the last `weeks` weeks (GET /api/clock); an older engine answers 404. */
   clock(weeks: number): Promise<ClockReport>;
+  /** What was decided and what is still open, across every project (GET /api/decisions); an older engine answers 404. */
+  decisions(q: DecisionsQuery): Promise<DecisionsLog>;
   move(id: string, column: MoveTarget): Promise<Card>;
   /** Manual hide / unhide of a session (POST /api/cards/:id/hidden). */
   setHidden(id: string, hidden: boolean): Promise<Card>;

@@ -389,6 +389,33 @@
         "status": "committed",
         "detail": "",
         "link": null
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Export invoices in batches of 500",
+        "status": "accepted",
+        "detail": "batches of 500 is fine",
+        "link": null,
+        "at": 1793854800000
+      },
+      {
+        "kind": "decision",
+        "key": "d2",
+        "title": "Keep the CSV export as it is",
+        "status": "rejected",
+        "detail": "no, leave the CSV alone",
+        "link": null,
+        "at": 1793962800000
+      },
+      {
+        "kind": "decision",
+        "key": "d3",
+        "title": "Move the queue worker to its own deploy",
+        "status": "deferred",
+        "detail": "later, once the queue is in",
+        "link": null,
+        "at": 1794106800000
       }
     ],
     "outputs": [
@@ -547,6 +574,33 @@
         "status": "committed",
         "detail": "",
         "link": null
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Use asyncio, not threads, for the sync command",
+        "status": "accepted",
+        "detail": "asyncio, we already use it",
+        "link": null,
+        "at": 1793890800000
+      },
+      {
+        "kind": "decision",
+        "key": "d2",
+        "title": "Keep the blocking client for the first release",
+        "status": "accepted",
+        "detail": "yes, the old client stays for now",
+        "link": null,
+        "at": 1794070800000
+      },
+      {
+        "kind": "question",
+        "key": "q1",
+        "title": "Should a failed sync retry on its own?",
+        "status": "open",
+        "detail": "should it retry by itself",
+        "link": null,
+        "at": 1794171600000
       }
     ],
     "outputs": [
@@ -1590,6 +1644,24 @@
         "status": "mentioned",
         "detail": "",
         "link": "https://example.org/browse/ORD-301"
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Limit by API key, not by IP address",
+        "status": "accepted",
+        "detail": "by key, not by IP",
+        "link": null,
+        "at": 1793926800000
+      },
+      {
+        "kind": "question",
+        "key": "q1",
+        "title": "What is the burst allowance per key?",
+        "status": "open",
+        "detail": "what burst do we allow",
+        "link": null,
+        "at": 1794186000000
       }
     ],
     "outputs": [
@@ -1824,6 +1896,33 @@
         "status": "committed",
         "detail": "",
         "link": null
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Move the state bucket in one change",
+        "status": "accepted",
+        "detail": "one change, not three",
+        "link": null,
+        "at": 1793782800000
+      },
+      {
+        "kind": "decision",
+        "key": "d2",
+        "title": "Lock the bucket during the move",
+        "status": "accepted",
+        "detail": "yes, lock it",
+        "link": null,
+        "at": 1793790000000
+      },
+      {
+        "kind": "question",
+        "key": "q1",
+        "title": "Who owns the old bucket afterwards?",
+        "status": "open",
+        "detail": "who keeps the old bucket",
+        "link": null,
+        "at": 1794142800000
       }
     ],
     "outputs": [
@@ -2468,6 +2567,15 @@
         "status": "merged",
         "detail": "",
         "link": "https://example.org/acme/docs-site/pull/55"
+      },
+      {
+        "kind": "decision",
+        "key": "d1",
+        "title": "Fix the anchors with a redirect map",
+        "status": "accepted",
+        "detail": "a redirect map is enough",
+        "link": null,
+        "at": 1793998800000
       }
     ],
     "outputs": [

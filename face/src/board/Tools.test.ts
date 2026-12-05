@@ -107,7 +107,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
 
     it('the memory row opens its detail: what eye found in the memory, and TIDY MEMORY TONIGHT; no other row does', async () => {
       const { root } = await open();
-      const buttons = [...root.querySelectorAll('.usage .tvtab .tvc button')];
+      const buttons = [...root.querySelectorAll('.usage .tvtab .tvc:not(.head) button')];
       expect(buttons.map((b) => b.textContent)).toEqual(['memory index']);
       expect(root.querySelector('.usage .tvdetail')).toBeNull();
       const b = buttons[0] as HTMLButtonElement;
@@ -131,7 +131,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       const plans: unknown[] = [];
       const base = fixtureSource();
       const { root } = await open(demoTools, { tidyStores: base.tidyStores, tidyDiff: base.tidyDiff, tidyApply: base.tidyApply, tidyUndo: base.tidyUndo, tidyPlan: (i) => { plans.push(i); return base.tidyPlan(i); } });
-      (root.querySelector('.usage .tvtab .tvc button') as HTMLButtonElement).click();
+      (root.querySelector('.usage .tvtab .tvc:not(.head) button') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(root.querySelector('.usage .tvdetail')).not.toBeNull());
       ([...root.querySelectorAll('.usage .tvdetail button')].find((x) => x.textContent === 'TIDY MEMORY TONIGHT') as HTMLButtonElement).click();
       await vi.waitFor(() => expect(plans).toEqual([{ store: 'claude:memory index' }]));
@@ -159,6 +159,82 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       more.click();
       await vi.waitFor(() => expect(rows(root)).toHaveLength(22));
       expect(root.querySelector('.tvmore button')!.textContent).toBe('SHOW LESS');
+    });
+  });
+
+  describe('sorting CARRIED', () => {
+    const names = (root: HTMLElement) => rows(root).map((c) => c[2]);
+    const heads = (root: HTMLElement) => [...root.querySelectorAll('.usage .tvc.head .tvsortcell')] as HTMLElement[];
+    const sortButton = (root: HTMLElement, label: string) => [...root.querySelectorAll('.usage .tvc.head .tvsort')].find((b) => b.textContent === label) as HTMLButtonElement;
+    /** Which header says it is sorted, and which way. */
+    const sorted = (root: HTMLElement) => heads(root).filter((h) => h.hasAttribute('aria-sort')).map((h) => [h.textContent!.trim(), h.getAttribute('aria-sort')]);
+    const many = (n: number): ToolsReport => {
+      const base = demoTools(7);
+      // sizes 100..n*100 in the server's order, so a sort by size has to look at every row, not only the first 15
+      return { ...base, carried: Array.from({ length: n }, (_, i) => ({ ...base.carried[4]!, name: `row-${i}`, tokens: ((i * 7) % n) * 100 + 100, size_text: `about ${((i * 7) % n) * 100 + 100} tokens`, used: i % 5, sessions: 10 + (i % 4) })) };
+    };
+
+    it('puts a button in the header of Size, Used and Sessions, none of them sorted until one is pressed, in the server\'s order', async () => {
+      const { root } = await open();
+      expect(heads(root).map((h) => h.querySelector('button')!.textContent)).toEqual(['Size', 'Used', 'Sessions']);
+      expect(sorted(root)).toEqual([]);
+      expect(names(root).slice(0, 3)).toEqual(demoTools(7).carried.slice(0, 3).map((c) => c.name));
+    });
+
+    it('sorts by the number on a press, biggest first, and a second press flips it; the picked header says which way', async () => {
+      const { root } = await open(() => many(10));
+      sortButton(root, 'Size').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Size', 'descending']]));
+      const tokens = () => names(root).map((n) => many(10).carried.find((c) => c.name === n)!.tokens!);
+      expect(tokens()).toEqual([...tokens()].sort((a, b) => b - a));
+      sortButton(root, 'Size').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Size', 'ascending']]));
+      expect(tokens()).toEqual([...tokens()].sort((a, b) => a - b));
+      // another column takes the mark, biggest first again
+      sortButton(root, 'Sessions').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Sessions', 'descending']]));
+    });
+
+    it('sorts the whole list before "+N MORE" cuts it, and the cut keeps its number', async () => {
+      const { root } = await open(() => many(22));
+      expect(rows(root)).toHaveLength(15);
+      sortButton(root, 'Size').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Size', 'descending']]));
+      // the 15 biggest of all 22 rows (sizes 100..2200), not the first 15 of the server's order sorted
+      const want = many(22).carried.map((c) => c.tokens!).sort((a, b) => b - a).slice(0, 15);
+      expect(rows(root).map((c) => Number(/about (\d+) tokens/.exec(c[4]!)![1]))).toEqual(want);
+      expect(root.querySelector('.tvmore button')!.textContent).toBe('+7 MORE');
+    });
+
+    it('puts "unknown" and "not reported" last whichever way the column goes, and never sorts the words', async () => {
+      const { root } = await open();
+      const all = demoTools(7).carried;
+      for (const dir of [1, 2]) {
+        sortButton(root, 'Used').click();
+        await vi.waitFor(() => expect(sorted(root)).toEqual([['Used', dir === 1 ? 'descending' : 'ascending']]));
+        const cells = rows(root).map((c) => c[5]!);
+        const unseen = cells.map((c) => /^used in/.test(c));
+        // every row with a count comes before every row without one
+        expect(unseen.indexOf(false)).toBe(unseen.filter(Boolean).length);
+        expect(cells.filter((c) => /^used in/.test(c))).toHaveLength(all.filter((c) => c.used !== null).length);
+      }
+      sortButton(root, 'Size').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Size', 'descending']]));
+      const sizes = rows(root).map((c) => c[4]!);
+      expect(sizes.at(-1)).toBe('unknown');
+      expect(sizes.indexOf('unknown')).toBe(sizes.length - 1);
+      sortButton(root, 'Size').click();
+      await vi.waitFor(() => expect(sorted(root)).toEqual([['Size', 'ascending']]));
+      expect(rows(root).at(-1)![4]).toBe('unknown');
+    });
+
+    it('sorts within the agent that is picked, and keeps the sort when the agent changes', async () => {
+      const { root } = await open();
+      sortButton(root, 'Size').click();
+      ([...root.querySelectorAll('.tvfilter button')].find((b) => b.textContent === 'CODEX') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(rows(root).every((c) => c[0] === 'Codex')).toBe(true));
+      expect(sorted(root)).toEqual([['Size', 'descending']]);
+      expect(rows(root).map((c) => c[4])).toEqual(['about 620 tokens', 'about 180 tokens', 'unknown']);
     });
   });
 

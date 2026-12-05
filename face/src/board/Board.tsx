@@ -19,6 +19,7 @@ import { Results } from './Results';
 import { Toasts } from './Toasts';
 import { NightHost } from './Night';
 import { PasteLink } from './Paste';
+import { DecisionsHost } from './Decisions';
 import { HoursHost } from './Hours';
 import { SettingsHost } from './Settings';
 import { UsageHost } from './Usage';
@@ -115,6 +116,7 @@ export function Board({ store }: { store: Store }) {
       <ForgetHost store={store} />
       <UsageHost store={store} />
       <HoursHost store={store} />
+      <DecisionsHost store={store} />
       <SettingsHost store={store} layout={layout} setLayout={setLayout} />
       <NightHost store={store} />
       <KeyHelpHost store={store} />

@@ -261,7 +261,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .pnav { display: flex; align-items: center; gap: 10px; margin: -12px 0 16px; }
 .pnav button { place-items: center; }
 .fchips button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage .umeta, .usage .unote, .settings .umeta { font: 400 17px/1.5 var(--f-body); margin: 10px 0 0; max-width: 66ch; }
+.usage .umeta, .usage .unote, .settings .umeta, .decisions .umeta, .decisions .unote { font: 400 17px/1.5 var(--f-body); margin: 10px 0 0; max-width: 66ch; }
 .ubars .uname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; }
 .ubars button.uname { text-underline-offset: 3px; }
 .ubars .utrack { display: block; }
@@ -432,6 +432,14 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .tvc { display: grid; grid-template-columns: 5.4em 6.8em minmax(0, 1fr) 6.8em 9.6em 8.2em; gap: 2px 12px; padding: 8px 0; border-bottom: var(--hair, 1px) solid var(--c-grid); }
 .tvc > span { min-width: 0; }
 .tvc.head { padding: 0 0 6px; font-weight: 600; border-bottom-color: var(--c-base); }
+/* the headers of the columns that sort are buttons; the picked one says which way (`aria-sort`). Where the head row is not drawn (under 901px) the
+   three stay, as one line above the table */
+.tvsortlab { display: none; }
+.tvsortpair { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
+.tvsort { margin: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
+.tvsort:hover, .tvsort:focus-visible { text-decoration-style: solid; }
+.tvsortcell[aria-sort=descending] > .tvsort::after { content: " ▾"; }
+.tvsortcell[aria-sort=ascending] > .tvsort::after { content: " ▴"; }
 .tvn { font-weight: 600; overflow-wrap: anywhere; }
 .tvt { grid-column: 3 / -1; color: var(--mute); }
 .tvopen { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
@@ -449,7 +457,9 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .tvscroll .ctable th:first-child { overflow-wrap: anywhere; min-width: 9em; }
 @media (max-width: 900px) {
   .tvc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
-  .tvc.head { display: none; }
+  .tvc.head { padding-bottom: 8px; }
+  .tvc.head .tvplain { display: none; }
+  .tvsortlab { display: inline; font-weight: 400; }
   .tvn { order: -1; flex: 1 1 100%; }
   .tvt { flex: 1 1 100%; }
   .tvdetail { padding-left: 0; }
@@ -464,6 +474,26 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
   .tvtext { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .tvmark { flex: 1 0 100%; }
 }
+
+/* The DECISIONS view (Decisions.tsx): the log of every project as two tabs, grouped by project. The page is a plain panel, so the ESC
+   button has its band above the title and nothing scrolls under it. Sizes are 16px or more, and nothing is capitals. */
+.dsearch { display: block; margin: 18px 0 0; }
+.dsearch input { display: block; box-sizing: border-box; width: 100%; max-width: 34em; margin: 0; background: var(--paper); color: var(--ink); border: var(--line); padding: 8px 10px; font: 400 17px/1.4 var(--f-body); }
+.dsearch input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.decisions .acts { gap: 8px; }
+.decisions .acts .dn { font-weight: 600; }
+.dlog { list-style: none; margin: 0; padding: 0; }
+.dlog > li { max-width: 66ch; margin: 0 0 16px; padding: 4px 0; cursor: pointer; }
+.dlog > li:hover { background: var(--c-hover); }
+.dlog p { margin: 0; overflow-wrap: anywhere; }
+.dmeta { display: flex; flex-wrap: wrap; gap: 0 12px; font: 400 16px/1.5 var(--f-body); color: var(--mute); }
+.dtext { margin-top: 2px; font: 600 17px/1.4 var(--f-body); }
+.dpick { margin-top: 2px; font: 400 17px/1.5 var(--f-body); }
+.dnote2 { font: 400 16px/1.5 var(--f-body); color: var(--mute); }
+.dlog .dquote { display: block; quotes: "\201C" "\201D"; font: 400 16px/1.5 var(--f-body); color: var(--mute); overflow-wrap: anywhere; }
+.dsess { display: inline; margin-top: 4px; padding: 0; background: none; border: 0; border-bottom: var(--hair, 1px) solid var(--c-base); color: var(--ink); font: 400 16px/1.4 var(--f-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.dsess:hover, .dsess:focus-visible { background: var(--ink); color: var(--paper); }
+.dmore { margin: 10px 0 0; }
 
 /* ───────── rules both looks used to say word for word ─────────
    They sat in both sheets until XR-2. Moved here, before the looks' own rules, they changed no computed style: every element of the

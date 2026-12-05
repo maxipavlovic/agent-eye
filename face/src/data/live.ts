@@ -1,5 +1,5 @@
 import type {
-  Agent, ArchivePage, Board, Card, CardDetail, ClockReport, Connection, ConversationPage, Idea, IdeaInput, MoveTarget, RemindInput, ResumePlan,
+  Agent, ArchivePage, Board, Card, CardDetail, ClockReport, Connection, ConversationPage, DecisionsLog, DecisionsQuery, Idea, IdeaInput, MoveTarget, RemindInput, ResumePlan,
   FolderCheck, NightRun, NightState, RemindSettings, SearchHit, SettingsInput, SettingsState, Source, StartPlan, MemoryReport, ToolsReport, UsageReport,
 } from '../api/types';
 import { apiFetch, forgetToken, NO_ACCESS, noAccess, token } from './auth';
@@ -52,6 +52,18 @@ function exportName(res: Response, id: string): string {
 
 const enc = encodeURIComponent;
 
+/** The address of GET /api/decisions: only what was asked for. */
+function decisionsPath(q: DecisionsQuery): string {
+  const p = new URLSearchParams();
+  const words = q.words?.trim().replace(/\s+/g, ' ');
+  if (words) p.set('q', words);
+  if (q.open) p.set('open', '1');
+  if (q.project) p.set('project', q.project);
+  if (q.all) p.set('all', '1');
+  if (q.limit) p.set('limit', String(q.limit));
+  return p.size > 0 ? `/api/decisions?${p}` : '/api/decisions';
+}
+
 /** A Source over the real eye API, same origin. Every call carries the token the page got for the `/?code=<code>` link. */
 export function liveSource(): Source {
   return {
@@ -65,6 +77,7 @@ export function liveSource(): Source {
     usage: (days, series) => call<UsageReport>(`/api/usage?days=${days}${series ? `&series=${series}` : ''}`),
     tools: (days) => call<ToolsReport>(`/api/tools?days=${days}`),
     clock: (weeks) => call<ClockReport>(`/api/clock?weeks=${weeks}`),
+    decisions: (q) => call<DecisionsLog>(decisionsPath(q)),
     move: (id: string, column: MoveTarget) => call<Card>(`/api/cards/${enc(id)}/column`, { method: 'POST', body: { column } }),
     forget: async (id, transcript) => { await call<unknown>(`/api/sessions/${enc(id)}/forget`, { method: 'POST', body: { confirm: true, transcript } }); },
     setHidden: (id, hidden) => call<Card>(`/api/cards/${enc(id)}/hidden`, { method: 'POST', body: { hidden } }),

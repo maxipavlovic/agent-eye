@@ -11,7 +11,7 @@ import { settingsActions } from './store/settings';
 import { failure, type State, type Toast } from './store/state';
 import { signal, computed, effect, batch, type Signal, type ReadonlySignal } from '@preact/signals';
 import type {
-  Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, IdeaInput, MoveTarget,
+  Agent, ArchivePage, Board, Card, CardDetail, ColumnId, Connection, ConversationPage, DecisionsLog, DecisionsQuery, IdeaInput, MoveTarget,
   ClockHint, ClockReport, FolderCheck, LooseAct, NightPlanInput, NightState, RemindInput, RemindSettings, ResumePlan, SearchHit, SettingsInput, SettingsState, Source, StartPlan, TidyPlanInput, MemoryStore, ToolsReport, UsageReport,
 } from './api/types';
 
@@ -69,6 +69,8 @@ export interface Store {
   tools(days: number): Promise<ToolsReport | null>;
   /** The steering clock over `weeks` weeks; null (quietly) when the engine has no clock (a 404); any other failure is thrown. */
   clock(weeks: number): Promise<ClockReport | null>;
+  /** What was decided and what is still open in every project; null (quietly) when the engine cannot say. */
+  decisions(q: DecisionsQuery): Promise<DecisionsLog | null>;
   /** The config keys the board may change; null (quietly) when the engine has no settings. */
   settings(): Promise<SettingsState | null>;
   /** Saves the given keys; the new state, or null with a toast that says why nothing was saved. */
@@ -331,6 +333,14 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     }
   }
 
+  async function decisions(q: DecisionsQuery) {
+    try {
+      return await src.decisions(q);
+    } catch {
+      return null;
+    }
+  }
+
   async function clock(weeks: number) {
     try {
       return await src.clock(weeks);
@@ -412,7 +422,7 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
     ...settingsActions(src, state, toast),
     source: src.name,
     board, selected, detail, query, results, searching, connection, themePref, accent, theme, toasts, agents, notice, night, needsYou, clockHint, error,
-    open, close, search, move, setHidden, forget, resume, usage, tools, clock, conversation, exportSession, remind, loadClockHint,
+    open, close, search, move, setHidden, forget, resume, usage, tools, clock, decisions, conversation, exportSession, remind, loadClockHint,
     archive: (offset, limit = 50) => src.archive(offset, limit),
     setTheme, setAccent, toast, dismissToast, refresh,
   };

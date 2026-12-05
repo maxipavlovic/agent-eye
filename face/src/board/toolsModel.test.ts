@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolsCarried, ToolsServer, ToolsTool } from '../api/types';
-import { barPercent, callItems, carriedAgents, countOf, kindText, mcpToolName, NOT_REPORTED, OUTCOMES, programItems } from './toolsModel';
+import { barPercent, callItems, carriedAgents, countOf, kindText, mcpToolName, nextSort, NOT_REPORTED, OUTCOMES, programItems, sortCarried } from './toolsModel';
 
 const ALL = ['ok', 'error', 'blocked', 'declined', 'interrupted', 'unknown'] as const;
 
@@ -99,5 +99,57 @@ describe('what is carried', () => {
   it('names the kinds, and lists the agents in the order the server gave them', () => {
     expect(['instructions', 'memory', 'mcp', 'skill', 'other'].map(kindText)).toEqual(['instructions', 'memory', 'MCP', 'skill', 'other']);
     expect(carriedAgents([row({ agent: 'codex' }), row({ agent: 'claude' }), row({ agent: 'codex' })])).toEqual(['codex', 'claude']);
+  });
+});
+
+describe('sorting CARRIED', () => {
+  // the server's order is carried-but-unused first; the sizes, uses and sessions are numbers and never read from the text
+  const rows = [
+    row({ name: 'a', tokens: 900, used: 0, sessions: 62, size_text: 'about 900 tokens' }),
+    row({ name: 'b', tokens: 12_000, used: 4, sessions: 98, size_text: 'about 12k tokens' }),
+    row({ name: 'c', tokens: null, tokens_known: false, size_text: 'unknown', used: null, used_text: 'not reported', sessions: 40 }),
+    row({ name: 'd', tokens: 1700, used: 30, sessions: 98 }),
+    row({ name: 'e', tokens: 300, used: 9, sessions: 5 }),
+    row({ name: 'f', tokens: null, tokens_known: false, size_text: 'unknown', used: null, used_text: 'always loaded', sessions: 98 }),
+  ];
+  const names = (r: ToolsCarried[]) => r.map((x) => x.name).join('');
+
+  it('leaves the server\'s order with no column picked', () => {
+    expect(sortCarried(rows, null)).toBe(rows);
+    expect(names(rows)).toBe('abcdef');
+  });
+
+  it('sorts by the number, not the text: 12k is bigger than 900 although "about 900" comes later as text', () => {
+    expect(names(sortCarried(rows, { key: 'size', dir: 'desc' }))).toBe('bdaecf');
+    expect(names(sortCarried(rows, { key: 'size', dir: 'asc' }))).toBe('eadbcf');
+  });
+
+  it('puts "unknown" and "not reported" last whichever way it goes, in the server\'s order among themselves', () => {
+    for (const dir of ['asc', 'desc'] as const) {
+      expect(names(sortCarried(rows, { key: 'size', dir })).slice(-2)).toBe('cf');
+      expect(names(sortCarried(rows, { key: 'used', dir })).slice(-2)).toBe('cf');
+    }
+    expect(names(sortCarried(rows, { key: 'used', dir: 'desc' }))).toBe('debacf');
+    expect(names(sortCarried(rows, { key: 'used', dir: 'asc' }))).toBe('abedcf');
+  });
+
+  it('sorts by sessions, a number every row has, and keeps the server\'s order among rows with the same number in both directions', () => {
+    expect(names(sortCarried(rows, { key: 'sessions', dir: 'desc' }))).toBe('bdface');
+    expect(names(sortCarried(rows, { key: 'sessions', dir: 'asc' }))).toBe('ecabdf');
+  });
+
+  it('does not change the rows it was given', () => {
+    const before = names(rows);
+    sortCarried(rows, { key: 'size', dir: 'asc' });
+    expect(names(rows)).toBe(before);
+  });
+
+  it('picks a column biggest first, and a press on the picked column flips the direction', () => {
+    const one = nextSort(null, 'size');
+    expect(one).toEqual({ key: 'size', dir: 'desc' });
+    const two = nextSort(one, 'size');
+    expect(two).toEqual({ key: 'size', dir: 'asc' });
+    expect(nextSort(two, 'size')).toEqual({ key: 'size', dir: 'desc' });
+    expect(nextSort(two, 'used')).toEqual({ key: 'used', dir: 'desc' });
   });
 });

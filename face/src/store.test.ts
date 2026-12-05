@@ -36,6 +36,7 @@ function source(over: Partial<Source> = {}): Source {
     usage: async () => { throw new Error('no usage'); },
     tools: async () => { throw new Error('no tools'); },
     clock: async () => { throw new ApiError('not found', 404); },
+    decisions: async () => { throw new ApiError('not found', 404); },
     move: async (id) => card(id, 'done'),
     setHidden: async (id) => card(id, 'paused'),
     forget: async () => {},

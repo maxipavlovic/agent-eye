@@ -6,7 +6,7 @@ import type { Store } from '../store';
 import { ChartFrame, Tip, useTip } from './chartParts';
 import { Sec } from './Sections';
 import { MemoryDetail } from './Tidy';
-import { barPercent, callItems, carriedAgents, count, countOf, kindText, NOT_REPORTED, OUTCOMES, programItems, type BarItem } from './toolsModel';
+import { barPercent, callItems, carriedAgents, count, countOf, kindText, nextSort, NOT_REPORTED, OUTCOMES, programItems, sortCarried, type BarItem, type CarriedSort, type CarriedSortKey } from './toolsModel';
 
 // The TOOLS view of USAGE: what each agent carries, what it calls, and the shell programs. The server writes every
 // sentence and every number; this only lays them out. Bars are HTML rows on one axis, with a tooltip on every row
@@ -129,10 +129,22 @@ function Carried({ rows, help, agentName, store }: { rows: ToolsCarried[]; help:
   /** The memory row whose detail is open (its key). */
   const opened = useSignal<string | null>(null);
   const all = useSignal(false);
+  /** The column the table is sorted by; none: the server's order. It covers the whole list, before "+N MORE" cuts it. */
+  const sort = useSignal<CarriedSort | null>(null);
   const agents = carriedAgents(rows);
   const agent = picked.value && agents.includes(picked.value) ? picked.value : null;
-  const list = agent ? rows.filter((r) => r.agent === agent) : rows;
+  const list = sortCarried(agent ? rows.filter((r) => r.agent === agent) : rows, sort.value);
   const shown = all.value ? list : list.slice(0, CARRIED_SHOWN);
+  /** The header cell of a column that sorts: a button, and `aria-sort` while the table is sorted by it. */
+  const head = (key: CarriedSortKey, label: string) => {
+    const now = sort.value?.key === key ? sort.value : null;
+    const by = key === 'size' ? 'size' : key === 'used' ? 'the sessions that used it' : 'the sessions that carried it';
+    return (
+      <span role="columnheader" class="tvsortcell" aria-sort={now ? (now.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+        <button type="button" class="tvsort" title={now?.dir === 'desc' ? `Sorted by ${by}, most first. Press for least first` : `Sort by ${by}, most first`} onClick={() => { sort.value = nextSort(sort.value, key); }}>{label}</button>
+      </span>
+    );
+  };
   return (
     <Sec t="CARRIED" n={list.length}>
       <p class="tvhelp">{help}</p>
@@ -147,7 +159,10 @@ function Carried({ rows, help, agentName, store }: { rows: ToolsCarried[]; help:
       {rows.length > 0 && (
         <div class="tvtab" role="table" aria-label="What each agent carries">
           <div class="tvc head" role="row">
-            {['Agent', 'Kind', 'Name', 'From', 'Size', 'Used'].map((h) => <span key={h} role="columnheader">{h}</span>)}
+            <span class="tvsortlab" aria-hidden="true">Sort by</span>
+            {['Agent', 'Kind', 'Name', 'From'].map((h) => <span key={h} role="columnheader" class="tvplain">{h}</span>)}
+            {head('size', 'Size')}
+            <span role="none" class="tvsortpair">{head('used', 'Used')}{head('sessions', 'Sessions')}</span>
             <span role="columnheader" class="tvhid">Note</span>
           </div>
           {shown.map((r) => {

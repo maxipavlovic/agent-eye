@@ -87,10 +87,10 @@ describe.each(LOOKS)('$name', ({ name, Root }) => {
   const key = (k: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
 
   describe('the settings gear', () => {
-    it('sits after USAGE and HOURS and before + IDEA, and the header holds no look, colour, layout or theme control', async () => {
+    it('sits after USAGE, HOURS and DECISIONS and before + IDEA, and the header holds no look, colour, layout or theme control', async () => {
       const { $$, $ } = await mount();
       const names = $$('.hd > button, .hd > .accpick, .hd > .theme').map((b) => b.getAttribute('aria-label') || b.textContent);
-      expect(names.slice(-4)).toEqual(['USAGE', 'HOURS', 'Settings', '+ IDEA']);
+      expect(names.slice(-5)).toEqual(['USAGE', 'HOURS', 'DECISIONS', 'Settings', '+ IDEA']);
       expect($('.hd [aria-label=Layout]')).toBeNull();
       expect($('.hd [aria-label=Theme]')).toBeNull();
       expect($('.hd .acc')).toBeNull();

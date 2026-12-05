@@ -108,6 +108,17 @@ describe('liveSource requests', () => {
     expect(f).toHaveBeenCalledWith('/api/agents', SIGNED);
   });
 
+  it('asks for decisions with only the words, switches and limit that were given', async () => {
+    const f = vi.fn().mockResolvedValue(json(200, { header: 'all projects', items: [] }));
+    vi.stubGlobal('fetch', f);
+    await liveSource().decisions({});
+    expect(f).toHaveBeenLastCalledWith('/api/decisions', SIGNED);
+    await liveSource().decisions({ words: '  billing   rounding ', open: true, project: 'web shop', all: true, limit: 5000 });
+    expect(f).toHaveBeenLastCalledWith('/api/decisions?q=billing+rounding&open=1&project=web+shop&all=1&limit=5000', SIGNED);
+    await liveSource().decisions({ words: '', open: false, all: false });
+    expect(f).toHaveBeenLastCalledWith('/api/decisions', SIGNED);
+  });
+
   it('asks for usage over a number of days', async () => {
     const f = vi.fn().mockResolvedValue(json(200, { days: 30, rows: [] }));
     vi.stubGlobal('fetch', f);
