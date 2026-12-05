@@ -83,7 +83,7 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       expect(quoted.querySelector('.dquote')!.textContent).not.toBe('');
       const picked = [...m.root.querySelectorAll('.decisions .dlog > li.picked')][0]!;
       expect(picked.querySelector('.dstat')!.textContent).toBe('picked');
-      expect(picked.querySelector('.dpick')!.textContent).not.toBe('');
+      expect(picked.querySelector('.dans')!.textContent).not.toBe('');
       // newest first inside a group
       const days = [...m.root.querySelectorAll('.decisions .sec')[0]!.querySelectorAll('time')].map((t) => Date.parse(t.getAttribute('datetime')!));
       expect(days).toEqual([...days].sort((a, b) => b - a));

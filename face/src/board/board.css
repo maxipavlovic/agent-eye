@@ -261,7 +261,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .pnav { display: flex; align-items: center; gap: 10px; margin: -12px 0 16px; }
 .pnav button { place-items: center; }
 .fchips button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage .umeta, .usage .unote, .settings .umeta, .decisions .umeta, .decisions .unote { font: 400 17px/1.5 var(--f-body); margin: 10px 0 0; max-width: 66ch; }
+.usage .umeta, .usage .unote, .settings .umeta { font: 400 17px/1.5 var(--f-body); margin: 10px 0 0; max-width: 66ch; }
 .ubars .uname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; }
 .ubars button.uname { text-underline-offset: 3px; }
 .ubars .utrack { display: block; }
@@ -475,6 +475,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 
 /* The DECISIONS view (Decisions.tsx): the log of every project as two tabs, grouped by project. The page is a plain panel, so the ESC
    button has its band above the title and nothing scrolls under it. Sizes are 16px or more, and nothing is capitals. */
+.decisions .umeta, .decisions .unote { margin: 10px 0 0; max-width: 66ch; font: 400 17px/1.5 var(--f-body); }
 .dsearch { display: block; margin: 18px 0 0; }
 .dsearch input { display: block; box-sizing: border-box; width: 100%; max-width: 34em; margin: 0; background: var(--paper); color: var(--ink); border: var(--line); padding: 8px 10px; font: 400 17px/1.4 var(--f-body); }
 .dsearch input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -486,7 +487,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .dlog p { margin: 0; overflow-wrap: anywhere; }
 .dmeta { display: flex; flex-wrap: wrap; gap: 0 12px; font: 400 16px/1.5 var(--f-body); color: var(--mute); }
 .dtext { margin-top: 2px; font: 600 17px/1.4 var(--f-body); }
-.dpick { margin-top: 2px; font: 400 17px/1.5 var(--f-body); }
+.dans { margin-top: 2px; font: 400 17px/1.5 var(--f-body); }
 .dnote2 { font: 400 16px/1.5 var(--f-body); color: var(--mute); }
 .dlog .dquote { display: block; quotes: "\201C" "\201D"; font: 400 16px/1.5 var(--f-body); color: var(--mute); overflow-wrap: anywhere; }
 .dsess { display: inline; margin-top: 4px; padding: 0; background: none; border: 0; border-bottom: var(--hair, 1px) solid var(--c-base); color: var(--ink); font: 400 16px/1.4 var(--f-body); text-align: left; cursor: pointer; overflow-wrap: anywhere; }

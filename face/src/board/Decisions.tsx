@@ -28,7 +28,7 @@ function Item({ i, open }: { i: LogItem; open: (id: string) => void }) {
         <span class="dstat">{i.label}</span>
       </p>
       <p class="dtext"><Hl s={i.question} /></p>
-      {i.answer && <p class="dpick"><Hl s={i.answer} /></p>}
+      {i.answer && <p class="dans"><Hl s={i.answer} /></p>}
       {i.note && <p class="dnote2"><Hl s={i.note} /></p>}
       {i.quote && <q class="dquote"><Hl s={i.quote} /></q>}
       <button type="button" class="dsess" title="Open this session">{i.session.title}</button>

@@ -41,7 +41,7 @@ test.describe('decisions', () => {
     // a pick is the answer you gave, and a rejected decision says so
     const pick = panel.locator('.dlog > li.picked', { hasText: 'Which backoff' });
     await expect(pick.locator('.dstat')).toHaveText('picked');
-    await expect(pick.locator('.dpick')).toHaveText('Exponential, capped at 1 hour');
+    await expect(pick.locator('.dans')).toHaveText('Exponential, capped at 1 hour');
     await expect(panel.locator('.dlog > li.rejected .dstat').first()).toHaveText('rejected');
   });
 
