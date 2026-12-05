@@ -430,6 +430,10 @@ impl Agent for Agy {
         log::conversation(&files::log_of(path))
     }
 
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
+        log::dialogue(&files::log_of(path))
+    }
+
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>> {
         log::tail(&files::log_of(path))
     }

@@ -15,6 +15,7 @@
 mod calls;
 mod carried;
 mod cli;
+mod conversation;
 mod events;
 mod headless;
 mod hooks;
@@ -381,48 +382,11 @@ impl Agent for OpenCode {
     }
 
     fn read_conversation(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
-        let mut out: Vec<crate::conversation::Message> = vec![];
-        let (mut texts, mut tools, mut ts): (Vec<String>, u32, Option<i64>) = (vec![], 0, None);
-        let flush = |out: &mut Vec<crate::conversation::Message>,
-                     texts: &mut Vec<String>,
-                     tools: &mut u32,
-                     ts: &mut Option<i64>| {
-            if !texts.is_empty() || *tools > 0 {
-                out.push(crate::conversation::Message::new(
-                    "assistant",
-                    &texts.join("\n\n"),
-                    *ts,
-                    *tools,
-                ));
-            }
-            *texts = vec![];
-            *tools = 0;
-            *ts = None;
-        };
-        for e in store::events(path)? {
-            match e {
-                Ev::Prompt { ts: pts, text } => {
-                    flush(&mut out, &mut texts, &mut tools, &mut ts);
-                    out.push(crate::conversation::Message::new(
-                        "user",
-                        &text,
-                        Some(pts),
-                        0,
-                    ));
-                }
-                Ev::Reply { ts: t, text } => {
-                    texts.push(text);
-                    ts = Some(t);
-                }
-                Ev::Tool { ts: t, .. } => {
-                    tools += 1;
-                    ts = Some(t);
-                }
-                Ev::Usage { .. } => {}
-            }
-        }
-        flush(&mut out, &mut texts, &mut tools, &mut ts);
-        Ok(out)
+        conversation::conversation(path)
+    }
+
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
+        conversation::dialogue(path)
     }
 
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>> {

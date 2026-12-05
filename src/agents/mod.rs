@@ -333,8 +333,9 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     /// The conversation as the decisions pass reads it: your words and the agent's, whole (the
     /// pass cuts them itself), one message for each thing the agent said, with the questions it
     /// put to you, what came back and the plans it proposed in the order they happened
-    /// (`conversation::{ASKS, PLAN, ANSWER}`). The default is the panel's conversation, which an
-    /// agent that has no questions to report can give as it is.
+    /// (`conversation::{ASKS, PLAN, ANSWER}`). The default is the panel's conversation, whose
+    /// messages are cut at `conversation::TEXT_CAP`, so an agent whose replies can be long gives
+    /// its own, whole.
     fn read_dialogue(&self, path: &Path) -> Result<Vec<Message>> {
         self.read_conversation(path)
     }

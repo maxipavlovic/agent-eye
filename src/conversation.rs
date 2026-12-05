@@ -25,6 +25,10 @@ pub const PLAN: &str = "[proposes a plan] ";
 /// How it says what came back for such a question, and then the agent's own record of it.
 pub const ANSWER: &str = "[answer to the agent's question] ";
 
+/// How a reader makes its messages: [`Message::new`] for the panel, [`Message::uncut`] for the
+/// decisions pass.
+pub type Make = fn(&'static str, &str, Option<i64>, u32) -> Message;
+
 /// One message of a conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
@@ -65,6 +69,12 @@ impl Message {
             tools,
             truncated: false,
         }
+    }
+
+    /// A message as [`Message::new`] makes it, trimmed and masked, but not cut: a reader of the
+    /// panel's messages that has to give the decisions pass the same ones whole.
+    pub fn uncut(role: &'static str, text: &str, ts: Option<i64>, tools: u32) -> Message {
+        Message::whole(role, text.trim(), ts, tools)
     }
 
     pub fn to_json(&self) -> Value {

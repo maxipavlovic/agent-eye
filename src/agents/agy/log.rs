@@ -10,7 +10,7 @@ use super::turns::Turns;
 use crate::agents::append_only::for_each_line;
 use crate::agents::outputs::{cap_str, scan_jira, scan_jira_urls, scan_pr, Seen, RESULT_SCAN_CAP};
 use crate::agents::{Delta, TailItem, UsageMsg, PROMPTS_CAP, REPLIES_CAP};
-use crate::conversation::Message;
+use crate::conversation::{Make, Message};
 use crate::model::Tokens;
 use crate::tools::ToolCall;
 use crate::turns::TurnEvent;
@@ -281,14 +281,24 @@ pub fn parse(
     })
 }
 
-/// Prompts and replies of the log (a turn's replies joined, with its tool-call count).
+/// Prompts and replies of the log (a turn's replies joined, with its tool-call count), each cut at
+/// the panel's length.
 pub fn conversation(path: &Path) -> Result<Vec<Message>> {
+    messages(path, Message::new)
+}
+
+/// The same messages whole, for the decisions pass, which cuts them itself.
+pub fn dialogue(path: &Path) -> Result<Vec<Message>> {
+    messages(path, Message::uncut)
+}
+
+fn messages(path: &Path, make: Make) -> Result<Vec<Message>> {
     let mut out: Vec<Message> = vec![];
     let (mut texts, mut tools, mut ts): (Vec<String>, u32, Option<i64>) = (vec![], 0, None);
     let flush =
         |out: &mut Vec<Message>, texts: &mut Vec<String>, tools: &mut u32, ts: &mut Option<i64>| {
             if !texts.is_empty() || *tools > 0 {
-                out.push(Message::new("assistant", &texts.join("\n\n"), *ts, *tools));
+                out.push(make("assistant", &texts.join("\n\n"), *ts, *tools));
             }
             *texts = vec![];
             *tools = 0;
@@ -298,7 +308,7 @@ pub fn conversation(path: &Path) -> Result<Vec<Message>> {
         "USER_INPUT" => {
             if let Some(p) = prompt_text(&s.content) {
                 flush(&mut out, &mut texts, &mut tools, &mut ts);
-                out.push(Message::new("user", &p, s.ts, 0));
+                out.push(make("user", &p, s.ts, 0));
             }
         }
         "PLANNER_RESPONSE" => {

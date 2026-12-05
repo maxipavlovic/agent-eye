@@ -3,7 +3,7 @@
 
 use super::rollout::{exit_code, patch_files, read_line, Event, Tool};
 use crate::agents::TailItem;
-use crate::conversation::Message;
+use crate::conversation::{Make, Message};
 use crate::util::{iso_to_ms, tail_chars};
 use anyhow::Result;
 use serde_json::Value;
@@ -41,28 +41,32 @@ struct Turn {
 }
 
 impl Turn {
-    fn flush(&mut self, out: &mut Vec<Message>) {
+    fn flush(&mut self, out: &mut Vec<Message>, make: Make) {
         let t = std::mem::take(self);
         if !t.texts.is_empty() || t.tools > 0 {
-            out.push(Message::new(
-                "assistant",
-                &t.texts.join("\n\n"),
-                t.ts,
-                t.tools,
-            ));
+            out.push(make("assistant", &t.texts.join("\n\n"), t.ts, t.tools));
         }
     }
 }
 
 /// The user's prompts and Codex's replies (the replies of one turn joined, with the tool-call
-/// count). Injected context and tool output are left out.
+/// count), each cut at the panel's length. Injected context and tool output are left out.
 pub fn conversation(r: &mut dyn BufRead) -> Result<Vec<Message>> {
+    messages(r, Message::new)
+}
+
+/// The same messages whole, for the decisions pass, which cuts them itself.
+pub fn dialogue(r: &mut dyn BufRead) -> Result<Vec<Message>> {
+    messages(r, Message::uncut)
+}
+
+fn messages(r: &mut dyn BufRead, make: Make) -> Result<Vec<Message>> {
     let mut out = vec![];
     let mut turn = Turn::default();
     lines(r, |ts, e| match e {
         Event::Prompt(text) => {
-            turn.flush(&mut out);
-            out.push(Message::new("user", &text, ts, 0));
+            turn.flush(&mut out, make);
+            out.push(make("user", &text, ts, 0));
         }
         Event::Reply(text) => {
             turn.texts.push(text);
@@ -78,7 +82,7 @@ pub fn conversation(r: &mut dyn BufRead) -> Result<Vec<Message>> {
         }
         _ => {}
     })?;
-    turn.flush(&mut out);
+    turn.flush(&mut out, make);
     Ok(out)
 }
 
