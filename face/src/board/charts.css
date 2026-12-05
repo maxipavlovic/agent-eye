@@ -69,5 +69,17 @@
 .hhint { display: flex; gap: 10px; margin: 0 0 14px; max-width: 62ch; font: 500 17px/1.45 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
 .hhint i { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: calc(.725em - 4px); background: var(--accent); }
 
-/* on a phone the tables keep their size and give up some padding */
-@media (max-width: 640px) { .ctable th, .ctable td { padding: 4px 4px; } }
+/* On a phone a table keeps its words at 14.5 px or more, and a row of five or six columns does not fit a 360 px screen at that size. So each
+   row stacks: its name first, then a line for each value with the name of its column before it (the cell's `data-label`). The headings
+   stay in the page for screen readers. A TOOLS table (`.tvtable`) has a scroll box of its own and keeps its columns, with less padding. */
+@media (max-width: 640px) {
+  .ctable.tvtable th, .ctable.tvtable td { padding: 4px 4px; }
+  .ctable:not(.tvtable), .ctable:not(.tvtable) :is(caption, tbody, tr, th, td) { display: block; }
+  .ctable:not(.tvtable) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ctable:not(.tvtable) tr { padding: 6px 0; border-bottom: 1px solid var(--c-grid); }
+  .ctable:not(.tvtable) :is(th, td) { padding: 1px 0; border: 0; }
+  .ctable:not(.tvtable) tbody th { text-align: left; font-weight: 600; }
+  .ctable:not(.tvtable) td { display: flex; justify-content: space-between; gap: 16px; }
+  .ctable:not(.tvtable) td::before { content: attr(data-label); flex: 0 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+  .ctable:not(.tvtable) td.nil { display: none; }
+}

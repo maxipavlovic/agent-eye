@@ -1,4 +1,5 @@
 import { useSignal } from '@preact/signals';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ClockReport, ClockBand } from '../api/types';
 import { colPath, FLOOR_PX, Tip, useChartFont, useNarrow, useTip } from './chartParts';
 import {
@@ -54,17 +55,26 @@ function Ticks({ g, y, h, max }: { g: ReturnType<typeof layout>; y: number; h: n
   );
 }
 
-/** The width of a band name in the drawing, near enough to tell whether two names touch (a letter is about half the size of the words). */
-const nameWidth = (t: string, fs: number) => Math.ceil(t.length * fs * 0.55) + 6;
+/**
+ * The width of a band name in the drawing's units before the page has measured it: wide enough for capitals with their spacing
+ * (iris draws these names that way), so the first drawing is never tighter than the real one.
+ */
+const guessWidth = (t: string, fs: number) => Math.ceil(t.length * fs * 0.8);
 
-/** Where each bad stretch's name goes: its x, which way it reads, and its row (a name that would touch the one before goes a row down). */
-export function bandNames(clock: ClockReport, narrow: boolean, fs = FLOOR_PX) {
+/** The width, in the drawing's units, that each band name really has: `undefined` for one the page has not measured yet. */
+type Measured = (text: string) => number | undefined;
+
+/**
+ * Where each bad stretch's name goes: its x, which way it reads, and its row (a name that would touch the one before goes a row
+ * down). `measured` is how wide the browser draws a name in this look; a name it has not measured takes a wide guess.
+ */
+export function bandNames(clock: ClockReport, narrow: boolean, fs = FLOOR_PX, measured: Measured = () => undefined) {
   const { W, R, hx } = frame(narrow, fs);
   const ends: number[] = [];
   return clock.bad.flatMap((b) => {
     const first = bandSpans(b)[0];
     if (!first) return [];
-    const text = bandLabel(b), w = nameWidth(text, fs);
+    const text = bandLabel(b), w = (measured(text) ?? guessWidth(text, fs)) + 6;
     // a label sits at its band's start, or ends at the band's end when it would run off the right edge
     const right = hx(first.from) + w > W;
     const x = right ? Math.min(hx(first.to), R) : hx(first.from);
@@ -76,11 +86,51 @@ export function bandNames(clock: ClockReport, narrow: boolean, fs = FLOOR_PX) {
   });
 }
 
+/**
+ * How wide a drawn name is, in the drawing's units. The look decides the case, the spacing and the face, so no formula of the letters
+ * can say it, and the engines differ: WebKit's text length leaves the letter spacing out and its bounding box has it, so the wider of
+ * the two is the width. An element that is not drawn (or an engine without the call) has none.
+ */
+function drawnWidth(el: SVGTextElement): number {
+  try {
+    return Math.max(typeof el.getComputedTextLength === 'function' ? el.getComputedTextLength() : 0, typeof el.getBBox === 'function' ? el.getBBox().width : 0);
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The width each band name takes on screen, read from the drawn words. Read after each drawing; the names are placed again when a
+ * width differs, which one more drawing settles because a name's width does not depend on its place.
+ */
+function useNameWidths(svg: { current: SVGSVGElement | null }, texts: string, fs: number) {
+  const widths = useSignal<ReadonlyMap<string, number>>(new Map());
+  useLayoutEffect(() => {
+    let live = true;
+    const read = () => {
+      const next = new Map<string, number>();
+      for (const el of svg.current?.querySelectorAll<SVGTextElement>('.cband-label') ?? []) {
+        const w = drawnWidth(el);
+        if (w > 0 && el.textContent) next.set(el.textContent, Math.ceil(w));
+      }
+      const was = widths.value;
+      if (live && (next.size !== was.size || [...next].some(([t, w]) => was.get(t) !== w))) widths.value = next;
+    };
+    read();
+    // a face that loads after the first drawing changes every width
+    void document.fonts?.ready.then(read);
+    return () => { live = false; };
+  }, [texts, fs]);
+  return (text: string) => widths.value.get(text);
+}
+
 /** `toolAgent` is the name of the agent whose calls the tool strip shows (`tool_agent`), when more than one agent reports. */
 export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAgent?: string }) {
   const narrow = useNarrow();
   const { ref, fs } = useChartFont(narrow ? 320 : 720);
-  const names = bandNames(clock, narrow, fs);
+  const svg = useRef<SVGSVGElement>(null);
+  const measured = useNameWidths(svg, clock.bad.map(bandLabel).join('|'), fs);
+  const names = bandNames(clock, narrow, fs, measured);
   const g = layout(narrow, Math.max(1, ...names.map((n) => n.row + 1)), fs);
   const { W, X0, SLOT, BAR, R, hx } = g;
   const { tip, show, hide } = useTip();
@@ -115,7 +165,7 @@ export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAge
   const colX = (h: number) => hx(h) + (SLOT - BAR) / 2;
   return (
     <div class="cwrap cfocus" ref={ref} role="slider" tabIndex={0} aria-label="Your hours, one column per hour of the day. Use the arrow keys to read each hour." aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={23} aria-valuenow={active.value ?? 0} aria-valuetext={active.value === null ? undefined : hourRange(active.value)} onFocus={() => { if (active.value === null) set(0); }} onBlur={() => set(null)} onKeyDown={onKey}>
-      <svg class="cdiagram" style={`--cf:${fs}px`} viewBox={`0 0 ${W} ${g.H}`} aria-hidden="true" onPointerMove={(e) => set(hourAt(e))} onPointerDown={(e) => set(hourAt(e))} onPointerLeave={(e) => { if (document.activeElement !== e.currentTarget.parentElement) set(null); }}>
+      <svg class="cdiagram" ref={svg} style={`--cf:${fs}px`} viewBox={`0 0 ${W} ${g.H}`} aria-hidden="true" onPointerMove={(e) => set(hourAt(e))} onPointerDown={(e) => set(hourAt(e))} onPointerLeave={(e) => { if (document.activeElement !== e.currentTarget.parentElement) set(null); }}>
         {bands.map((b, i) => (
           [you, model, tool].map((s) => <rect key={`${i}-${s.y}`} class="cband" x={hx(b.from)} width={(b.to - b.from) * SLOT} y={yTop(s)} height={s.h - TITLE} />)
         ))}
@@ -219,7 +269,10 @@ export function BreakChart({ rows }: { rows: ClockBand[] }) {
   );
 }
 
-/** The numbers behind the diagram: one row per hour, then one per break band. */
+const HOUR_HEAD = ['Hour', 'Prompts', 'Corrections', 'Per 100', 'Thinking vs usual', 'Tool errors per 100'] as const;
+const BREAK_HEAD = ['Band', 'Prompts', 'Corrections', 'Per 100'] as const;
+
+/** The numbers behind the diagram: one row per hour, then one per break band. Each cell names its column (`data-label`) for the phone, where a row stacks. */
 export function HoursTable({ clock }: { clock: ClockReport }) {
   const base = thinkBaseline(clock.hours);
   const fmt = (n: number | null) => (n === null ? '–' : rate1(n));
@@ -227,14 +280,14 @@ export function HoursTable({ clock }: { clock: ClockReport }) {
     <>
       <table class="ctable">
         <caption>Hours of the day, local time</caption>
-        <thead><tr><th>Hour</th><th>Prompts</th><th>Corrections</th><th>Per 100</th><th>Thinking vs usual</th><th>Tool errors per 100</th></tr></thead>
+        <thead><tr>{HOUR_HEAD.map((t) => <th key={t}>{t}</th>)}</tr></thead>
         <tbody>
           {clock.hours.map((h) => {
             const p = thinkPercent(h, base);
             return (
               <tr key={h.h} class={h.prompts < FAINT_BELOW ? 'faint' : ''}>
-                <th scope="row">{hourRange(h.h)}</th><td>{h.prompts}</td><td>{h.corrections}</td><td>{fmt(per100(h.corrections, h.prompts))}</td>
-                <td>{p === null ? '–' : `${Math.round(p)}%`}</td><td>{fmt(per100(h.tool_errors, h.tool_calls))}</td>
+                <th scope="row">{hourRange(h.h)}</th><td data-label={HOUR_HEAD[1]}>{h.prompts}</td><td data-label={HOUR_HEAD[2]}>{h.corrections}</td><td data-label={HOUR_HEAD[3]}>{fmt(per100(h.corrections, h.prompts))}</td>
+                <td data-label={HOUR_HEAD[4]}>{p === null ? '–' : `${Math.round(p)}%`}</td><td data-label={HOUR_HEAD[5]}>{fmt(per100(h.tool_errors, h.tool_calls))}</td>
               </tr>
             );
           })}
@@ -242,9 +295,9 @@ export function HoursTable({ clock }: { clock: ClockReport }) {
       </table>
       <table class="ctable">
         <caption>Since your last break</caption>
-        <thead><tr><th>Band</th><th>Prompts</th><th>Corrections</th><th>Per 100</th></tr></thead>
+        <thead><tr>{BREAK_HEAD.map((t) => <th key={t}>{t}</th>)}</tr></thead>
         <tbody>
-          {clock.since_break.map((b) => <tr key={b.band}><th scope="row">{b.band}</th><td>{b.prompts}</td><td>{b.corrections}</td><td>{fmt(per100(b.corrections, b.prompts))}</td></tr>)}
+          {clock.since_break.map((b) => <tr key={b.band}><th scope="row">{b.band}</th><td data-label={BREAK_HEAD[1]}>{b.prompts}</td><td data-label={BREAK_HEAD[2]}>{b.corrections}</td><td data-label={BREAK_HEAD[3]}>{fmt(per100(b.corrections, b.prompts))}</td></tr>)}
         </tbody>
       </table>
     </>

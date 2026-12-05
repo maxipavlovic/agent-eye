@@ -239,7 +239,8 @@ a { text-decoration-thickness: var(--hair); }
 .card .next { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .chip { display: inline-flex; gap: 7px; margin-right: 8px; font-size: 14.5px; line-height: 1; color: var(--ink); }
 .chip.you { color: var(--accent-ink); }
-@keyframes nowblink { 50% { color: var(--mute); } }
+/* the open session is stopped until you answer: the chip's capitals blink between two strong colours, never to the muted one */
+@keyframes nowblink { 50% { color: var(--ink); } }
 .card .state { margin: 7px 0 0; font: 400 15px/1.4 var(--f-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fmark { font: 500 14.5px/1.3 var(--f-body); }
 .card.idea .acts { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 12px; }
@@ -249,7 +250,6 @@ a { text-decoration-thickness: var(--hair); }
 /* rows: Paused and Done */
 .card.row { align-items: baseline; gap: 12px; padding: 10px 16px; }
 .card.row .t { font: 400 16px/1.32 var(--f-body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
-.card.row .when { font-size: 14.5px; }
 .ageh { display: flex; align-items: center; gap: 10px; padding: 20px 0 8px; }
 .ageh span { font-size: 14.5px; letter-spacing: .1em; white-space: nowrap; }
 .ageh::after { content: ''; flex: 1; border-top: var(--hair) solid var(--rule-2); }
@@ -338,7 +338,6 @@ a { text-decoration-thickness: var(--hair); }
 .page .x, .page .ptop .more > .btn { font-size: 14.5px; line-height: 1; background: var(--paper); border: var(--hair) solid var(--rule); padding: 9px 11px; }
 .page > .x { position: absolute; top: 12px; right: 14px; z-index: 6; }
 .page .x:hover, .page .ptop .more > .btn:hover { background: var(--ink); color: var(--paper); }
-.dh { gap: 20px; align-items: flex-start; padding-right: 200px; }
 .dh h2 { margin: 0; font: 600 27px/1.3 var(--f-body); overflow-wrap: anywhere; }
 .lead { margin: 22px 0 0; }
 .page .acts { gap: 12px; }
@@ -366,7 +365,6 @@ a { text-decoration-thickness: var(--hair); }
 .ot { font-size: 14.5px; line-height: 1; border: var(--line); padding: 4px 5px; min-width: 60px; }
 .where { display: grid; align-items: baseline; gap: 6px 16px; }
 .where dt { font: 600 14.5px/1.4 var(--f-disp); font-stretch: 125%; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
-.wstrip small { font: 400 14.5px/1 var(--f-body); }
 .wcell { display: block; box-shadow: inset 0 0 0 var(--hair) var(--rule-2); }
 .wcell.l1 { background: color-mix(in srgb, var(--ink) 18%, transparent); }
 .wcell.l2 { background: color-mix(in srgb, var(--ink) 40%, transparent); }
@@ -404,10 +402,8 @@ a { text-decoration-thickness: var(--hair); }
 .nline b { font-size: 14.5px; line-height: 1; border: var(--hair) solid var(--rule); padding: 4px 6px; }
 .druns .k { font: 600 14.5px/1 var(--f-body); font-variant-numeric: tabular-nums; }
 .druns small { font-size: 15px; color: var(--mute); }
-.msg .who { font: 600 14.5px/1.2 var(--f-body); }
 .msg.agent { padding-left: 15px; }
 .msg .mt code, .recap code { background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 4px; }
-.msg .cut, .msg .tools { font: 400 14.5px/1.4 var(--f-body); }
 
 /* ───────── modals: the idea form, the reminder, forget, keys; .nplan (the night) shares their fields ───────── */
 /* the frame is board/modal.css; the buttons sit in a strip like a drawing's title block */
@@ -569,8 +565,11 @@ a { text-decoration-thickness: var(--hair); }
   .lanes .col { scroll-snap-align: start; flex-basis: 280px; flex-grow: 1; min-width: 280px; }
   .lanes .c-needs_you { flex-basis: 320px; min-width: 300px; }
   .lanes .rail { scroll-snap-align: start; }
-  .dh { padding-right: 0; padding-top: 44px; }
+  .dh { padding-right: 0; }
 }
+/* USAGE and HOURS keep ESC in the corner of their own padding (the other panels have it in the band above): from 901 px up to 1100 the
+   title starts under it */
+@media (min-width: 901px) and (max-width: 1100px) { .page.usage .dh { padding-top: 44px; } }
 @media (max-width: 900px) {
   :root { --inset: 0px; }
   .app { border: 0; }

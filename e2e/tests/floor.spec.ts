@@ -1,11 +1,14 @@
 // The text floor, in both looks: no text under 14.5 px and no capitals in the muted colour, on the board and in every panel, menu,
 // form, tooltip, toast and empty or loading state, at 360, 901 and 1440 px. A chart's words are drawn in SVG user units and scaled
 // to the chart's box, so for them the size that counts is the font size times the scale on screen.
+//
+// Every state is read as it first shows, folded, empty or loading, and again with everything open: `unfoldAll` alone would hide
+// what a folded heading says ("8 FOUND · OFF"), what a folded list says ("+2 DONE") and what an empty lane says.
 import type { Locator, Page } from '@playwright/test';
 import { demoClock, emptyClock } from '../../face/src/data/clockSample';
 import { hintClock, tooFewClock } from '../../face/src/data/clockStates';
 import { demoTools } from '../../face/src/data/toolsSample';
-import { answerClock, answerTools, card, expect, test, unfoldAll } from '../support';
+import { answerClock, answerTools, card, done, expect, NOW, test, unfoldAll } from '../support';
 
 const FLOOR = 14.5;
 
@@ -68,12 +71,16 @@ for (const width of [360, 901, 1440]) {
       await expect(settings.getByText('Loading…')).toBeVisible();
       expect(await under(board)).toEqual([]);
       await expect(settings.getByRole('heading', { name: 'AGENTS' })).toBeVisible();
+      // as it opens, every section folded to its heading and the summary beside it
+      await expect(settings.locator('.fsum').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
       await unfoldAll(settings);
       expect(await under(board)).toEqual([]);
       await board.keyboard.press('Escape');
       await board.getByRole('button', { name: /Tonight: 2/ }).click();
       const night = board.getByRole('complementary', { name: 'Tonight' });
       await expect(night.getByRole('heading', { name: /PLANNED AND RUNNING/ })).toBeVisible();
+      expect(await under(board)).toEqual([]);
       await unfoldAll(night);
       expect(await under(board)).toEqual([]);
     });
@@ -83,6 +90,9 @@ for (const width of [360, 901, 1440]) {
       await card(board, /Retry failed webhook/).click();
       const panel = board.getByRole('complementary', { name: 'Session detail' });
       await expect(panel.getByRole('heading', { level: 2 })).toBeVisible();
+      // as it opens, its details folded
+      await expect(panel.locator('.fsec:not(.open)').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
       await panel.getByRole('button', { name: /^CONVERSATION/ }).click();
       await expect(panel.getByText('Loading the conversation')).toBeVisible();
       expect(await under(board)).toEqual([]);
@@ -124,6 +134,10 @@ for (const width of [360, 901, 1440]) {
       await board.getByPlaceholder('Search every session').fill('tokens');
       await expect(board.locator('.results .card').first()).toBeVisible();
       expect(await under(board)).toEqual([]);
+      // a search that finds nothing
+      await board.getByPlaceholder('Search every session').fill('zzzqqq');
+      await expect(board.locator('.results .empty')).toBeVisible();
+      expect(await under(board)).toEqual([]);
       await board.getByPlaceholder('Search every session').fill('');
       await answerTools(board, demoTools(7));
       await board.getByRole('button', { name: 'USAGE' }).click();
@@ -133,6 +147,56 @@ for (const width of [360, 901, 1440]) {
       await row.scrollIntoViewIfNeeded();
       await row.hover();
       await expect(board.locator('.ctip').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('an empty board: the empty lanes, in lanes and in a grid, and the header that says all is clear', async ({ board }) => {
+      await board.route('**/api/board*', async (route) => {
+        const res = await route.fetch();
+        const body = await res.json();
+        for (const c of body.columns) c.cards = [];
+        // the archive is not empty, so this is a quiet board and not a new user's welcome
+        await route.fulfill({ response: res, json: { ...body, archive_count: Math.max(1, body.archive_count) } });
+      });
+      await board.reload();
+      await expect(board.getByRole('button', { name: /ALL CLEAR/ })).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      // Done is the one lane that stays a lane with nothing in it
+      await done(board).click();
+      await expect(board.locator('.board.lanes .empty')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await board.getByRole('button', { name: 'Settings', exact: true }).click();
+      await board.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'GRID' }).click();
+      await board.keyboard.press('Escape');
+      await expect(board.locator('.board.gridview .empty')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('a session whose sub-agents are mostly done, folded behind "+N DONE", and its older messages while they load', async ({ board }) => {
+      await board.route(/\/api\/cards\/[^/?]+$/, async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const res = await route.fetch();
+        const body = await res.json();
+        const kid = (n: number, status: string) => ({ kind: 'child', key: `kid${n}`, title: `Sub-agent ${n}`, status, detail: '', link: null });
+        await route.fulfill({ response: res, json: { ...body, child_count: 3, streams: [...body.streams, kid(1, 'running'), kid(2, 'done'), kid(3, 'done')] } });
+      });
+      // the first page says there is more; the older one is slow, so the link can be read while it loads
+      await board.route('**/api/cards/*/conversation*', async (route) => {
+        const older = new URL(route.request().url()).searchParams.has('before');
+        if (older) await new Promise((ok) => setTimeout(ok, 4000));
+        const messages = [{ role: 'user', text: 'Please look at the webhook retries.', ts: NOW - 60_000, tools: 0, truncated: false }];
+        await route.fulfill({ json: { messages, more: !older, next_before: older ? null : 3 } });
+      });
+      await card(board, /Retry failed webhook/).click();
+      const panel = board.getByRole('complementary', { name: 'Session detail' });
+      await expect(panel.getByRole('button', { name: '+2 DONE' })).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await panel.getByRole('button', { name: '+2 DONE' }).click();
+      await expect(panel.getByRole('button', { name: 'HIDE DONE' })).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await panel.getByRole('button', { name: /^CONVERSATION/ }).click();
+      await panel.getByRole('button', { name: 'SHOW EARLIER' }).click();
+      await expect(panel.getByRole('button', { name: 'LOADING…' })).toBeVisible();
       expect(await under(board)).toEqual([]);
     });
 

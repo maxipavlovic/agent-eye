@@ -40,7 +40,7 @@ a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
 .chead .r1 { display: flex; justify-content: space-between; }
 .chead h2 { white-space: nowrap; }
 .cbody { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
-.empty { color: var(--mute); }
+.empty { color: var(--ink); }
 .card { position: relative; background: var(--paper); cursor: pointer; min-width: 0; }
 .card::after { content: ''; }
 .card h3 {
@@ -99,7 +99,8 @@ mark { background: var(--ink); color: var(--paper); padding: 0 3px; }
 @media (max-width: 900px) { .page { border-top: var(--esc-band) solid transparent; } .page > .pnav { margin-top: 0; } }
 @media (min-width: 901px) {
   .page:not(.usage) { border-top: var(--esc-band) solid transparent; padding-top: calc(64px - var(--esc-band)); }
-  .page:not(.usage) .dh { padding-top: 0; }
+  /* the buttons are in the band above, so the title has the whole width and starts under the band */
+  .page:not(.usage) .dh { padding: 0; }
   .page > .pnav { position: absolute; z-index: 6; margin: 0; height: 35px; }
   .page.usage .chart > .chead { justify-content: flex-start; gap: 16px; }
   .page.usage .chart .ctable:not(.tvtable) { width: calc(100% - 76px); }
@@ -127,6 +128,8 @@ mark { background: var(--ink); color: var(--paper); padding: 0 3px; }
 .fpath { overflow-wrap: anywhere; }
 .kids li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dim { color: var(--mute); font: 400 16px var(--f-body); margin: 8px 0 0; }
+/* a link in a muted line is capitals: capitals are never in the muted colour */
+.dim .lnk { color: var(--ink); }
 .og { margin-bottom: 14px; }
 .og h5 { margin: 0 0 6px; }
 .og h5 b { margin-left: 6px; }
@@ -240,14 +243,14 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .minitile.folded { color: var(--ink); cursor: pointer; }
 .gridview .side.flat { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .tok i { font-style: normal; margin-left: 8px; }
-.fsum { font: 400 15px/1 var(--f-body); letter-spacing: 0; color: var(--mute); }
+.fsum { font: 400 15px/1 var(--f-body); letter-spacing: 0; color: var(--ink); }
 .fsec h4::after { display: none; }
 .fsec:not(.open) h4 { margin-bottom: 0; }
 .fhead:hover .fact { background: var(--ink); color: var(--paper); }
 .toks { grid-template-columns: max-content 1fr; }
 .toks .dim { margin: 0; font-size: 15px; }
 .earlier { margin: 0 0 16px; }
-.earlier .lnk:disabled { cursor: default; color: var(--mute); }
+.earlier .lnk:disabled { cursor: default; }
 .msg .who { margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
 .msg .who time { font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
 .msg .mt { margin: 0; font: 400 16px/1.5 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -385,6 +388,9 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 /* a choice with long options (the agent and model pairs) stays inside the panel; its closed text is cut with an ellipsis */
 .nset label { min-width: 0; max-width: 100%; }
 .nset select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+/* WebKit counts the whole text of the picked option, wider than the box, as overflow of the panel (it scrolled sideways at 360 px);
+   containing the paint of the box keeps it inside. The box's own focus ring is outside the clip. */
+.nset select { contain: paint; }
 .nrun { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; font: 400 17px/1.4 var(--f-body); }
 .nrun dt { font-weight: 600; }
 .nlim { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -437,7 +443,7 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .tidymem { margin: 0 0 12px; }
 .tidymem p { margin: 2px 0 6px; }
 .tvhid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* the tables of this view keep 15px where the chart tables drop to 14px on a phone */
+/* the tables of this view are 15px, and keep their columns on a phone, in the scroll box below */
 .ctable.tvtable { font-size: 15px; }
 .tvscroll { overflow-x: auto; }
 .tvscroll .ctable th:first-child { overflow-wrap: anywhere; min-width: 9em; }
@@ -480,3 +486,13 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .ubars .utrack i { display: block; height: 100%; background: var(--ink); }
 .forget .danger { background: var(--ink); color: var(--paper); }
 .rrow b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ───────── and five more, after the 14.5 px floor and the ESC band ─────────
+   Both looks said them word for word, so they came here the same way: the board, its panels and its forms in both looks at 360, 700,
+   1000 and 1440 px, before and after, every computed style and every box of 144 states compared (`.wstrip small` and `.msg .cut` are
+   not on the sample board, so they were put in the panel for it). The one difference was 0.1 px in the x of an animated timeline tick. */
+.dh { gap: 20px; align-items: flex-start; padding-right: 90px; }
+.wstrip small { font: 400 14.5px/1 var(--f-body); }
+.card.row .when { font-size: 14.5px; }
+.msg .who { font: 600 14.5px/1.2 var(--f-body); }
+.msg .cut, .msg .tools { font: 400 14.5px/1.4 var(--f-body); }

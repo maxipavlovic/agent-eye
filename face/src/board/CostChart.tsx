@@ -100,7 +100,7 @@ export function UsageLegend({ series }: { series: UsageSeries }) {
   );
 }
 
-/** The numbers behind the chart: a row per day, a column per key and the total. */
+/** The numbers behind the chart: a row per day, a column per key and the total. Each cell names its column (`data-label`) for the phone, where a row stacks and a day's empty cells are left out. */
 export function UsageDaysTable({ series }: { series: UsageSeries }) {
   return (
     <table class="ctable">
@@ -110,8 +110,10 @@ export function UsageDaysTable({ series }: { series: UsageSeries }) {
         {series.days.map((d) => (
           <tr key={d.day}>
             <th scope="row">{d.day}</th>
-            {series.keys.map((k) => <td key={k}>{(d.tokens[k] ?? 0) > 0 || (d.cost[k] ?? 0) > 0 ? keyCostText(d, k) : '–'}</td>)}
-            <td>{dollars(dayTotal(d))}</td>
+            {series.keys.map((k) => ((d.tokens[k] ?? 0) > 0 || (d.cost[k] ?? 0) > 0
+              ? <td key={k} data-label={k}>{keyCostText(d, k)}</td>
+              : <td key={k} data-label={k} class="nil">–</td>))}
+            <td data-label="Total">{dollars(dayTotal(d))}</td>
           </tr>
         ))}
       </tbody>

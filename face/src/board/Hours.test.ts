@@ -126,6 +126,31 @@ describe.each(LOOKS)('$name', ({ Root }) => {
       expect(labels[0]!.getAttribute('text-anchor')).toBe('end');
     });
 
+    it('places the names of the bad stretches by the width the browser measures on the drawn words', async () => {
+      const c = { ...demoClock(4), bad: [{ from_h: 6, to_h: 8, label: 'morning' as const }, { from_h: 11, to_h: 13, label: 'afternoon' as const }] };
+      const rows = (root: HTMLElement) => [...root.querySelectorAll('.cband-label')].map((l) => l.getAttribute('y'));
+      const own = Object.getOwnPropertyDescriptor(SVGTextElement.prototype, 'getComputedTextLength');
+      const measure = (width: number) => Object.defineProperty(SVGTextElement.prototype, 'getComputedTextLength', { configurable: true, value: () => width });
+      try {
+        // narrow words (ink's lower case): both names fit on the first row
+        measure(85);
+        const ink = await mount({ clock: async () => c });
+        ink.header('HOURS').click();
+        await vi.waitFor(() => expect(ink.root.querySelectorAll('.cband-label')).toHaveLength(2));
+        await vi.waitFor(() => expect(rows(ink.root)).toEqual(['14', '14']));
+        unmount();
+        hoursPanel.value = false;
+        // wide words (iris's capitals): the second name goes down a row
+        measure(140);
+        const iris = await mount({ clock: async () => c });
+        iris.header('HOURS').click();
+        await vi.waitFor(() => expect(rows(iris.root)).toEqual(['14', '36']));
+      } finally {
+        if (own) Object.defineProperty(SVGTextElement.prototype, 'getComputedTextLength', own);
+        else Reflect.deleteProperty(SVGTextElement.prototype, 'getComputedTextLength');
+      }
+    });
+
     it('lists each agent, with a dash where it has no such signal', async () => {
       const { root, header } = await mount({ clock: async () => demoClock(4) });
       header('HOURS').click();

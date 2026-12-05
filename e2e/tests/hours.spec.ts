@@ -207,3 +207,54 @@ for (const width of [360, 1440]) {
     });
   });
 }
+
+// The names above the diagram ("your morning", drawn in capitals and spaced out by iris) say which parts of the day are the bad
+// ones. Two names that would touch go on separate rows, whatever the look draws and however wide the screen is: the width that
+// counts is the one the text really has on screen, not a guess of it. Every row is read from the rendered words.
+const BAD_DAYS = {
+  'a morning and an afternoon': [{ from_h: 6, to_h: 8, label: 'morning' }, { from_h: 11, to_h: 13, label: 'afternoon' }],
+  'an afternoon and an evening': [{ from_h: 12, to_h: 14, label: 'afternoon' }, { from_h: 16, to_h: 18, label: 'evening' }],
+  'a night, a morning and an afternoon': [{ from_h: 22, to_h: 4, label: 'night' }, { from_h: 6, to_h: 8, label: 'morning' }, { from_h: 9, to_h: 11, label: 'afternoon' }],
+  'an evening and a night': [{ from_h: 17, to_h: 19, label: 'evening' }, { from_h: 20, to_h: 23, label: 'night' }],
+} as const;
+
+/** The names that touch another on the same row, or run out of the drawing, as the page draws them. */
+const touching = (panel: Locator) => panel.locator('.cdiagram').evaluate((svg) => {
+  const frame = svg.getBoundingClientRect();
+  const names = [...svg.querySelectorAll('.cband-label')].map((el) => ({ text: el.textContent!, box: el.getBoundingClientRect() }));
+  const found: string[] = [];
+  names.forEach((a, i) => {
+    if (a.box.left < frame.left - 0.5 || a.box.right > frame.right + 0.5) found.push(`"${a.text}" runs out of the drawing`);
+    for (const b of names.slice(i + 1)) {
+      const sameRow = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 2;
+      const gap = Math.max(a.box.left, b.box.left) - Math.min(a.box.right, b.box.right);
+      if (sameRow && gap < 2) found.push(`"${a.text}" and "${b.text}" are ${Math.round(gap * 10) / 10} px apart on one row`);
+    }
+  });
+  return { found, rows: new Set(names.map((n) => Math.round(n.box.top))).size };
+});
+
+for (const width of [360, 700, 1000, 1440]) {
+  test.describe(`the names of the bad stretches on HOURS at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('never touch each other or leave the drawing', async ({ board }) => {
+      let first = true;
+      for (const [what, bad] of Object.entries(BAD_DAYS)) {
+        if (!first) {
+          await board.keyboard.press('Escape');
+          await board.unroute('**/api/clock*');
+        }
+        first = false;
+        await answerClock(board, { ...demoClock(4), bad });
+        await board.getByRole('button', { name: 'HOURS', exact: true }).click();
+        const panel = board.getByRole('complementary', { name: 'Hours' });
+        await expect(panel.locator('.cband-label')).toHaveCount(bad.length);
+        await atRest(panel);
+        await board.evaluate(() => document.fonts.ready.then(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))));
+        const { found } = await touching(panel);
+        expect(found, what).toEqual([]);
+      }
+    });
+  });
+}
