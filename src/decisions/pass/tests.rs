@@ -37,7 +37,7 @@ struct Echo {
     calls: Calls,
     /// Does the agent say its run is locked down?
     locked: bool,
-    /// What `ask` does instead of answering: fail, or answer with nothing a pass can read.
+    /// What `ask` does instead of answering: fail, answer with nothing a pass can read, or panic.
     breaks: Mutex<Option<Break>>,
     /// What `ask` answers instead of the echo.
     says: Mutex<Option<Says>>,
@@ -103,6 +103,7 @@ type Says = fn(&str, usize) -> Value;
 enum Break {
     Fail,
     Garble,
+    Panic,
 }
 
 impl Echo {
@@ -215,6 +216,7 @@ impl Agent for Echo {
         let output = match (*self.breaks.lock().unwrap(), *self.says.lock().unwrap()) {
             (Some(Break::Fail), _) => anyhow::bail!("usage limit reached"),
             (Some(Break::Garble), _) => json!({"unrelated": true}),
+            (Some(Break::Panic), _) => panic!("a bug in the agent"),
             (None, Some(says)) => says(req.input, before),
             (None, None) => echo(req.input),
         };

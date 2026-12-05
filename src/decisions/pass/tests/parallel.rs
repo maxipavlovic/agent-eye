@@ -294,3 +294,14 @@ fn a_second_pass_is_refused_while_one_runs_and_asks_nobody() {
     assert_eq!(e.agent.calls().len(), 1);
     assert_eq!(e.run().read, 0);
 }
+
+#[test]
+fn an_agent_that_panics_is_one_that_cannot_be_asked_and_the_pass_does_not_wait_for_it() {
+    let mut e = Env::new();
+    sessions(&mut e, 3, &SMALL);
+    e.agent.breaks(Some(Break::Panic));
+    let (out, _) = e.run_plan(Plan::now(Take::All));
+    assert_eq!((out.read, out.failed, out.waiting), (0, 0, 3));
+    assert!(out.stopped.as_deref().unwrap().contains("panicked"));
+    assert!(items::all(&e.db.conn).unwrap().is_empty());
+}

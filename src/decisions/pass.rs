@@ -37,8 +37,9 @@ use crate::paths::Paths;
 use crate::summarize::mask_secrets;
 use crate::util::DAY_MS;
 use anyhow::{anyhow, Context, Result};
+use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -165,13 +166,13 @@ enum Prepared {
     Waits,
     Failed(String),
     /// A model is to be asked.
-    Call(Call),
+    Call(Box<Call>),
 }
 
 /// A model call to make, and what is needed to store its answer.
 struct Call {
     input: String,
-    schema: serde_json::Value,
+    schema: Value,
     keep: Keep,
 }
 
@@ -279,40 +280,30 @@ pub fn run_plan(
                 let n = next;
                 next += 1;
                 let s = &candidates[n];
-                match night.prepare(s, used, plan.chars) {
-                    Ok(Prepared::Unchanged) => {}
-                    Ok(Prepared::Waits) => out.waiting += 1,
-                    Ok(Prepared::Failed(why)) => {
+                let prepared = night
+                    .prepare(s, used, plan.chars)
+                    .unwrap_or_else(|e| Prepared::Failed(format!("{e:#}")));
+                match prepared {
+                    Prepared::Unchanged => {}
+                    Prepared::Waits => out.waiting += 1,
+                    Prepared::Failed(why) => {
                         taken += 1;
                         out.failed += 1;
                         finish(s, Err(&why));
                     }
-                    Err(e) => {
+                    Prepared::Call(call) => {
+                        let Call {
+                            input,
+                            schema,
+                            keep,
+                        } = *call;
                         taken += 1;
-                        out.failed += 1;
-                        finish(s, Err(&format!("{e:#}")));
-                    }
-                    Ok(Prepared::Call(call)) => {
-                        taken += 1;
-                        used += call.keep.chars;
+                        used += keep.chars;
                         let (tx, ask, work) = (tx.clone(), &night.ask, &night.work);
                         scope.spawn(move || {
-                            let reply =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    ask.agent.ask(&HeadlessRequest {
-                                        model: &ask.model,
-                                        effort: ask.effort,
-                                        system: prompt::SYSTEM,
-                                        input: &call.input,
-                                        schema: &call.schema,
-                                        work_dir: work,
-                                        timeout: TIMEOUT,
-                                    })
-                                }))
-                                .unwrap_or_else(|_| Err(anyhow!("the agent's run panicked")));
-                            let _ = tx.send((n, reply));
+                            let _ = tx.send((n, ask_once(ask, work, &input, &schema)));
                         });
-                        running.insert(n, call.keep);
+                        running.insert(n, keep);
                     }
                 }
             }
@@ -432,6 +423,23 @@ struct Night<'a> {
     now: i64,
 }
 
+/// One model call, made on a thread of its own. An agent that panics is an agent that cannot be
+/// asked: left alone, its thread would end without an answer and the pass would wait for ever.
+fn ask_once(ask: &Run, work: &Path, input: &str, schema: &Value) -> Result<HeadlessReply> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ask.agent.ask(&HeadlessRequest {
+            model: &ask.model,
+            effort: ask.effort,
+            system: prompt::SYSTEM,
+            input,
+            schema,
+            work_dir: work,
+            timeout: TIMEOUT,
+        })
+    }))
+    .unwrap_or_else(|_| Err(anyhow!("the agent's run panicked")))
+}
+
 impl Night<'_> {
     /// Read what is new of one session and make the call that asks a model about it, `used`
     /// characters of `budget` having been sent already.
@@ -469,7 +477,7 @@ impl Night<'_> {
         // are shown what was found, so the model lists it again as it is
         let before = (start > 0 || !stored.is_empty()).then(|| items::previous(&stored));
         let title = mask_secrets(&crate::pick::session_title(s));
-        Ok(Prepared::Call(Call {
+        Ok(Prepared::Call(Box::new(Call {
             input: prompt::input(&title, before.as_ref(), read, start),
             schema: prompt::schema(),
             keep: Keep {
@@ -481,7 +489,7 @@ impl Night<'_> {
                 turns: turns.len(),
                 last_chars: turns[end - 1].full,
             },
-        }))
+        })))
     }
 
     /// Store what a model answered about the turns of `k`: the items, and how far the session is
