@@ -2,6 +2,7 @@ use super::*;
 use std::os::unix::process::CommandExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command};
+use std::time::{Duration, Instant};
 
 /// A shell that sleeps, leading a group of its own, as a run's child does.
 fn sleeper() -> Child {
@@ -44,4 +45,58 @@ fn a_run_is_noted_until_it_is_dropped() {
     let index = noted.0;
     drop(noted);
     assert_eq!(GROUPS[index].load(SeqCst), 0);
+}
+
+fn is_noted(group: libc::pid_t) -> bool {
+    GROUPS.iter().any(|g| g.load(SeqCst) == group)
+}
+
+/// Wait up to `secs` for `done`, and fail with `what` when it does not come true.
+fn wait_for(what: &str, secs: u64, mut done: impl FnMut() -> bool) {
+    let since = Instant::now();
+    while !done() {
+        assert!(since.elapsed() < Duration::from_secs(secs), "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_run_leaves_the_table_when_its_child_is_reaped_not_when_its_pipes_close() {
+    // A job the shell starts with job control gets a group of its own, out of reach of the group
+    // kill, and holds the pipes open, so the run cannot return for a while. (Where there is no
+    // job control the job dies with the group and the run is over at once: the test holds too.)
+    let dir = tempfile::tempdir().unwrap();
+    let pids = dir.path().join("pids");
+    let mut cmd = Command::new("sh");
+    cmd.args([
+        "-c",
+        r#"echo $$ > "$0"; (set -m; sleep 5 & echo $! >> "$0"); exit 0"#,
+    ])
+    .arg(&pids);
+    let run = std::thread::spawn(move || {
+        crate::agents::headless::run(cmd, None, Duration::from_secs(60))
+    });
+    let written = || -> Vec<libc::pid_t> {
+        std::fs::read_to_string(&pids)
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|w| w.parse().ok())
+            .collect()
+    };
+    wait_for("the child never started", 30, || !written().is_empty());
+    let group = written()[0];
+    wait_for("the child was never reaped", 30, || {
+        // SAFETY: signal 0 only asks whether the process exists.
+        unsafe { libc::kill(group, 0) != 0 }
+    });
+    wait_for(
+        "the run still holds the table's slot of a child that is reaped",
+        2,
+        || !is_noted(group),
+    );
+    for helper in written().into_iter().skip(1) {
+        // SAFETY: a signal to the job this test started.
+        unsafe { libc::kill(helper, libc::SIGKILL) };
+    }
+    assert!(run.join().unwrap().unwrap().is_some());
 }

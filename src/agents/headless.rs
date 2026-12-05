@@ -58,12 +58,28 @@ impl Exit {
     }
 }
 
-/// SIGKILL to the process group `child` leads (see [`run`]).
+/// SIGKILL to the process group `child` leads (see [`run`]). The child must not have been
+/// reaped: its pid, and so its group id, is free for another process to take once it is.
 fn end_group(child: &Child) {
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
         // SAFETY: killpg with a group id and a signal number touches no memory. A group that is
         // already gone is an error nobody needs.
         unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+}
+
+/// Has `child` ended? Unlike `try_wait`, asking does not reap it: until it is waited for, it
+/// keeps its pid, and its group keeps its id.
+fn has_ended(child: &Child) -> std::io::Result<bool> {
+    // SAFETY: waitid writes the siginfo it is given and nothing else; it is all zeroes first, so
+    // a child that has not ended leaves `si_pid` at 0.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let options = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+        if libc::waitid(libc::P_PID, child.id(), &mut info, options) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(info.si_pid() != 0)
     }
 }
 
@@ -82,6 +98,8 @@ fn kill_group(child: &mut Child) {
 /// The child leads a process group of its own, so that what it forked (an agent's helper, a
 /// shell's `sleep`) can be ended with it: on a timeout, and when the child has ended, since
 /// whatever of its group is still there then is a leftover that would hold the output pipes open.
+/// An exit is seen without reaping the child, the group is ended, and only then is the child
+/// reaped: a pid that was reaped is free for another process, which must never be hit by it.
 /// The group is noted in [`children`] while it lives, so that a signal to eye ends it too.
 ///
 /// The input goes in on a thread of its own, so a prompt larger than the pipe never blocks the
@@ -106,7 +124,7 @@ pub(super) fn run(
             cmd.get_program().to_string_lossy()
         )
     })?;
-    let _noted = match children::Noted::new(child.id()) {
+    let noted = match children::Noted::new(child.id()) {
         Ok(noted) => noted,
         Err(e) => {
             kill_group(&mut child);
@@ -122,20 +140,26 @@ pub(super) fn run(
     let err = child.stderr.take().map(drain);
     let start = Instant::now();
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() > timeout => {
+        match has_ended(&child) {
+            Ok(true) => {
+                // end what is left of the group while the child still holds its pid, then reap
+                // it, then let the group go from the table of live runs
+                end_group(&child);
+                let status = child.wait();
+                drop(noted);
+                break status?;
+            }
+            Ok(false) if start.elapsed() > timeout => {
                 kill_group(&mut child);
                 return Ok(None);
             }
-            Ok(None) => std::thread::sleep(POLL),
+            Ok(false) => std::thread::sleep(POLL),
             Err(e) => {
                 kill_group(&mut child);
                 return Err(e.into());
             }
         }
     };
-    end_group(&child);
     let _ = writer.map(JoinHandle::join);
     let bytes = |h: Option<JoinHandle<Vec<u8>>>| h.map(|h| h.join().unwrap_or_default());
     Ok(Some(Run {
@@ -277,6 +301,40 @@ mod tests {
             "the helper ({}) outlived the child that started it",
             pid.trim()
         );
+    }
+
+    #[test]
+    fn an_exit_is_seen_without_reaping_the_child() {
+        let mut child = sh("exit 3").spawn().unwrap();
+        let since = Instant::now();
+        while !has_ended(&child).unwrap() {
+            assert!(since.elapsed() < Duration::from_secs(30), "no exit seen");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // a zombie still answers signal 0: the pid, and the group id with it, is not free yet
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert_eq!(unsafe { libc::kill(child.id() as libc::pid_t, 0) }, 0);
+        assert!(has_ended(&child).unwrap(), "asking again changes nothing");
+        assert_eq!(
+            child.wait().unwrap().code(),
+            Some(3),
+            "the status is still to be had"
+        );
+    }
+
+    #[test]
+    fn a_child_that_still_runs_has_not_ended() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        assert!(!has_ended(&child).unwrap());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_child_killed_by_a_signal_gives_that_signal() {
+        use std::os::unix::process::ExitStatusExt;
+        let run = finished(sh("kill -KILL $$"), None);
+        assert_eq!(run.status.signal(), Some(libc::SIGKILL));
     }
 
     #[test]
