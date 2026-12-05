@@ -19,7 +19,7 @@
 .chart { margin: 4px 0 0; }
 .chead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .ctitle { font: 400 15px/1.3 var(--f-body); color: var(--mute); }
-.ctoggle { font: 600 13px/1 var(--c-label); letter-spacing: .04em; background: none; color: var(--ink); border: var(--hair, 1px) solid var(--ink); padding: 7px 10px; cursor: pointer; }
+.ctoggle { font: 600 14.5px/1 var(--c-label); letter-spacing: .04em; background: none; color: var(--ink); border: var(--hair, 1px) solid var(--ink); padding: 7px 10px; cursor: pointer; }
 .ctoggle[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .chint { font: 400 15px/1.4 var(--f-body); color: var(--mute); margin: 0 0 8px; }
 .cwrap { position: relative; max-width: 720px; }
@@ -29,10 +29,10 @@
 
 .cgrid { stroke: var(--c-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cbase { stroke: var(--c-base); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.clab { font: 400 15px/1 var(--c-num); fill: var(--mute); font-variant-numeric: tabular-nums; }
-.cval { font: 600 15px/1 var(--c-num); fill: var(--ink); font-variant-numeric: tabular-nums; }
-.cstrip { font: 600 15px/1 var(--c-label); fill: var(--ink); }
-.cband-label { font: 400 15px/1 var(--c-label); fill: var(--ink); }
+.clab { font: 400 var(--cf, 14.5px)/1 var(--c-num); fill: var(--mute); font-variant-numeric: tabular-nums; }
+.cval { font: 600 var(--cf, 14.5px)/1 var(--c-num); fill: var(--ink); font-variant-numeric: tabular-nums; }
+.cstrip { font: 600 var(--cf, 14.5px)/1 var(--c-label); fill: var(--ink); }
+.cband-label { font: 400 var(--cf, 14.5px)/1 var(--c-label); fill: var(--ink); }
 .cbar { fill: var(--ink); }
 .cbar.faint { fill-opacity: .35; }
 .ccap { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 1 3; stroke-linecap: round; }
@@ -44,8 +44,8 @@
 .chit:hover { fill: var(--c-hover); }
 .chit:focus-visible { fill: var(--c-hover); outline: 2px solid var(--ink); outline-offset: -2px; }
 
-.ctip { position: absolute; top: 0; z-index: 3; min-width: 200px; max-width: min(360px, 90%); padding: 10px 12px; background: var(--paper); color: var(--ink); border: var(--hair, 1px) solid var(--ink); font: 400 14px/1.4 var(--f-body); pointer-events: none; }
-.ctip b { display: block; font: 600 14px/1.3 var(--f-body); margin: 0 0 4px; }
+.ctip { position: absolute; top: 0; z-index: 3; min-width: 200px; max-width: min(360px, 90%); padding: 10px 12px; background: var(--paper); color: var(--ink); border: var(--hair, 1px) solid var(--ink); font: 400 14.5px/1.4 var(--f-body); pointer-events: none; }
+.ctip b { display: block; font: 600 14.5px/1.3 var(--f-body); margin: 0 0 4px; }
 .ctip p { margin: 2px 0 0; }
 .ctip strong { font-weight: 600; font-variant-numeric: tabular-nums; margin-right: .5ch; }
 .ckey { display: inline-block; width: 12px; height: 3px; margin-right: 8px; vertical-align: middle; }
@@ -69,6 +69,5 @@
 .hhint { display: flex; gap: 10px; margin: 0 0 14px; max-width: 62ch; font: 500 17px/1.45 var(--f-body); color: var(--ink); overflow-wrap: anywhere; }
 .hhint i { flex: none; align-self: flex-start; width: 8px; height: 8px; margin-top: calc(.725em - 4px); background: var(--accent); }
 
-/* on a phone the drawings are 320 wide (see useNarrow), so these sizes are close to what is seen; at 720 wide the
-   drawing is shown at about its own size, so 15px words read at 13 to 15 */
-@media (max-width: 640px) { .cstrip, .cband-label { font-size: 14px; } .clab, .cval { font-size: 13px; } .ctable { font-size: 14px; } .ctable th, .ctable td { padding: 4px 4px; } }
+/* on a phone the tables keep their size and give up some padding */
+@media (max-width: 640px) { .ctable th, .ctable td { padding: 4px 4px; } }

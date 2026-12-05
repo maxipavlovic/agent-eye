@@ -1,13 +1,16 @@
-// Iris: no text under 14.5 px and no capitals in the muted colour, on the board and in every panel and form, at 360 and 1440 px.
-// The chart tables of USAGE and HOURS (14 px on a phone) and the text inside the charts have rules of their own (tools.spec.ts,
-// visual.spec.ts); everything else the page draws counts, buttons and headings included.
-import type { Page } from '@playwright/test';
-import { answerClock, answerTools, card, expect, test, unfoldAll } from '../support';
-import { demoClock } from '../../face/src/data/clockSample';
+// The text floor, in both looks: no text under 14.5 px and no capitals in the muted colour, on the board and in every panel, menu,
+// form, tooltip, toast and empty or loading state, at 360, 901 and 1440 px. A chart's words are drawn in SVG user units and scaled
+// to the chart's box, so for them the size that counts is the font size times the scale on screen.
+import type { Locator, Page } from '@playwright/test';
+import { demoClock, emptyClock } from '../../face/src/data/clockSample';
+import { hintClock, tooFewClock } from '../../face/src/data/clockStates';
 import { demoTools } from '../../face/src/data/toolsSample';
+import { answerClock, answerTools, card, expect, test, unfoldAll } from '../support';
 
-/** Every element with text of its own that is under 14.5 px, or in capitals in the muted colour, named with its size. */
-const under = (p: Page) => p.evaluate(() => {
+const FLOOR = 14.5;
+
+/** Every text on the page that is under the floor, or in capitals in the muted colour, named with its size. */
+const under = (p: Page) => p.evaluate((floor) => {
   const probe = document.createElement('i');
   probe.style.color = 'var(--mute)';
   document.body.append(probe);
@@ -15,27 +18,33 @@ const under = (p: Page) => p.evaluate(() => {
   probe.remove();
   const found = new Set<string>();
   for (const el of document.body.querySelectorAll('*')) {
-    if (el.closest('svg, .ctable')) continue;
-    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== '')) continue;
+    // text of its own, or a field that shows the user's text or a placeholder
+    const field = el.matches('input:not([type=checkbox], [type=radio], [type=hidden]), textarea, select');
+    if (!field && ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim() !== '')) continue;
     const css = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    if (css.visibility === 'hidden' || css.display === 'none' || r.width <= 1 || r.height <= 1) continue;
-    const text = el.textContent!.trim();
-    const caps = css.textTransform === 'uppercase';
-    const size = Number.parseFloat(css.fontSize);
-    const name = `${el.tagName.toLowerCase()}.${String(el.className).trim().replace(/\s+/g, '.')} "${text.slice(0, 20)}"`;
-    if (size < 14.5) found.add(`${name} is ${size}px`);
-    if (caps && css.color === mute) found.add(`${name} is muted capitals`);
+    if (css.visibility === 'hidden' || css.display === 'none' || r.width <= 0 || r.height <= 0) continue;
+    const text = field ? ((el as HTMLInputElement).value || (el as HTMLInputElement).placeholder || el.tagName.toLowerCase()) : el.textContent!.trim();
+    const drawn = el.closest('svg') !== null;
+    const scale = drawn ? ((el as SVGGraphicsElement).getScreenCTM()?.a ?? 1) : 1;
+    const size = Math.round(Number.parseFloat(css.fontSize) * scale * 100) / 100;
+    const name = `${el.tagName.toLowerCase()}.${String(el.className instanceof SVGAnimatedString ? el.className.baseVal : el.className).trim().replace(/\s+/g, '.')} "${text.slice(0, 20)}"`;
+    if (size < floor) found.add(`${name} is ${size}px`);
+    // capitals: set by the style, drawn by ink's pixel font (which has no lower case), or written that way (an acronym of up to three letters is a word, not a label)
+    const caps = css.textTransform === 'uppercase' || /silkscreen/i.test(css.fontFamily) || (text === text.toUpperCase() && /[A-Z].*[A-Z].*[A-Z].*[A-Z]|[A-Z]{2,} [A-Z]{2,}/.test(text));
+    if (!drawn && caps && css.color === mute) found.add(`${name} is muted capitals`);
   }
   return [...found].sort();
-});
+}, FLOOR);
 
-for (const width of [360, 1440]) {
-  test.describe(`the text floor in iris at ${width}`, () => {
+/** A route that answers after `ms`, so a loading state can be read. */
+const slow = (p: Page, glob: string, ms: number) => p.route(glob, async (route) => { await new Promise((ok) => setTimeout(ok, ms)); await route.continue(); });
+
+for (const width of [360, 901, 1440]) {
+  test.describe(`the text floor at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } });
-    test.beforeEach(({ look }) => { test.skip(look !== 'iris', 'ink draws its labels in the pixel font; this is the iris floor'); });
 
-    test('the board, in lanes and in a grid', async ({ board }) => {
+    test('the board, in lanes and in a grid, with its empty lanes', async ({ board }) => {
       expect(await under(board)).toEqual([]);
       await board.getByRole('button', { name: 'Settings', exact: true }).click();
       await board.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'GRID' }).click();
@@ -52,10 +61,13 @@ for (const width of [360, 1440]) {
       expect(await under(board)).toEqual([]);
     });
 
-    test('Settings and Tonight, with every section open', async ({ board }) => {
+    test('Settings and Tonight, with every section open, and Settings while it loads', async ({ board }) => {
+      await slow(board, '**/api/settings*', 1500);
       await board.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = board.getByRole('complementary', { name: 'Settings' });
-      await expect(settings.getByRole('heading', { name: 'LOOK' })).toBeVisible();
+      await expect(settings.getByText('Loading…')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await expect(settings.getByRole('heading', { name: 'AGENTS' })).toBeVisible();
       await unfoldAll(settings);
       expect(await under(board)).toEqual([]);
       await board.keyboard.press('Escape');
@@ -66,10 +78,14 @@ for (const width of [360, 1440]) {
       expect(await under(board)).toEqual([]);
     });
 
-    test('a session and an idea in the panel, MORE open, and the card menu', async ({ board }) => {
+    test('a session and an idea in the panel, its conversation while it loads, MORE open, and the card menus', async ({ board }) => {
+      await slow(board, '**/api/cards/*/conversation*', 1500);
       await card(board, /Retry failed webhook/).click();
       const panel = board.getByRole('complementary', { name: 'Session detail' });
       await expect(panel.getByRole('heading', { level: 2 })).toBeVisible();
+      await panel.getByRole('button', { name: /^CONVERSATION/ }).click();
+      await expect(panel.getByText('Loading the conversation')).toBeVisible();
+      expect(await under(board)).toEqual([]);
       await unfoldAll(panel);
       await panel.getByRole('button', { name: /MORE/ }).click();
       expect(await under(board)).toEqual([]);
@@ -84,7 +100,7 @@ for (const width of [360, 1440]) {
       expect(await under(board)).toEqual([]);
     });
 
-    test('the forms: a new idea, the date picker and the keys', async ({ board }) => {
+    test('the forms: a new idea, a reminder with its date picker, forget and the keys', async ({ board }) => {
       await board.getByRole('button', { name: '+ IDEA' }).click();
       await expect(board.getByRole('form', { name: 'New idea' })).toBeVisible();
       expect(await under(board)).toEqual([]);
@@ -94,26 +110,133 @@ for (const width of [360, 1440]) {
       await expect(board.getByRole('form', { name: 'Remind me' })).toBeVisible();
       expect(await under(board)).toEqual([]);
       await board.keyboard.press('Escape');
+      await card(board, /Fix stale tokens/).click({ button: 'right' });
+      await board.getByRole('menuitem', { name: 'FORGET…' }).click();
+      await expect(board.getByRole('form', { name: 'Forget this session' })).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await board.keyboard.press('Escape');
       await board.keyboard.press('?');
       await expect(board.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
       expect(await under(board)).toEqual([]);
     });
 
-    test('USAGE, TOOLS and HOURS', async ({ board }) => {
-      await board.getByRole('button', { name: 'USAGE' }).click();
-      await expect(board.getByRole('heading', { name: /BY PROJECT/ })).toBeVisible();
+    test('search results, and TOOLS under the pointer', async ({ board }) => {
+      await board.getByPlaceholder('Search every session').fill('tokens');
+      await expect(board.locator('.results .card').first()).toBeVisible();
       expect(await under(board)).toEqual([]);
-      await board.keyboard.press('Escape');
+      await board.getByPlaceholder('Search every session').fill('');
       await answerTools(board, demoTools(7));
       await board.getByRole('button', { name: 'USAGE' }).click();
-      await board.getByRole('complementary', { name: 'Usage' }).getByRole('button', { name: 'TOOLS' }).click();
-      await expect(board.locator('.tvagent').first()).toBeVisible();
-      expect(await under(board)).toEqual([]);
-      await board.keyboard.press('Escape');
-      await answerClock(board, demoClock(4));
-      await board.getByRole('button', { name: 'HOURS', exact: true }).click();
-      await expect(board.locator('.cdiagram')).toBeVisible();
+      const usage = board.getByRole('complementary', { name: 'Usage' });
+      await usage.getByRole('button', { name: 'TOOLS' }).click();
+      const row = usage.locator('.tvrow').first();
+      await row.scrollIntoViewIfNeeded();
+      await row.hover();
+      await expect(board.locator('.ctip').first()).toBeVisible();
       expect(await under(board)).toEqual([]);
     });
+
+    test('the welcome page of a board with no sessions, and the board while it loads', async ({ board }) => {
+      await board.route('**/api/board*', async (route) => {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        await route.fulfill({ json: { columns: [], archive_count: 0, generated_at: Date.now() } });
+      });
+      await board.reload();
+      await expect(board.locator('.loading')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await expect(board.locator('.welcome')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('a toast with its undo button', async ({ board }) => {
+      await card(board, /Fix the flaky checkout/).click({ button: 'right' });
+      await board.getByRole('menuitem', { name: 'MARK DONE' }).click();
+      await expect(board.locator('.toast').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('USAGE, its tooltip and table, and TOOLS', async ({ board }) => {
+      await board.getByRole('button', { name: 'USAGE' }).click();
+      const usage = board.getByRole('complementary', { name: 'Usage' });
+      await expect(usage.getByRole('heading', { name: /BY PROJECT/ })).toBeVisible();
+      await hoverChart(board, usage.locator('.cdiagram').first());
+      await expect(board.locator('.ctip').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await usage.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(usage.locator('.ctable').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('TOOLS, in its bars and in its tables', async ({ board }) => {
+      await answerTools(board, demoTools(7));
+      await board.getByRole('button', { name: 'USAGE' }).click();
+      const usage = board.getByRole('complementary', { name: 'Usage' });
+      await usage.getByRole('button', { name: 'TOOLS' }).click();
+      await expect(usage.locator('.tvagent').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await usage.locator('.tvagent').first().getByRole('button', { name: /Slack/ }).click();
+      await usage.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(usage.locator('.ctable').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
+    test('HOURS, with its tooltip, its table and its empty, short and hint states', async ({ board }) => {
+      await answerClock(board, demoClock(4));
+      await board.getByRole('button', { name: 'HOURS', exact: true }).click();
+      const hours = board.getByRole('complementary', { name: 'Hours' });
+      await expect(hours.locator('.cdiagram')).toBeVisible();
+      await hoverChart(board, hours.locator('.cdiagram').first());
+      await expect(board.locator('.ctip').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await hours.getByRole('button', { name: 'TABLE' }).first().click();
+      await expect(hours.locator('.ctable').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      for (const body of [emptyClock(4), tooFewClock(), hintClock()]) {
+        await board.keyboard.press('Escape');
+        await board.unroute('**/api/clock*');
+        await answerClock(board, body);
+        await board.getByRole('button', { name: 'HOURS', exact: true }).click();
+        await expect(hours).toBeVisible();
+        await board.waitForTimeout(300);
+        expect(await under(board)).toEqual([]);
+      }
+    });
   });
+}
+
+/** The owners' names on the cards' `→ OWNER words` lines that are cut short. */
+const cutNames = (p: Page) => p.locator('.card .next .chip .lbl').evaluateAll((els) => els.flatMap((el) => (el.scrollWidth > el.clientWidth + 1 ? [`${el.textContent} is cut: ${el.scrollWidth} px of text in ${el.clientWidth}`] : [])));
+
+// A name is never cut while the words after it still have room to give: they take the ellipsis, and the name only when it alone is
+// wider than the line. Every card of the fixture that names an owner (ANTIGRAVITY is the longest), in lanes and in a grid.
+for (const width of [360, 1440]) {
+  test.describe(`the owner's name on a card at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('is whole, in lanes and in a grid, where the words after it are cut instead', async ({ board }) => {
+      const names = board.locator('.card .next .chip .lbl');
+      await expect(names.filter({ hasText: 'ANTIGRAVITY' })).toHaveCount(1);
+      expect(await cutNames(board)).toEqual([]);
+      await board.getByRole('button', { name: 'Settings', exact: true }).click();
+      await board.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'GRID' }).click();
+      await board.keyboard.press('Escape');
+      await expect(board.locator('.board.gridview')).toBeVisible();
+      await expect(names.filter({ hasText: 'ANTIGRAVITY' })).toHaveCount(1);
+      expect(await cutNames(board)).toEqual([]);
+      // the line holds the name and the start of the words, which end in the ellipsis
+      const line = board.locator('.card', { hasText: 'Count the quokkas' }).locator('.next');
+      const [name, words] = await line.evaluate((el) => {
+        const chip = el.querySelector('.chip')!.getBoundingClientRect();
+        return [Math.round(chip.right), Math.round(el.getBoundingClientRect().right)];
+      });
+      expect(name).toBeLessThan(words!);
+    });
+  });
+}
+
+/** Move the pointer over the middle of a chart, where a column or an hour has a tooltip. */
+async function hoverChart(p: Page, chart: Locator) {
+  await chart.scrollIntoViewIfNeeded();
+  const box = (await chart.boundingBox())!;
+  await p.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5);
 }

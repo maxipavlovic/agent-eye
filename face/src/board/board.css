@@ -58,8 +58,11 @@ a:hover { background: var(--ink); color: var(--paper); text-decoration: none; }
 /* two characters ("9+", "+2"): a wider box; the card's --tabw counts it */
 .tab.wide { width: 36px; }
 .next { margin: 8px 0 0; }
-.chip { align-items: center; vertical-align: 1px; }
-.chip .lbl { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The owner's name is whole while the words after it have room to give: they take the ellipsis (the card's line clamp), and
+   the name is cut only when it alone is wider than the line. */
+.chip { align-items: center; vertical-align: 1px; max-width: 100%; }
+.chip > :not(.lbl) { flex: none; }
+.chip .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The open session is stopped until you answer: the chip blinks, filled and hollow. */
 .chip.now { animation: nowblink 1.1s steps(1, end) infinite; }
 /* On a card the border says it (below), so the chip stays still there; the panel has no border, its chip keeps blinking. */

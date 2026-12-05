@@ -1,27 +1,37 @@
 import { useSignal } from '@preact/signals';
 import type { ClockReport, ClockBand } from '../api/types';
-import { colPath, Tip, useNarrow, useTip } from './chartParts';
+import { colPath, FLOOR_PX, Tip, useChartFont, useNarrow, useTip } from './chartParts';
 import {
   bandLabel, bandSpans, breakLine, clockUnit, FAINT_BELOW, hourRange, modelLine, niceMax, per100, rate1, thinkBaseline, thinkPercent, thinkSpan, toolLine, youLine,
 } from './clockModel';
 
 // The HOURS diagram: one 24-hour axis in local time, shared by three strips (you, the model, tool errors), each with
 // its own unit and no second scale. All three are read by the same hover or focus: one hour, one tooltip. On a phone
-// the drawing is 320 wide instead of 720, so its words keep their size when it shrinks to the screen.
+// the drawing is 320 wide instead of 720, and its words are always 14.5 px on screen (`useChartFont`): the drawing leaves room
+// for words of the size that takes, so a smaller screen gets a little more space around them, not smaller words.
 
 const TITLE = 22;
 /** The row above the strips that names the bad stretches, and one more row when two names would run into each other. */
-const BANDS = 22;
-const BAND_ROW = 18;
+const BANDS = 24;
+const BAND_ROW = 22;
+
+/**
+ * The frame of the drawing: its width, where the hours start (room on the left for the widest axis word, "≥150%", at the size
+ * `fs` the words have in these units), and the width of an hour.
+ */
+function frame(narrow: boolean, fs: number) {
+  const W = narrow ? 320 : 720;
+  const X0 = Math.ceil(fs * 3.1) + 12;
+  const SLOT = (W - X0 - (narrow ? 4 : 8)) / 24;
+  return { W, X0, SLOT, R: W - (narrow ? 4 : 8), hx: (h: number) => X0 + h * SLOT };
+}
 
 /** Where everything sits, for the wide drawing and the phone one; `rows` is how many rows of band names there are. */
-function layout(narrow: boolean, rows: number) {
+function layout(narrow: boolean, rows: number, fs: number) {
   const BANDS_H = BANDS + (rows - 1) * BAND_ROW;
-  const W = narrow ? 320 : 720;
-  const X0 = narrow ? 40 : 48;
-  const SLOT = (W - X0 - (narrow ? 4 : 8)) / 24;
+  const { W, X0, SLOT, R, hx } = frame(narrow, fs);
   const strips = { you: { y: BANDS_H, h: 120 }, model: { y: BANDS_H + 160, h: 96 }, tool: { y: BANDS_H + 296, h: 44 } };
-  return { W, X0, SLOT, BAR: Math.min(20, SLOT - (narrow ? 4 : 6)), R: W - (narrow ? 4 : 8), strips, H: BANDS_H + 372, top: BANDS_H, hx: (h: number) => X0 + h * SLOT };
+  return { W, X0, SLOT, BAR: Math.min(20, SLOT - (narrow ? 3 : 6)), R, strips, H: BANDS_H + 392, top: BANDS_H, hx };
 }
 
 /** The tooltip of an hour: what you did, what the model did, what the tools did. */
@@ -44,18 +54,17 @@ function Ticks({ g, y, h, max }: { g: ReturnType<typeof layout>; y: number; h: n
   );
 }
 
-/** The width of a band name in the drawing, near enough to tell whether two names touch (about 8 units a letter). */
-const nameWidth = (t: string) => t.length * 8 + 6;
+/** The width of a band name in the drawing, near enough to tell whether two names touch (a letter is about half the size of the words). */
+const nameWidth = (t: string, fs: number) => Math.ceil(t.length * fs * 0.55) + 6;
 
 /** Where each bad stretch's name goes: its x, which way it reads, and its row (a name that would touch the one before goes a row down). */
-export function bandNames(clock: ClockReport, narrow: boolean) {
-  const W = narrow ? 320 : 720, X0 = narrow ? 40 : 48, SLOT = (W - X0 - (narrow ? 4 : 8)) / 24, R = W - (narrow ? 4 : 8);
-  const hx = (h: number) => X0 + h * SLOT;
+export function bandNames(clock: ClockReport, narrow: boolean, fs = FLOOR_PX) {
+  const { W, R, hx } = frame(narrow, fs);
   const ends: number[] = [];
   return clock.bad.flatMap((b) => {
     const first = bandSpans(b)[0];
     if (!first) return [];
-    const text = bandLabel(b), w = nameWidth(text);
+    const text = bandLabel(b), w = nameWidth(text, fs);
     // a label sits at its band's start, or ends at the band's end when it would run off the right edge
     const right = hx(first.from) + w > W;
     const x = right ? Math.min(hx(first.to), R) : hx(first.from);
@@ -70,8 +79,9 @@ export function bandNames(clock: ClockReport, narrow: boolean) {
 /** `toolAgent` is the name of the agent whose calls the tool strip shows (`tool_agent`), when more than one agent reports. */
 export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAgent?: string }) {
   const narrow = useNarrow();
-  const names = bandNames(clock, narrow);
-  const g = layout(narrow, Math.max(1, ...names.map((n) => n.row + 1)));
+  const { ref, fs } = useChartFont(narrow ? 320 : 720);
+  const names = bandNames(clock, narrow, fs);
+  const g = layout(narrow, Math.max(1, ...names.map((n) => n.row + 1)), fs);
   const { W, X0, SLOT, BAR, R, hx } = g;
   const { tip, show, hide } = useTip();
   const active = useSignal<number | null>(null);
@@ -104,8 +114,8 @@ export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAge
   const bands = clock.bad.flatMap(bandSpans);
   const colX = (h: number) => hx(h) + (SLOT - BAR) / 2;
   return (
-    <div class="cwrap cfocus" role="slider" tabIndex={0} aria-label="Your hours, one column per hour of the day. Use the arrow keys to read each hour." aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={23} aria-valuenow={active.value ?? 0} aria-valuetext={active.value === null ? undefined : hourRange(active.value)} onFocus={() => { if (active.value === null) set(0); }} onBlur={() => set(null)} onKeyDown={onKey}>
-      <svg class="cdiagram" viewBox={`0 0 ${W} ${g.H}`} aria-hidden="true" onPointerMove={(e) => set(hourAt(e))} onPointerDown={(e) => set(hourAt(e))} onPointerLeave={(e) => { if (document.activeElement !== e.currentTarget.parentElement) set(null); }}>
+    <div class="cwrap cfocus" ref={ref} role="slider" tabIndex={0} aria-label="Your hours, one column per hour of the day. Use the arrow keys to read each hour." aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={23} aria-valuenow={active.value ?? 0} aria-valuetext={active.value === null ? undefined : hourRange(active.value)} onFocus={() => { if (active.value === null) set(0); }} onBlur={() => set(null)} onKeyDown={onKey}>
+      <svg class="cdiagram" style={`--cf:${fs}px`} viewBox={`0 0 ${W} ${g.H}`} aria-hidden="true" onPointerMove={(e) => set(hourAt(e))} onPointerDown={(e) => set(hourAt(e))} onPointerLeave={(e) => { if (document.activeElement !== e.currentTarget.parentElement) set(null); }}>
         {bands.map((b, i) => (
           [you, model, tool].map((s) => <rect key={`${i}-${s.y}`} class="cband" x={hx(b.from)} width={(b.to - b.from) * SLOT} y={yTop(s)} height={s.h - TITLE} />)
         ))}
@@ -162,9 +172,9 @@ export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAge
         <line class="cbase" x1={X0} x2={R} y1={tool.y + tool.h} y2={tool.y + tool.h} />
 
         {Array.from({ length: 8 }, (_, i) => i * 3).map((h) => (
-          <text key={h} class="clab" x={hx(h) + SLOT / 2} y={tool.y + tool.h + 20} text-anchor="middle">{String(h).padStart(2, '0')}</text>
+          <text key={h} class="clab" x={hx(h) + SLOT / 2} y={tool.y + tool.h + 22} text-anchor="middle">{String(h).padStart(2, '0')}</text>
         ))}
-        <text class="clab" x={R} y={tool.y + tool.h + 38} text-anchor="end">local time</text>
+        <text class="clab" x={R} y={tool.y + tool.h + 44} text-anchor="end">local time</text>
       </svg>
       <Tip tip={tip} />
     </div>
@@ -174,14 +184,17 @@ export function HoursDiagram({ clock, toolAgent }: { clock: ClockReport; toolAge
 /** Corrections per 100 prompts by time since your last break: four columns, each its own hover and focus target. */
 export function BreakChart({ rows }: { rows: ClockBand[] }) {
   const { tip, show, hide } = useTip();
-  const w = useNarrow() ? 320 : 420, h = 150, x0 = 40, top = 22, bottom = 118;
+  const narrow = useNarrow();
+  const w = narrow ? 320 : 420, h = 150, top = 22, bottom = 118;
+  const { ref, fs } = useChartFont(w);
+  const x0 = Math.ceil(fs * 2) + 12;
   const rates = rows.map((r) => per100(r.corrections, r.prompts));
   const max = niceMax(Math.max(0, ...rates.map((r) => r ?? 0)));
   const slot = (w - x0 - 8) / Math.max(1, rows.length);
   const bw = Math.min(24, slot - 12);
   return (
-    <div class="cwrap cbreak">
-      <svg viewBox={`0 0 ${w} ${h}`} role="group" aria-label="Corrections per 100 prompts by time since your last break">
+    <div class="cwrap cbreak" ref={ref}>
+      <svg style={`--cf:${fs}px`} viewBox={`0 0 ${w} ${h}`} role="group" aria-label="Corrections per 100 prompts by time since your last break">
         <line class="cgrid" x1={x0} x2={w - 8} y1={top} y2={top} />
         <text class="clab" x={x0 - 8} y={top + 4} text-anchor="end">{max}</text>
         <text class="clab" x={x0 - 8} y={bottom + 4} text-anchor="end">0</text>

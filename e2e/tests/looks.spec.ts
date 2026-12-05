@@ -112,30 +112,31 @@ test.describe('looks', () => {
 });
 
 // A chart's words are drawn in SVG user units and the chart is scaled to its box, so the size that counts is the font size
-// times the scale on screen. Nothing may be read at under 12 px, in either look, from a phone to a wide screen.
+// times the scale on screen. Nothing may be read at under 14.5 px, in either look, from a phone to a wide screen (the chart sets
+// its own size to make it so: `useChartFont`). floor.spec.ts scans every state; these two read the whole of each chart.
 const onScreenSizes = (p: import('@playwright/test').Page, selector: string) =>
   p.locator(selector).evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize) * (el as SVGTextElement).getScreenCTM()!.a));
 
-for (const width of [360, 1000, 1440]) {
+for (const width of [360, 640, 1000, 1440]) {
   test.describe(`readable size at ${width}`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('every word in the HOURS chart is at least 12 px on screen', async ({ board }) => {
+    test('every word in the HOURS charts is at least 14.5 px on screen', async ({ board }) => {
       await answerClock(board, demoClock(4));
       await board.getByRole('button', { name: 'HOURS', exact: true }).click();
       await expect(board.locator('.hours .cdiagram')).toBeVisible();
-      const sizes = await onScreenSizes(board, '.hours .cdiagram text');
+      const sizes = await onScreenSizes(board, 'aside[aria-label=Hours] svg text');
       expect(sizes.length).toBeGreaterThan(10);
-      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(14.5 - 0.005);
     });
 
-    test('every word in the USAGE chart is at least 12 px on screen', async ({ board }) => {
+    test('every word in the USAGE chart is at least 14.5 px on screen', async ({ board }) => {
       await board.getByRole('button', { name: 'USAGE' }).click();
       const panel = board.getByRole('complementary', { name: 'Usage' });
       await expect(panel.getByRole('heading', { name: /DAILY COST/ })).toBeVisible();
       const sizes = await onScreenSizes(board, 'aside[aria-label=Usage] svg text');
       expect(sizes.length).toBeGreaterThan(3);
-      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(14.5 - 0.005);
     });
   });
 }
