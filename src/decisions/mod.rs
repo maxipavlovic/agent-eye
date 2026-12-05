@@ -34,7 +34,8 @@ use std::path::Path;
 /// What the log is asked for.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Words the text of an item must match; none: the project of the current folder.
+    /// Words the text of an item must match; none: the project of the current folder, unless
+    /// `everywhere` says every project.
     pub words: Vec<String>,
     /// Only the items of this project (its name, as the board shows it).
     pub project: Option<String>,
@@ -42,8 +43,15 @@ pub struct Options {
     pub open: bool,
     /// Archived and hidden sessions too.
     pub all: bool,
+    /// Every project, also with no words (the board's view); a named project still narrows it.
+    pub everywhere: bool,
     pub limit: usize,
 }
+
+/// How many items a log lists when the caller names no limit.
+pub const DEFAULT_LIMIT: usize = 30;
+/// The most a caller may ask for.
+pub const MAX_LIMIT: usize = 5000;
 
 /// The session an item comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +70,9 @@ pub struct Item {
     /// When it was decided, or for an open question when it was asked, Unix ms.
     pub at: i64,
     pub date: String,
+    /// The status as the line words it: `accepted`, `picked`, and for a question `open as of
+    /// 17 Nov`.
+    pub label: String,
     /// What the line says: the question and the pick, the decision, or the question.
     pub text: String,
     /// The question asked (a decision the pass found has none: its words are `text`).
@@ -246,18 +257,17 @@ fn is_project(asked: &str, key: &str, label: &str) -> bool {
     asked.eq_ignore_ascii_case(label) || asked == key || asked == home_rel(key)
 }
 
-/// Make the log. With no words and no project it is the project of `cwd`; with words it looks in
-/// every project unless one is named.
+/// Make the log. With no words and no project it is the project of `cwd`, unless `everywhere`; with
+/// words it looks in every project unless one is named.
 pub fn build(db: &Db, cfg: &Config, opts: &Options, cwd: Option<&Path>, now: i64) -> Result<Log> {
     let q = query::parse(&opts.words);
     if !opts.words.is_empty() && q.is_empty() {
         bail!("nothing to search for in those words");
     }
     // the project the log is about: the one named, else the current folder's when nothing was searched
-    let here = match (&opts.project, opts.words.is_empty()) {
-        (Some(_), _) => None,
+    let here = match (&opts.project, opts.words.is_empty() && !opts.everywhere) {
         (None, true) => cwd.map(project_at),
-        (None, false) => None,
+        _ => None,
     };
     let mut found = entries(db, cfg, opts.all)?;
     found.retain(|e| !opts.open || e.status == "open");
@@ -288,6 +298,8 @@ pub fn build(db: &Db, cfg: &Config, opts: &Options, cwd: Option<&Path>, now: i64
     let empty = items.is_empty().then(|| {
         if opts.words.is_empty() && project.is_some() {
             "Nothing logged here yet. `eye decisions <words>` looks in every project.".to_string()
+        } else if opts.words.is_empty() && opts.project.is_none() && !opts.open {
+            "Nothing logged yet.".to_string()
         } else {
             "Nothing matches.".to_string()
         }
@@ -375,10 +387,16 @@ fn render(entries: Vec<Entry>, now: i64) -> Vec<Item> {
                 short_id(&e.from.id)
             );
             let text = e.text();
+            let label = if e.status == "open" {
+                format!("open as of {date}")
+            } else {
+                e.status.to_string()
+            };
             Item {
                 status: e.status.to_string(),
                 at: e.at,
                 date,
+                label,
                 text,
                 question: e.question,
                 answer: e.answer,
@@ -419,6 +437,7 @@ impl Log {
                 "status": i.status,
                 "at": i.at,
                 "date": i.date,
+                "label": i.label,
                 "text": i.text,
                 "question": i.question,
                 "answer": i.answer,
@@ -440,3 +459,5 @@ impl Log {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_everywhere;

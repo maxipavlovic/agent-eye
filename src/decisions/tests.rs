@@ -5,14 +5,14 @@ use crate::decisions::items::{Kind, Status};
 use crate::util::DAY_MS;
 use std::path::Path;
 
-const NOW: i64 = 1795003200000; // noon UTC on 18 Nov 2026, so the same day in nearly every zone
+pub(super) const NOW: i64 = 1795003200000; // noon UTC on 18 Nov 2026, so the same day in nearly every zone
 
-fn cfg() -> Config {
+pub(super) fn cfg() -> Config {
     Config::parse("").unwrap()
 }
 
 /// A session of the agent in `cwd`, titled `title`.
-fn session(db: &Db, id: &str, cwd: &str, title: &str, origin: &str) {
+pub(super) fn session(db: &Db, id: &str, cwd: &str, title: &str, origin: &str) {
     db.conn
         .execute(
             "INSERT INTO session(id, agent, cwd, repo_root, title, origin, last_activity_at, archived)
@@ -22,7 +22,13 @@ fn session(db: &Db, id: &str, cwd: &str, title: &str, origin: &str) {
         .unwrap();
 }
 
-fn question(key: &str, text: &str, status: AskedStatus, answer: &[&str], days_ago: i64) -> Asked {
+pub(super) fn question(
+    key: &str,
+    text: &str,
+    status: AskedStatus,
+    answer: &[&str],
+    days_ago: i64,
+) -> Asked {
     let at = NOW - days_ago * DAY_MS;
     Asked {
         key: key.into(),
@@ -36,11 +42,11 @@ fn question(key: &str, text: &str, status: AskedStatus, answer: &[&str], days_ag
     }
 }
 
-fn log(db: &Db, opts: Options, cwd: &str) -> Log {
+pub(super) fn log(db: &Db, opts: Options, cwd: &str) -> Log {
     build(db, &cfg(), &opts, Some(Path::new(cwd)), NOW).unwrap()
 }
 
-fn opts(words: &[&str]) -> Options {
+pub(super) fn opts(words: &[&str]) -> Options {
     Options {
         words: words.iter().map(|w| w.to_string()).collect(),
         limit: 30,
@@ -50,7 +56,7 @@ fn opts(words: &[&str]) -> Options {
 
 /// Two projects: alpha has a login rework with two picks, a question nobody answered and one turned
 /// down; beta has one pick.
-fn world() -> Db {
+pub(super) fn world() -> Db {
     let db = Db::open_memory().unwrap();
     session(
         &db,
@@ -389,7 +395,7 @@ fn a_session_with_no_folder_belongs_to_other_and_is_in_every_search() {
 /// What the nightly pass found in the two sessions: alpha has a decision made, one left for later,
 /// one turned down, a reversed one (only its final state counts) and two questions, one still
 /// open; beta has one decision.
-fn found() -> Db {
+pub(super) fn found() -> Db {
     use items::{put, Item};
     let db = world();
     let at = |days: i64| NOW - days * DAY_MS;

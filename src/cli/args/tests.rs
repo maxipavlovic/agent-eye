@@ -123,3 +123,16 @@ fn read_still_takes_no_other_option_and_says_what_it_takes_in_its_help() {
         "{h}"
     );
 }
+
+#[test]
+fn decisions_everywhere_is_its_own_flag_that_a_project_or_a_read_does_not_mix_with() {
+    assert!(parses(&["decisions", "--everywhere"]));
+    assert!(parses(&["decisions", "--everywhere", "--open", "--json"]));
+    assert!(parses(&["decisions", "login", "--everywhere"]));
+    assert!(!parses(&["decisions", "--everywhere", "--project", "web"]));
+    assert!(!parses(&["decisions", "--everywhere", "--read"]));
+    // `--all` keeps its meaning: archived and hidden sessions too
+    assert!(parses(&["decisions", "--all"]));
+    let h = help("decisions");
+    assert!(h.contains("--everywhere") && h.contains("--all"), "{h}");
+}

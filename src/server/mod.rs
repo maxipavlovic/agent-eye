@@ -6,6 +6,7 @@ mod board;
 mod card;
 mod cards;
 mod clock_routes;
+mod decisions_routes;
 mod face;
 mod guard;
 mod idea_routes;
@@ -141,6 +142,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/memory", get(memory_routes::api_memory))
         .route("/api/tools", get(tools_routes::api_tools))
         .route("/api/clock", get(clock_routes::api_clock))
+        .route("/api/decisions", get(decisions_routes::api_decisions))
         .route(
             "/api/ideas",
             get(idea_routes::api_ideas).post(idea_routes::api_idea_add),

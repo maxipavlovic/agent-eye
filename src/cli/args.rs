@@ -143,7 +143,10 @@ pub enum Cmd {
         /// Include archived and hidden sessions
         #[arg(long)]
         all: bool,
-        #[arg(long, default_value_t = 30)]
+        /// Every project, also with no words (no words: the project of the current folder)
+        #[arg(long, conflicts_with_all = ["project", "read"])]
+        everywhere: bool,
+        #[arg(long, default_value_t = crate::decisions::DEFAULT_LIMIT)]
         limit: usize,
         #[arg(long)]
         json: bool,

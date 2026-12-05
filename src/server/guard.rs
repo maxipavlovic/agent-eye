@@ -165,6 +165,7 @@ mod tests {
         // Everything that holds sessions does need it
         for uri in [
             "/api/board",
+            "/api/decisions",
             "/api/events",
             "/api/sessions/x/export?format=html",
         ] {
