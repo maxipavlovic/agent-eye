@@ -23,6 +23,12 @@ const FLAGS: [&str; 6] = [
     "--output-last-message",
 ];
 
+/// Codex reads the `AGENTS.md` files from the work folder up to the root of its repository as
+/// project docs, up to this many bytes. Zero reads none, so a repository around eye's work
+/// folder cannot talk to the run. The file in `$CODEX_HOME` is not a project doc: Codex 0.167.0
+/// has no switch that drops it (`docs/security.md`).
+const NO_PROJECT_DOCS: &str = "project_doc_max_bytes=0";
+
 /// Keywords of a JSON schema that Codex's structured output does not take. eye cuts every answer
 /// to length itself.
 const UNSUPPORTED: [&str; 4] = ["maxLength", "minLength", "maxItems", "minItems"];
@@ -138,9 +144,10 @@ fn answer(text: &str) -> Result<Value> {
 }
 
 /// Ask Codex one structured question: `codex exec` in a read-only sandbox, with no session kept
-/// (`--ephemeral`), none of the user's config, hooks or rules (`--ignore-user-config`,
-/// `--ignore-rules`) and the reasoning effort the request asks for (low for a summary). The
-/// prompt goes in on stdin, the schema and the answer through files in a folder of their own.
+/// (`--ephemeral`), none of the user's config, hooks, rules or project docs
+/// (`--ignore-user-config`, `--ignore-rules`, [`NO_PROJECT_DOCS`]) and the reasoning effort the
+/// request asks for (low for a summary). The prompt goes in on stdin, the schema and the answer
+/// through files in a folder of their own.
 pub fn ask(c: &Codex, req: &HeadlessRequest) -> Result<HeadlessReply> {
     let exe = c.executable_path();
     flags_check(&exe)?;
@@ -164,6 +171,8 @@ pub fn ask(c: &Codex, req: &HeadlessRequest) -> Result<HeadlessReply> {
     args.extend([
         "-c".into(),
         format!("model_reasoning_effort={}", req.effort.as_str()),
+        "-c".into(),
+        NO_PROJECT_DOCS.into(),
         "--output-schema".into(),
         schema.to_string_lossy().into_owned(),
         "-o".into(),

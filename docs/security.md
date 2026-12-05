@@ -152,8 +152,8 @@ eye does not read the credential files that sit next to an agent's live-session 
 
 Only for **summaries**, and only through the agent you already use (for Claude Code: `claude -p`,
 run from an empty folder, with no tools, no MCP servers, no hooks, none of your settings or `CLAUDE.md` files (`--setting-sources` with no source) except what decides how it reaches a model, so a Bedrock, Vertex or gateway setup and a key helper keep working: the `env` of your user `settings.json` goes into the child's environment (never onto the command line), and the helpers `apiKeyHelper`, `proxyAuthHelper`, `awsAuthRefresh`, `awsCredentialExport` and `gcpAuthRefresh` go into its `--settings` (the command lines they name show in `ps`); no hook, permission, model, plugin or status line is carried, and a missing or unreadable file carries nothing; and no transcript kept; for Codex
-CLI: `codex exec --ephemeral --ignore-user-config --ignore-rules -s read-only` from an empty folder,
-nothing kept; for agy: `agy -p --output-format json --mode plan --sandbox` with a JSON schema, and the conversation it makes is deleted afterwards (folder, database and its row in `conversation_summaries.db`; `history.jsonl` only while agy is closed). Questions to agy run one at a time (a lock in eye's work folder), because a clean-up leaves `history.jsonl` alone while any agy conversation is open, and a second question running beside it would be one; for
+CLI: `codex exec --ephemeral --ignore-user-config --ignore-rules -c project_doc_max_bytes=0 -s read-only` from an empty folder,
+nothing kept, and no project `AGENTS.md` (that folder's, or a repository's around it); Codex's own `~/.codex/AGENTS.md` still goes in, because Codex 0.167.0 has no switch that leaves it out (checked with a recording server in place of a model, so no request reached a real one), so what that file says is part of every summary, corrections and decisions run; for agy: `agy -p --output-format json --mode plan --sandbox` with a JSON schema, and the conversation it makes is deleted afterwards (folder, database and its row in `conversation_summaries.db`; `history.jsonl` only while agy is closed). Questions to agy run one at a time (a lock in eye's work folder), because a clean-up leaves `history.jsonl` alone while any agy conversation is open, and a second question running beside it would be one; for
 OpenCode: `opencode run --format json --archived --agent eye-ask --standalone` with an inline config that defines that agent, denies every permission by default (`*`) for it and for every other agent, switches every tool off and switches your MCP servers off, so the shell, edits, web fetches and search, sub-agents, skills, code mode and MCP tools are all closed, and the session it makes is deleted afterwards; checked on a real OpenCode, see "The OpenCode lock-down, checked" below). For each
 quiet session eye sends a short excerpt: the title, the folder and branch, the first prompt (up to
 2,000 characters), the agent's own recap of the session, the last 30 messages (each cut to 1,500
@@ -235,6 +235,14 @@ not the model's).
 - Limits: plugins in your OpenCode config folder (eye's own among them) load into the run, as they are
   code you installed; an administrator's managed config outranks the inline one; checked on 2.3.2
   only.
+
+### The Codex lock-down, checked
+
+Checked on 5 Dec 2026 against a real Codex CLI 0.167.0 on macOS, with eye's own arguments, a `CODEX_HOME` and a `HOME` of its own with no `auth.json`, and a custom model provider (`-c model_provider`, `model_providers.<id>.base_url`, `wire_api = "responses"`, no retries) that points at a recording server on `127.0.0.1`. The run was started under a macOS sandbox profile that let it connect only to this machine and kept it out of `~/.codex` (its binary's own folder apart), so no request reached a real model provider and your Codex home was neither read nor written. The folder the run started in held an `AGENTS.md` with a marker word, and so did the folder around it, a git repository around that, and `$CODEX_HOME`. The marker words that were in the request the server recorded:
+
+- Without `-c project_doc_max_bytes=0`: the markers of the run's folder and of every `AGENTS.md` up to the repository's root (with no repository around, its own only). Whether the project was marked trusted made no difference.
+- With it: none of those. That is what a summary, corrections and decisions run passes since 0.6.
+- The marker in `$CODEX_HOME/AGENTS.md` was in every request, with and without the switch and with `--ignore-user-config`, which drops `config.toml` and nothing else. Codex's help, its config keys, its feature list and the strings of its binary name no switch that leaves that file out (the instruction keys it has, `developer_instructions`, `model_instructions_file` and the `include_*_instructions` family, are for other parts of the prompt). So a hostile global `AGENTS.md` can still steer these runs; nothing in them can act on it, as the sandbox is read-only and has no network.
 
 ### The steering clock
 

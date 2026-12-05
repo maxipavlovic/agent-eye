@@ -53,8 +53,12 @@ fn a_summary_is_codex_exec_in_a_read_only_sandbox_that_keeps_nothing() {
 
     let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
     let args: Vec<&str> = args.lines().collect();
+    // Checked on Codex 0.167.0 against a recording server (no model reached): with
+    // `project_doc_max_bytes=0` no `AGENTS.md` of the work folder or of the repository around
+    // it goes into the request. The one in `$CODEX_HOME` still does, and no switch drops it
+    // (`docs/security.md`), so the run is not claimed to load nothing.
     assert_eq!(
-        args[..11],
+        args[..13],
         [
             "exec",
             "--ephemeral",
@@ -66,11 +70,13 @@ fn a_summary_is_codex_exec_in_a_read_only_sandbox_that_keeps_nothing() {
             "-m",
             "gpt-6-luna",
             "-c",
-            "model_reasoning_effort=low"
+            "model_reasoning_effort=low",
+            "-c",
+            "project_doc_max_bytes=0"
         ]
     );
-    assert_eq!(args[11], "--output-schema");
-    assert_eq!((args[13], args[15]), ("-o", "-"), "the prompt is on stdin");
+    assert_eq!(args[13], "--output-schema");
+    assert_eq!((args[15], args[17]), ("-o", "-"), "the prompt is on stdin");
     let stdin = std::fs::read_to_string(tmp.path().join("stdin.log")).unwrap();
     assert!(stdin.contains("You report where the work stands.") && stdin.contains("the excerpt"));
     // it ran in a folder of its own below the work folder, which is gone again
@@ -212,6 +218,7 @@ fn summaries_by_codex_are_written_and_use_its_own_cheap_model() {
         args.contains("model_reasoning_effort=low\n"),
         "a summary asks for the least effort\n{args}"
     );
+    assert!(args.contains("-c\nproject_doc_max_bytes=0\n"), "{args}");
     let db = Db::open(&home.join("eye.db")).unwrap();
     let s = db.session_by_id(A).unwrap().unwrap();
     assert_eq!(s.state_line.as_deref(), Some("Retry loop fixed, PR open"));
@@ -271,6 +278,7 @@ fn a_decisions_run_asks_codex_for_medium_effort_and_its_model_must_be_one_that_p
     assert!(args.contains("-m\ngpt-5.6-terra\n"), "{args}");
     assert!(args.contains("model_reasoning_effort=medium\n"), "{args}");
     assert!(!args.contains("model_reasoning_effort=low"), "{args}");
+    assert!(args.contains("-c\nproject_doc_max_bytes=0\n"), "{args}");
     let found = agent_eye::decisions::items::of_session(&w.db.conn, A).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].text, "Retry three times");
