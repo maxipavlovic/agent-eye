@@ -50,7 +50,7 @@ Names only are kept: tool names, MCP server names and bare program names, never 
 - Claude Code: ok, failed, blocked, declined, stopped, unknown. Blocked includes the foreground `sleep` that Claude Code's own rule refuses before it runs.
 - Codex: ok, failed, declined, stopped, unknown. A refusal by a rule reads as declined, so blocked is not reported. A command is one tool name, `exec_command`, whichever of Codex's two file layouts it is in.
 - agy: ok, failed, blocked, declined. It records no exit code, so its failed count is a lower bound, and its sentence says so; a stopped turn and a missing tool leave no record.
-- OpenCode: ok and failed. A refusal reads as failed: blocked and declined are not reported, since OpenCode 2.x, the only version seen, writes neither in a form eye can tell from an error. The 1.x wordings ("The user rejected permission", "The user has specified a rule which prevents you") are unconfirmed: no record holds them, so they are not read. OpenCode's own sub-agent sessions are not followed yet, so their calls are not counted.
+- OpenCode: ok and failed. A refusal reads as failed: blocked and declined are not reported, since OpenCode 2.x, the only version seen, writes neither in a form eye can tell from an error. The 1.x wordings ("The user rejected permission", "The user has specified a rule which prevents you") are unconfirmed: no record holds them, so they are not read. OpenCode's own sub-agent sessions count toward the session they belong to, as sub-agents do for the other agents.
 
 ### Programs
 
@@ -103,7 +103,7 @@ Each agent's adapter reports the token use of every assistant message with its t
 
 - **Claude Code:** `message.usage`, `message.model` and `timestamp` of each assistant line; a message written on several lines counts once; sub-agent transcripts (`<session>/subagents/*.jsonl`) are added.
 - **Antigravity CLI:** the token counts of each model call in the conversation's JSON log, on the model named in its database.
-- **OpenCode:** the `tokens` of each assistant message (input, output, cache read and write), on its model. A model named `…-free` costs 0; a `provider/` prefix is ignored, so `anthropic/…` and `openai/…` models use the lists below; a model with no price (Google's, for one) shows tokens and no cost. OpenCode writes no plan limits.
+- **OpenCode:** the `tokens` of each assistant message (input, output, cache read and write), on its model, those of its sub-agent sessions (rows with a `parent_id`) included. A model named `…-free` costs 0; a `provider/` prefix is ignored, so `anthropic/…` and `openai/…` models use the lists below; a model with no price (Google's, for one) shows tokens and no cost. OpenCode writes no plan limits.
 - **Codex:** the growth of the thread total between `token_count` events, on the model of the last `turn_context`. A total that goes down (the thread was rewound) starts again and adds nothing.
 
 Sessions eye read before this existed are counted once in the background: the daemon does a few per tick (newest first), `eye scan` and `eye usage` do all of them. It reads the transcript, or eye's archive copy when the original is gone, and touches no read cursor. When it is done, `meta` has `usage_backfilled_at`. Until then the board says how many sessions are left. A rewritten transcript is counted again from the files. The sum by day equals the session's token columns plus `tok_sub`, which `eye usage` and the tests rely on.

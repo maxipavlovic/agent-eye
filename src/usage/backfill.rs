@@ -122,7 +122,8 @@ pub fn waiting(db: &Db, agents: &Agents) -> Result<usize> {
 }
 
 /// The messages of a session: its transcript (or eye's copy of it when that is gone) and, while
-/// the original is there, its sub-agents' transcripts.
+/// the original is there (the agent says so: a session of a database is no file), its sub-agents'
+/// transcripts.
 fn read(s: &Session, paths: &Paths, agents: &Agents) -> Result<Vec<UsageMsg>> {
     let agent = agents
         .of_session(s)
@@ -133,12 +134,14 @@ fn read(s: &Session, paths: &Paths, agents: &Agents) -> Result<Vec<UsageMsg>> {
         .transcript_path
         .as_deref()
         .map(PathBuf::from)
-        .filter(|p| p.exists())
+        .filter(|p| agent.transcript_exists(p))
     {
         let t = Transcript {
             project_dir: s.project_dir.clone().unwrap_or_default(),
             session_id: s.id.clone(),
-            stamp: Stamp::of_file(&path).unwrap_or(Stamp { size: 0, mtime: 0 }),
+            stamp: agent
+                .transcript_stamp(&path)
+                .unwrap_or(Stamp { size: 0, mtime: 0 }),
             path,
         };
         for src in agent.subagents(&t).transcripts {

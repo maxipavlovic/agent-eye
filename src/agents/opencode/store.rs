@@ -13,7 +13,7 @@
 use super::calls;
 use super::events::{from_v1, from_v2, Ev, Loaded};
 use super::turns;
-use crate::agents::{list_dir, Listing, Transcript};
+use crate::agents::{list_dir, Listing, Source, Transcript};
 use crate::model::Stamp;
 use crate::util::valid_session_id;
 use anyhow::{Context, Result};
@@ -88,10 +88,15 @@ pub(super) fn databases(dir: &Path) -> Vec<PathBuf> {
 struct Row {
     id: String,
     directory: String,
-    parent: bool,
+    /// The session this one is a sub-agent of.
+    parent: Option<String>,
     updated: i64,
     count: i64,
 }
+
+/// The sub-agent sessions of each session, by the parent's id: the session's id and where to read
+/// it, with the stamp the listing found.
+pub type Children = HashMap<String, Vec<(String, Source)>>;
 
 /// The sessions of one table pair. A table that is not there lists nothing; a database that
 /// cannot be read (busy, locked) is an error, so that the listing is not taken for complete.
@@ -115,9 +120,7 @@ fn list_table(c: &Connection, table: &str, msgs: &str) -> rusqlite::Result<Vec<R
         Ok(Row {
             id: r.get(0)?,
             directory: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-            parent: r
-                .get::<_, Option<String>>(2)?
-                .is_some_and(|p| !p.is_empty()),
+            parent: r.get::<_, Option<String>>(2)?.filter(|p| !p.is_empty()),
             updated: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
             count: r.get(4)?,
         })
@@ -140,8 +143,15 @@ fn mtime(p: &Path) -> i64 {
 
 /// Every session a person has, from the databases first and then the files of the older layout.
 pub fn scan(dir: &Path) -> Listing {
+    scan_all(dir).0
+}
+
+/// The sessions, and the sub-agent sessions they started (`parent_id`, `parentID`), which are no
+/// sessions of their own.
+pub fn scan_all(dir: &Path) -> (Listing, Children) {
     let mut complete = true;
     let mut out = vec![];
+    let mut children = Children::new();
     let mut seen = HashSet::new();
     for db in databases(dir) {
         let Some(c) = open(&db) else {
@@ -156,17 +166,26 @@ pub fn scan(dir: &Path) -> Listing {
             }
         }
         for r in rows {
-            if r.parent || !valid_session_id(&r.id) || !seen.insert(r.id.clone()) {
+            if !valid_session_id(&r.id) || !seen.insert(r.id.clone()) {
+                continue;
+            }
+            let stamp = Stamp {
+                size: r.count,
+                mtime: r.updated,
+            };
+            let path = db_path(&db, &r.id);
+            if let Some(parent) = r.parent {
+                children
+                    .entry(parent)
+                    .or_default()
+                    .push((r.id, Source { path, stamp }));
                 continue;
             }
             out.push(Transcript {
                 project_dir: project_dir(&r.directory),
-                path: db_path(&db, &r.id),
+                path,
                 session_id: r.id,
-                stamp: Stamp {
-                    size: r.count,
-                    mtime: r.updated,
-                },
+                stamp,
             });
         }
     }
@@ -192,11 +211,17 @@ pub fn scan(dir: &Path) -> Listing {
             let Ok(info) = serde_json::from_str::<Value>(&text) else {
                 continue;
             };
-            if info
+            let parent = info
                 .get("parentID")
                 .and_then(Value::as_str)
-                .is_some_and(|p| !p.is_empty())
-            {
+                .filter(|p| !p.is_empty());
+            if let Some(parent) = parent {
+                if let Some(stamp) = file_stamp(dir, &id, &path) {
+                    children
+                        .entry(parent.to_string())
+                        .or_default()
+                        .push((id, Source { path, stamp }));
+                }
                 continue;
             }
             seen.insert(id.clone());
@@ -214,10 +239,29 @@ pub fn scan(dir: &Path) -> Listing {
         }
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
-    Listing {
+    let listing = Listing {
         files: out,
         complete,
+    };
+    (listing, children)
+}
+
+/// The sub-agent sessions of session `id` and theirs in turn, in the order of their paths: a
+/// sub-agent can start sub-agents.
+pub fn descendants(children: &Children, id: &str) -> Vec<Source> {
+    let mut found: Vec<Source> = vec![];
+    let mut seen: HashSet<&str> = HashSet::from([id]);
+    let mut queue = vec![id];
+    while let Some(parent) = queue.pop() {
+        for (child, source) in children.get(parent).into_iter().flatten() {
+            if seen.insert(child.as_str()) {
+                found.push(source.clone());
+                queue.push(child.as_str());
+            }
+        }
     }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
 }
 
 /// The stamp of a session of the file layout: the number of its message files and the newest time
