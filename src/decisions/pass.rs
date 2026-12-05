@@ -4,7 +4,8 @@
 //! the check (`models`).
 //!
 //! A session is read whole the first time. After that only what is new is read, with the items
-//! kept so far, so a long session costs once and its later days cost their own length. The marker
+//! kept so far, so a long session costs once and its later days cost their own length. A session
+//! read whole again (its transcript was rewritten) is shown the items too, and keeps their keys. The marker
 //! `decision_state` says how many turns were taken and how long the last of them was: the
 //! conversation grows at its end, and its last turn grows too (an agent that goes on speaking
 //! after a background task ends adds to the reply it had begun), so a turn that is longer now is
@@ -254,7 +255,9 @@ impl Night<'_> {
             return Ok(Step::Waits);
         }
         let read = &turns[start..end];
-        let before = (start > 0).then(|| items::previous(&stored));
+        // a part that goes on, and a whole read over items kept already (a rewritten transcript),
+        // are shown what was found, so the model lists it again as it is
+        let before = (start > 0 || !stored.is_empty()).then(|| items::previous(&stored));
         let title = mask_secrets(&crate::pick::session_title(s));
         let input = prompt::input(&title, before.as_ref(), read, start);
         let schema = prompt::schema();
