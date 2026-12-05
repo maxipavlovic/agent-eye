@@ -10,7 +10,9 @@
 //!   ..." of a foreground sleep, a `PreToolUse` hook error): `blocked`;
 //! - "The user doesn't want to ...": `interrupted` when the interrupt notice follows, else
 //!   `declined`. The notice is a line of its own after the result, so the call waits for the next
-//!   message of the conversation to say which;
+//!   message of the conversation to say which. A file that ends there has no next message: every
+//!   read that ends there reports the call once as `declined` and `provisional` and keeps carrying
+//!   it, and the read that settles it reports it again;
 //! - any other error: `error`.
 //!
 //! Only these words, at the start of the result, count: a failed command whose output says
@@ -85,6 +87,9 @@ struct Call {
     #[serde(default)]
     starts: Vec<String>,
     out_bytes: i64,
+    /// A refusal that was reported as `declined` ahead of its message (`Tools::finish`).
+    #[serde(default)]
+    reported: bool,
 }
 
 impl Call {
@@ -96,6 +101,7 @@ impl Call {
             programs: self.programs,
             starts: self.starts,
             out_bytes: self.out_bytes,
+            provisional: false,
         }
     }
 }
@@ -192,6 +198,7 @@ impl Tools {
                     programs: ran.all,
                     starts: ran.starts,
                     out_bytes: 0,
+                    reported: false,
                 },
             ));
             if self.carry.open.len() > OPEN_CAP {
@@ -285,8 +292,17 @@ impl Tools {
         }
     }
 
-    /// The calls whose result was read, and what to carry to the next read.
-    pub(super) fn finish(self) -> (Vec<ToolCall>, Option<Value>) {
+    /// The calls whose result was read, and what to carry to the next read. A refusal of yours that
+    /// nothing has followed yet stays in the carry, and is reported once as `declined` meanwhile
+    /// (`ToolCall::provisional`): a session that ends there has no message to say more. The read
+    /// that settles it reports it again, and the store counts the call once.
+    pub(super) fn finish(mut self) -> (Vec<ToolCall>, Option<Value>) {
+        for c in self.carry.held.iter_mut().filter(|c| !c.reported) {
+            c.reported = true;
+            let mut call = c.clone().ended(ToolOutcome::Declined);
+            call.provisional = true;
+            self.done.push(call);
+        }
         let carry = (!self.carry.open.is_empty() || !self.carry.held.is_empty())
             .then(|| serde_json::to_value(&self.carry).ok())
             .flatten();
@@ -295,10 +311,10 @@ impl Tools {
 }
 
 /// The calls of the whole transcript at `path`, a session's own or a sub-agent's. Those with no
-/// result in the file are left out: the read that goes on from the file's end pairs them. So is a
-/// refusal of yours that the file ends on (`held`): the scan has read to the same end and carries
-/// it, and settling it here as well would count it twice. The notice always follows the refusal in
-/// a real transcript (none of 1,452 on the build machine ends on one).
+/// result in the file are left out: the read that goes on from the file's end pairs them. A refusal
+/// of yours that the file ends on is `declined` and `provisional`, as in a read that goes on (`Tools::finish`).
+/// A real transcript puts the interrupt notice right after the refusal, so this is a session that
+/// ended on it (none of 1,452 on the build machine did).
 pub(super) fn read_calls(path: &Path) -> Result<Vec<ToolCall>> {
     let sub = path.components().any(|c| c.as_os_str() == "subagents");
     let mut tools = Tools::resume(None, sub);

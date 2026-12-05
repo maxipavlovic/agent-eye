@@ -1,5 +1,6 @@
 use super::*;
 use crate::agents::{Asked, AskedStatus, ContextItem, ContextKind};
+use crate::tools::testing::settled;
 use crate::tools::ToolOutcome;
 use std::collections::{BTreeMap, HashSet};
 
@@ -425,7 +426,8 @@ fn every_split_point_gives_the_calls_the_questions_and_the_context_of_a_whole_re
         let first = read_on(&head, None);
         let second = read_on(&BOTH[head.len()..], Some(&first));
         both_waited += usize::from(waits_in_both(&first));
-        let calls = [first.tool_calls.clone(), second.tool_calls.clone()].concat();
+        // a refusal a read ends on is reported again by the read that settles it
+        let calls = settled([first.tool_calls.clone(), second.tool_calls.clone()].concat());
         assert_eq!(calls, whole.tool_calls, "tool calls, split after line {at}");
         assert_eq!(
             questions(&[&first, &second]),
@@ -472,7 +474,11 @@ fn every_split_point_gives_the_calls_the_questions_and_the_context_of_a_whole_re
         calls.extend(d.tool_calls.clone());
         reads.push(d);
     }
-    assert_eq!(calls, whole.tool_calls, "tool calls, one line at a time");
+    assert_eq!(
+        settled(calls),
+        whole.tool_calls,
+        "tool calls, one line at a time"
+    );
     assert_eq!(
         context(&reads.iter().collect::<Vec<_>>()),
         context(&[&whole]),

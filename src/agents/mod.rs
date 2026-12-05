@@ -139,7 +139,11 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     /// with its result and with the time it was made: the same calls `parse_transcript` reports
     /// in `Delta::tool_calls`, read from the whole file and nothing else (the tool calls of a
     /// session read before eye kept them). A call whose result is not in the file yet is left out:
-    /// the read that goes on from the marker pairs it. `path` exists. The default knows none.
+    /// the read that goes on from the marker pairs it. A call that ended in a way only the next
+    /// message can tell apart (a refusal of yours, `declined` or `interrupted`) and that the file
+    /// ends on is reported with the outcome it has now and `ToolCall::provisional`: the read that
+    /// goes on reports it again, and the store counts it once. `path` exists. The default knows
+    /// none.
     fn tool_calls(&self, _path: &Path) -> Result<Vec<ToolCall>> {
         Ok(vec![])
     }

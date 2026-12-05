@@ -332,6 +332,7 @@ fn a_line_of_a_session_is_ranked_and_filtered_as_the_splitter_read_it() {
         programs: ran.all,
         starts: ran.starts,
         out_bytes: 0,
+        provisional: false,
     };
     replace(&db.conn, "claude", "a", &[call], &[]).unwrap();
     let r = build(&db, &cfg(), 7);

@@ -17,6 +17,7 @@ fn call(ts: i64, tool: &str, outcome: ToolOutcome, programs: &[&str]) -> ToolCal
         programs: names(programs),
         starts: names(programs),
         out_bytes: 10,
+        provisional: false,
     }
 }
 
@@ -237,4 +238,176 @@ fn a_tool_name_that_reads_as_a_path_or_holds_a_line_break_is_one_row_named_unkno
             ("mcp__claude_ai_Gmail-get_thread".to_string(), 1),
         ]
     );
+}
+
+/// The refusal a session ended on, as a whole read gives it, and as the read that goes on does.
+fn ended_on(ts: i64, tool: &str, programs: &[&str]) -> ToolCall {
+    let mut c = call(ts, tool, ToolOutcome::Declined, programs);
+    c.provisional = true;
+    c
+}
+
+fn settled(c: &ToolCall, outcome: ToolOutcome) -> ToolCall {
+    ToolCall {
+        outcome,
+        provisional: false,
+        ..c.clone()
+    }
+}
+
+/// `(declined, interrupted)` of the session's rows, and what is kept as waiting.
+fn refusals(db: &Db, sid: &str) -> ((i64, i64), bool) {
+    let n = rows(db, sid)
+        .iter()
+        .fold((0, 0), |a, r| (a.0 + r.5, a.1 + r.6));
+    let kept: i64 = db
+        .conn
+        .query_row(
+            "SELECT count(*) FROM meta WHERE key=?1",
+            [waiting_key(sid)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    (n, kept == 1)
+}
+
+#[test]
+fn a_refusal_a_whole_read_counted_ahead_is_not_counted_again_when_the_read_that_goes_on_reports_it()
+{
+    // the back-fill read a file that ends on a refusal, then the scan found the message after it
+    let db = Db::open_memory().unwrap();
+    let ahead = ended_on(D0, "Bash", &["rm"]);
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&ahead), &[]).unwrap();
+    assert_eq!(refusals(&db, "s"), ((1, 0), true));
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[settled(&ahead, ToolOutcome::Declined)],
+        false,
+    )
+    .unwrap();
+    assert_eq!(refusals(&db, "s"), ((1, 0), false), "the same call, once");
+    assert_eq!(rows(&db, "s")[0].2, 1);
+    assert_eq!(programs(&db, "s"), vec![("rm".to_string(), 1, 1)]);
+    // and the same message again is a call of its own
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[settled(&ahead, ToolOutcome::Declined)],
+        false,
+    )
+    .unwrap();
+    assert_eq!(rows(&db, "s")[0].2, 2);
+}
+
+#[test]
+fn a_refusal_counted_ahead_moves_to_interrupted_when_the_notice_followed() {
+    let db = Db::open_memory().unwrap();
+    let ahead = ended_on(D0, "Bash", &[]);
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&ahead), &[]).unwrap();
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[
+            call(D0 + 5, "Read", ToolOutcome::Ok, &[]),
+            settled(&ahead, ToolOutcome::Interrupted),
+        ],
+        false,
+    )
+    .unwrap();
+    assert_eq!(refusals(&db, "s"), ((0, 1), false));
+    let calls: Vec<i64> = rows(&db, "s").iter().map(|r| r.2).collect();
+    assert_eq!(
+        calls,
+        vec![1, 1],
+        "Bash once, Read once: nothing counted twice"
+    );
+}
+
+#[test]
+fn a_refusal_nobody_counted_ahead_is_added_as_it_comes_and_two_alike_are_told_one_by_one() {
+    let db = Db::open_memory().unwrap();
+    replace(&db.conn, "claude", "s", &[], &[]).unwrap();
+    // a call that was never counted ahead
+    let plain = call(D0, "Bash", ToolOutcome::Declined, &[]);
+    add(&db.conn, "claude", "s", std::slice::from_ref(&plain), false).unwrap();
+    assert_eq!(refusals(&db, "s"), ((1, 0), false));
+    // two calls of one message, the same tool at the same time, one counted ahead
+    let ahead = ended_on(D0 + 9, "Bash", &["make"]);
+    replace(&db.conn, "claude", "t", std::slice::from_ref(&ahead), &[]).unwrap();
+    let both = [
+        settled(&ahead, ToolOutcome::Declined),
+        settled(&ahead, ToolOutcome::Declined),
+    ];
+    add(&db.conn, "claude", "t", &both, false).unwrap();
+    assert_eq!(
+        refusals(&db, "t"),
+        ((2, 0), false),
+        "one was counted, one is new"
+    );
+}
+
+#[test]
+fn a_sub_agents_refusal_and_the_sessions_own_are_not_taken_for_each_other() {
+    let db = Db::open_memory().unwrap();
+    let ahead = ended_on(D0, "Bash", &[]);
+    replace(&db.conn, "claude", "s", &[], std::slice::from_ref(&ahead)).unwrap();
+    // the session's own call alike is not the sub-agent's
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[settled(&ahead, ToolOutcome::Declined)],
+        false,
+    )
+    .unwrap();
+    assert_eq!(refusals(&db, "s"), ((2, 0), true));
+    add(
+        &db.conn,
+        "claude",
+        "s",
+        &[settled(&ahead, ToolOutcome::Declined)],
+        true,
+    )
+    .unwrap();
+    assert_eq!(refusals(&db, "s"), ((2, 0), false));
+}
+
+#[test]
+fn what_waits_goes_with_the_rows_it_was_counted_in() {
+    let db = Db::open_memory().unwrap();
+    let ahead = ended_on(D0, "Bash", &[]);
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&ahead), &[]).unwrap();
+    assert!(refusals(&db, "s").1);
+    // counted again from the files: the list is made again, with what the whole read ended on
+    replace(&db.conn, "claude", "s", &[], &[]).unwrap();
+    assert!(!refusals(&db, "s").1);
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&ahead), &[]).unwrap();
+    invalidate(&db.conn, "s").unwrap();
+    assert!(!refusals(&db, "s").1);
+    replace(&db.conn, "claude", "s", std::slice::from_ref(&ahead), &[]).unwrap();
+    mark_unreadable(&db.conn, "s").unwrap();
+    assert!(!refusals(&db, "s").1);
+}
+
+#[test]
+fn a_session_cannot_make_the_list_of_what_waits_grow_without_end() {
+    let db = Db::open_memory().unwrap();
+    let calls: Vec<ToolCall> = (0..100).map(|i| ended_on(D0 + i, "Bash", &[])).collect();
+    replace(&db.conn, "claude", "s", &calls, &[]).unwrap();
+    let kept: String = db
+        .conn
+        .query_row(
+            "SELECT value FROM meta WHERE key=?1",
+            [waiting_key("s")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let list: Vec<serde_json::Value> = serde_json::from_str(&kept).unwrap();
+    assert_eq!(list.len(), 64);
+    // the newest are kept
+    assert_eq!(list[63]["ts"], D0 + 99);
 }

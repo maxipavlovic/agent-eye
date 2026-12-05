@@ -106,6 +106,7 @@ impl Tools {
                     programs: call.programs,
                     starts: call.starts,
                     out_bytes: s.content.len() as i64,
+                    provisional: false,
                 });
             }
             _ => {}

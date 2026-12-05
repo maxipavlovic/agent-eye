@@ -41,7 +41,7 @@ Bash   48,520   1,652       52         0       15        0   123 MB
 ```
 
 - **failed** is a call that ran and went wrong (a non-zero exit, an error result). A non-zero exit is not always a mistake: `grep` exits 1 when it finds nothing.
-- **blocked** is a call the agent's permission checker, a rule or a hook refused before it ran. **declined** is a call you said no to while the agent went on; **stopped** is one you interrupted at the prompt. **unknown** is a tool that does not exist.
+- **blocked** is a call the agent's permission checker, a rule or a hook refused before it ran. **declined** is a call you said no to while the agent went on (or, when the session ended there, with nothing after it to tell: it moves to **stopped** if the interrupt notice comes later); **stopped** is one you interrupted at the prompt. **unknown** is a tool that does not exist.
 - **results** is the size of what the tool put back into the conversation, which is what a tool costs in context.
 - `--json` also has the programs shell lines used, as `--by program` ranks them (below), a row for each MCP server with the counts of its tools added up (`servers`), and the `totals` the last line of the table prints.
 
