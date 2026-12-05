@@ -67,23 +67,46 @@ async fn shutdown_asked() {
     }
 }
 
-/// Resolves on Ctrl-C, SIGTERM or `ask_shutdown`.
+/// Resolves on Ctrl-C, SIGTERM, SIGHUP or `ask_shutdown`. A signal also ends the agent runs that
+/// are alive: their groups would not be reached by it, and eye is about to go. SIGHUP is how a
+/// terminal that closes reaches a daemon or a board started from it.
+///
+/// A hangup that was ignored when eye started (`nohup eye daemon &`) stays ignored: that is the
+/// user asking for eye to outlive its terminal.
 pub async fn shutdown_signal() {
+    use crate::agents::children::stop;
     use tokio::signal::unix::{signal, SignalKind};
-    match signal(SignalKind::terminate()) {
-        Ok(mut term) => {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-                _ = shutdown_asked() => {}
-            }
+    let mut term = signal(SignalKind::terminate()).ok();
+    let mut hangup = if hangup_ignored() {
+        None
+    } else {
+        signal(SignalKind::hangup()).ok()
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => stop(),
+        _ = arrives(&mut term) => stop(),
+        _ = arrives(&mut hangup) => stop(),
+        _ = shutdown_asked() => {}
+    }
+}
+
+/// Resolves when `signal` arrives; never when there is none to wait for.
+async fn arrives(signal: &mut Option<tokio::signal::unix::Signal>) {
+    match signal {
+        Some(signal) => {
+            signal.recv().await;
         }
-        Err(_) => {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = shutdown_asked() => {}
-            }
-        }
+        None => std::future::pending().await,
+    }
+}
+
+/// Is SIGHUP ignored? Listening for it would undo that, so it is looked at first.
+fn hangup_ignored() -> bool {
+    // SAFETY: asking for the current action (a null new one) changes nothing.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(libc::SIGHUP, std::ptr::null(), &mut current) == 0
+            && current.sa_sigaction == libc::SIG_IGN
     }
 }
 

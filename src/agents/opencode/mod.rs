@@ -15,6 +15,7 @@
 mod calls;
 mod carried;
 mod cli;
+mod conversation;
 mod events;
 mod headless;
 mod hooks;
@@ -38,7 +39,7 @@ use events::{Ev, Loaded};
 use serde_json::Value;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The agent id.
 pub const ID: &str = "opencode";
@@ -54,6 +55,8 @@ pub struct OpenCode {
     /// OpenCode's config folder: where its plugins and commands are.
     config_dir: PathBuf,
     exe: Option<String>,
+    /// The sub-agent sessions the last listing found, None before there was one.
+    children: Mutex<Option<store::Children>>,
 }
 
 /// The factory the registry uses.
@@ -100,6 +103,7 @@ impl OpenCode {
             dir,
             config_dir: default_config_dir(),
             exe: None,
+            children: Mutex::new(None),
         }
     }
 
@@ -233,7 +237,43 @@ impl Agent for OpenCode {
     }
 
     fn transcripts(&self) -> Listing {
-        store::scan(&self.dir)
+        let (listing, children) = store::scan_all(&self.dir);
+        *self.children.lock().unwrap_or_else(|e| e.into_inner()) = Some(children);
+        listing
+    }
+
+    /// The session's sub-agent sessions (rows with its `parent_id`, and theirs in turn), whose
+    /// calls and tokens count toward it. They are no child streams on the card: nothing in them
+    /// says whether one is running.
+    fn subagents(&self, transcript: &Transcript) -> SubAgents {
+        let mut index = self.children.lock().unwrap_or_else(|e| e.into_inner());
+        let children = index.get_or_insert_with(|| store::scan_all(&self.dir).1);
+        SubAgents {
+            transcripts: store::descendants(children, &transcript.session_id),
+            ..SubAgents::default()
+        }
+    }
+
+    /// A sub-agent session is read whole, like the session itself: the tokens and the calls it
+    /// made.
+    fn read_usage(
+        &self,
+        source: &Source,
+        _since: Option<LastRead>,
+        last_id: Option<String>,
+    ) -> Result<UsageRead> {
+        let l = store::load(&source.path)?;
+        let servers = calls::configured_servers(&[&self.config_dir, Path::new(&l.directory)]);
+        let d = delta_of(&l, "");
+        Ok(UsageRead {
+            tokens: d.usage,
+            msgs: d.usage_msgs,
+            tool_calls: calls::to_tool_calls(l.calls.as_deref().unwrap_or_default(), &servers),
+            last_id,
+            marker: source.stamp.size.to_string(),
+            replaces: true,
+            ..UsageRead::default()
+        })
     }
 
     /// A session is read whole each time its stamp (message count, update time) moves.
@@ -381,48 +421,11 @@ impl Agent for OpenCode {
     }
 
     fn read_conversation(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
-        let mut out: Vec<crate::conversation::Message> = vec![];
-        let (mut texts, mut tools, mut ts): (Vec<String>, u32, Option<i64>) = (vec![], 0, None);
-        let flush = |out: &mut Vec<crate::conversation::Message>,
-                     texts: &mut Vec<String>,
-                     tools: &mut u32,
-                     ts: &mut Option<i64>| {
-            if !texts.is_empty() || *tools > 0 {
-                out.push(crate::conversation::Message::new(
-                    "assistant",
-                    &texts.join("\n\n"),
-                    *ts,
-                    *tools,
-                ));
-            }
-            *texts = vec![];
-            *tools = 0;
-            *ts = None;
-        };
-        for e in store::events(path)? {
-            match e {
-                Ev::Prompt { ts: pts, text } => {
-                    flush(&mut out, &mut texts, &mut tools, &mut ts);
-                    out.push(crate::conversation::Message::new(
-                        "user",
-                        &text,
-                        Some(pts),
-                        0,
-                    ));
-                }
-                Ev::Reply { ts: t, text } => {
-                    texts.push(text);
-                    ts = Some(t);
-                }
-                Ev::Tool { ts: t, .. } => {
-                    tools += 1;
-                    ts = Some(t);
-                }
-                Ev::Usage { .. } => {}
-            }
-        }
-        flush(&mut out, &mut texts, &mut tools, &mut ts);
-        Ok(out)
+        conversation::conversation(path)
+    }
+
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
+        conversation::dialogue(path)
     }
 
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>> {

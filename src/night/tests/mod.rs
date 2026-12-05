@@ -194,7 +194,8 @@ pub(super) fn run_of(agent: &str, kind: &str) -> Run {
 }
 
 /// An OpenCode stand-in for `launch::start`: `debug config` does what the file `debug` says
-/// (`fail`, or print one server `jira`), and a run writes its arguments and inline config down.
+/// (`fail`, or print one server `jira`), and a run writes its inline config and then its arguments
+/// down; `ran` appears only when both are whole, so a test that waits for it reads them complete.
 pub(super) fn opencode_world(debug: &str) -> (tempfile::TempDir, Run, Paths, Config, Agents) {
     let tmp = tempfile::tempdir().unwrap();
     let orig = tmp.path().join("proj");
@@ -209,7 +210,7 @@ pub(super) fn opencode_world(debug: &str) -> (tempfile::TempDir, Run, Paths, Con
 case "$1 $(cat "$d/debug")" in
 "debug fail") echo "Error: config is broken" >&2; exit 1 ;;
 "debug "*) echo '[{"type":"document","info":{"mcp":{"servers":{"jira":{"type":"local","command":["j"]}}}}}]' ;;
-*) printf '%s\n' "$*" > "$d/ran"; printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$d/config.json" ;;
+*) printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$d/config.json"; printf '%s\n' "$*" > "$d/ran.part"; mv "$d/ran.part" "$d/ran" ;;
 esac"#,
     );
     let paths = Paths {

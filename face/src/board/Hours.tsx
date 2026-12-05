@@ -13,17 +13,19 @@ export const hoursPanel = signal(false);
 
 const WEEKS = [{ weeks: 2, label: '2 WEEKS' }, { weeks: 4, label: '4 WEEKS' }, { weeks: 8, label: '8 WEEKS' }];
 
+const AGENT_HEAD = ['Agent', 'Prompts', 'Corrections', 'Thinking', 'Tool errors'] as const;
+
 /** What each agent says on its own: its prompts and corrections, and its model's thinking and tool errors in the bad hours; "—" where it has no such signal. */
 function AgentTable({ c, store }: { c: ClockReport; store: Store }) {
   const name = (id: string) => store.agents.value.find((a) => a.id === id)?.name ?? id;
   return (
     <table class="ctable">
       <caption>Thinking and tool errors are against the same agent's other hours; "—" means it does not report that.</caption>
-      <thead><tr><th>Agent</th><th>Prompts</th><th>Corrections</th><th>Thinking</th><th>Tool errors</th></tr></thead>
+      <thead><tr>{AGENT_HEAD.map((t) => <th key={t}>{t}</th>)}</tr></thead>
       <tbody>
         {c.agents.map((a) => {
           const r = agentRow(a);
-          return <tr key={a.agent}><th scope="row">{name(a.agent)}</th><td>{r.prompts}</td><td>{r.corrections}</td><td>{r.thinking}</td><td>{r.toolErrors}</td></tr>;
+          return <tr key={a.agent}><th scope="row">{name(a.agent)}</th><td data-label={AGENT_HEAD[1]}>{r.prompts}</td><td data-label={AGENT_HEAD[2]}>{r.corrections}</td><td data-label={AGENT_HEAD[3]}>{r.thinking}</td><td data-label={AGENT_HEAD[4]}>{r.toolErrors}</td></tr>;
         })}
       </tbody>
     </table>

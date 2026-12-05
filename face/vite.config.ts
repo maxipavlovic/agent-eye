@@ -8,8 +8,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
-    // the accent test reads tokens.css as text
-    css: { include: [/tokens\.css/] },
+    // the accent test reads tokens.css as text, and the sheets test reads the two looks' sheets
+    css: { include: [/tokens\.css/, /looks\/(ink|iris)\/(ink|iris)\.css/] },
     // npm run coverage: coverage/lcov.info for SonarQube, a short summary on the terminal.
     coverage: {
       provider: 'v8',

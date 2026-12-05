@@ -2,7 +2,10 @@
 //! (`context_seen`, see `context`) and where its count stands (`tool_state`). A session with a state row has been counted; one without has not, and
 //! `backfill` will do it. A read that adds to a session that was never counted would be counted
 //! twice (once here, once by the backfill, which reads the whole transcript), so such a read is
-//! left out.
+//! left out. A refusal of yours that the whole transcript ends on is counted by that read, and
+//! `waiting` keeps it from being counted again when the read that goes on reports it.
+
+mod waiting;
 
 use super::{context, ToolCall, ToolOutcome};
 use crate::agents::ContextItem;
@@ -10,6 +13,9 @@ use crate::util::head_chars;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
+
+pub use waiting::key as waiting_key;
+pub use waiting::PREFIX as WAITING_PREFIX;
 
 /// The longest tool name kept: a model can call a tool anything. A name that is not one
 /// (`tools::is_name`) is kept as `tools::NO_NAME`.
@@ -76,12 +82,7 @@ impl Daily {
     /// Add `calls`, made inside sub-agents when `sub`, into their local days.
     pub fn add(&mut self, calls: &[ToolCall], sub: bool, offset: &dyn Fn(i64) -> i64) {
         for c in calls {
-            let day = crate::usage::day_of(c.ts, offset);
-            let tool = if super::is_name(&c.tool) {
-                head_chars(&c.tool, MAX_TOOL_NAME)
-            } else {
-                super::NO_NAME.to_string()
-            };
+            let (day, tool, sub) = row_of(c, sub, offset);
             self.tools
                 .entry((day.clone(), tool, sub))
                 .or_default()
@@ -93,6 +94,16 @@ impl Daily {
             }
         }
     }
+}
+
+/// The `(day, tool, sub)` row a call is counted in. A tool name that is not one is `(unknown)`.
+fn row_of(c: &ToolCall, sub: bool, offset: &dyn Fn(i64) -> i64) -> (String, String, bool) {
+    let tool = if super::is_name(&c.tool) {
+        head_chars(&c.tool, MAX_TOOL_NAME)
+    } else {
+        super::NO_NAME.to_string()
+    };
+    (crate::usage::day_of(c.ts, offset), tool, sub)
 }
 
 fn state(conn: &Connection, sid: &str) -> Result<Option<bool>> {
@@ -165,15 +176,17 @@ fn daily(main: &[ToolCall], sub: &[ToolCall]) -> Daily {
 }
 
 /// Add what is new to a session that has been counted: calls made in its own transcript, or inside
-/// a sub-agent when `sub`. Anything else is left to the backfill.
+/// a sub-agent when `sub`. Anything else is left to the backfill. A refusal that a whole read
+/// counted ahead of its message (`ToolCall::provisional`) is not new: see `waiting`.
 pub fn add(tx: &Connection, agent: &str, sid: &str, calls: &[ToolCall], sub: bool) -> Result<()> {
     if calls.is_empty() || state(tx, sid)? != Some(false) {
         return Ok(());
     }
+    let new = waiting::settle(tx, sid, calls, sub)?;
     let d = if sub {
-        daily(&[], calls)
+        daily(&[], &new)
     } else {
-        daily(calls, &[])
+        daily(&new, &[])
     };
     insert(tx, agent, sid, &d)
 }
@@ -190,6 +203,13 @@ pub fn replace(
 ) -> Result<()> {
     delete_rows(tx, sid)?;
     insert(tx, agent, sid, &daily(main, sub))?;
+    let mut counted_ahead = vec![];
+    for (calls, inside) in [(main, false), (sub, true)] {
+        for c in calls.iter().filter(|c| c.provisional) {
+            waiting::remember(&mut counted_ahead, c, inside);
+        }
+    }
+    waiting::save(tx, sid, &counted_ahead)?;
     tx.execute(
         "INSERT INTO tool_state(session_id, unreadable) VALUES(?1,0)
          ON CONFLICT(session_id) DO UPDATE SET unreadable=0",
@@ -201,6 +221,7 @@ pub fn replace(
 fn delete_rows(tx: &Connection, sid: &str) -> Result<()> {
     tx.execute("DELETE FROM tool_day WHERE session_id=?1", [sid])?;
     tx.execute("DELETE FROM program_day WHERE session_id=?1", [sid])?;
+    waiting::clear(tx, sid)?;
     context::clear(tx, sid)
 }
 

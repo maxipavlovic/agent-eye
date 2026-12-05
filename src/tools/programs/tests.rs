@@ -113,7 +113,8 @@ fn wrappers_pass_the_program_they_run() {
 
 #[test]
 fn a_function_definition_and_a_loop_exit_are_no_programs() {
-    assert_eq!(p("g() { git log -3; }; g"), ["git", "g"]);
+    // the call of a function the line defines runs no program of its own
+    assert_eq!(p("g() { git log -3; }; g"), ["git"]);
     assert_eq!(p("f () { ls; }"), ["ls"]);
     assert_eq!(
         p("for i in 1 2 3; do [ $i = 2 ] && break; echo $i; done"),
@@ -193,8 +194,21 @@ fn a_line_cut_in_the_middle_of_a_quote_or_a_substitution_does_not_panic() {
         "cat <<'",
         "$(",
         "\\",
+        "((",
+        "echo $((",
+        "(( $(date",
+        "(( `date",
+        "(( \"a",
+        "echo $(( 1 + (2 )",
+        "x=(",
+        "cmd=(git log); \"${cmd[@]}",
     ] {
         let _ = p(line);
+    }
+    // and every cut of a line that holds arithmetic, an array and a function
+    let line = "f() { cmd=(git log); (( n = (1 + $(wc -l < f)) * 2 )); \"${cmd[@]}\"; }; f";
+    for end in 0..=line.len() {
+        let _ = p(&line[..end]);
     }
 }
 
@@ -297,4 +311,208 @@ fn every_start_is_a_program_of_the_line_and_a_line_with_no_program_has_no_start(
         );
         assert_eq!(got.all.is_empty(), got.starts.is_empty(), "{line}: {got:?}");
     }
+}
+
+#[test]
+fn the_patterns_of_a_case_arm_are_no_programs_and_its_commands_are() {
+    // `NONE)` and `start|stop)` were counted as a program and as a filter
+    let line =
+        "case \"$x\" in\n  NONE) echo a ;;\n  start|stop) echo b | head ;;\n  *) echo c ;;\nesac";
+    assert_eq!(p(line), ["echo", "head"]);
+    assert_eq!(s(line), ["echo"]);
+    // on one line, with a bracket before the patterns, and the other ends of an arm
+    assert_eq!(p("case $x in a) ls;; b) pwd;; esac"), ["ls", "pwd"]);
+    assert_eq!(
+        p("case $x in (a|b) ls ;& c) pwd ;;& *) wc ;; esac"),
+        ["ls", "pwd", "wc"]
+    );
+    // patterns over several lines, an arm whose commands end with the clause and no `;;`
+    assert_eq!(
+        p("case $1 in\n  a|\n  b)\n    ls\n    ;;\n  d)\n    pwd\nesac"),
+        ["ls", "pwd"]
+    );
+    // the words after the clause are commands again
+    assert_eq!(
+        p("case $x in a) ls;; esac; git status && make"),
+        ["ls", "git", "make"]
+    );
+    assert_eq!(
+        p("case $x in a) ls;; esac\nfoo | bar"),
+        ["ls", "foo", "bar"]
+    );
+    // inside a clause, after `then`, inside another clause
+    assert_eq!(
+        p("if make; then case $x in a) ls;; esac; fi"),
+        ["make", "ls"]
+    );
+    assert_eq!(
+        p("case $a in x) case $b in y) ls;; z) pwd;; esac ;; w) wc ;; esac; git log"),
+        ["ls", "pwd", "wc", "git"]
+    );
+    // a loop or a function in an arm
+    assert_eq!(
+        p("case $x in a) for i in 1 2; do rm $i; done ;; b) f() { ls; } ;; esac"),
+        ["rm", "ls"]
+    );
+}
+
+#[test]
+fn a_case_clause_in_a_command_substitution_ends_with_its_own_bracket() {
+    // the `)` of a pattern is not the end of the substitution
+    assert_eq!(
+        p("echo $(case $y in a) echo 1;; b) echo 2;; esac) | wc"),
+        ["echo", "wc"]
+    );
+    let mut got = p("x=$(case $(uname) in Darwin) brew list;; Linux) apt list;; esac); ls");
+    got.sort();
+    assert_eq!(got, ["apt", "brew", "ls", "uname"]);
+}
+
+#[test]
+fn arithmetic_runs_no_command() {
+    assert!(p("((i++))").is_empty());
+    assert!(p("(( a = (1 + 2) * 3 ))").is_empty());
+    assert_eq!(p("i=0; while ((i < 3)); do ls; ((i++)); done"), ["ls"]);
+    assert_eq!(p("for ((i=0; i<3; i++)); do echo $i; done"), ["echo"]);
+    assert_eq!(p("if (( x > 5 )); then git push; fi"), ["git"]);
+    assert_eq!(p("echo $((1 + 2)) | wc"), ["echo", "wc"]);
+    // two groups side by side are not arithmetic
+    assert_eq!(p("((cd a && ls) && (cd b && pwd))"), ["ls", "pwd"]);
+}
+
+#[test]
+fn a_command_substitution_inside_arithmetic_or_a_test_still_runs() {
+    assert_eq!(
+        p("if (( $(wc -l < f) > 10 )); then head f; fi"),
+        ["wc", "head"]
+    );
+    assert_eq!(
+        p("while (( $(jobs -r | wc -l) >= 4 )); do sleep 1; done"),
+        ["jobs", "wc", "sleep"]
+    );
+    assert_eq!(
+        p("(( $(date +%s) - start > 60 )) && echo slow"),
+        ["date", "echo"]
+    );
+    // the expansion, the three parts of a for loop, backticks, quotes and groups in it
+    assert_eq!(p("echo $(( $(date +%s) - start ))"), ["date", "echo"]);
+    assert_eq!(
+        p("for (( i=0; i<$(wc -l < f); i++ )); do echo; done"),
+        ["wc", "echo"]
+    );
+    assert_eq!(p("(( `date +%s` > 1 ))"), ["date"]);
+    assert_eq!(p("(( \"$(date +%s)\" > 1 )) || ls"), ["date", "ls"]);
+    assert_eq!(p("(( n = (1 + $(wc -l < f)) * 3 )); ls"), ["wc", "ls"]);
+    assert_eq!(
+        p("echo $(( 1 + $(( $(date +%s) * 2 )) ))"),
+        ["date", "echo"]
+    );
+    // `[[ ... ]]`, which may hold `&&` and `||` of its own
+    assert_eq!(p("[[ $(wc -l < f) -gt 10 ]] && head f"), ["wc", "head"]);
+    assert_eq!(p("[[ -f a && $(stat -c %s a) -gt 5 ]]"), ["stat"]);
+    // the words of arithmetic are still no programs, and a shift is no heredoc
+    assert!(p("(( total = a + b * 2 ))").is_empty());
+    assert_eq!(p("(( x = 1 << 3 ))\nls"), ["ls"]);
+    assert_eq!(p("echo $(( 1 << 3 ))\nls"), ["echo", "ls"]);
+    assert_eq!(p("(( x = 1 << $(wc -l < f) ))\nls"), ["wc", "ls"]);
+}
+
+#[test]
+fn the_words_of_an_array_are_values_but_a_substitution_in_it_runs() {
+    assert_eq!(
+        p("arr=(one two three); echo ${arr[@]} | wc"),
+        ["echo", "wc"]
+    );
+    assert_eq!(p("files=(\n  a\n  b\n)\nls ${files[@]}"), ["ls"]);
+    assert_eq!(p("declare -A m=([a]=1 [b]=2); echo ${m[a]}"), ["echo"]);
+    assert_eq!(p("local -a x=(a b); wc x"), ["wc"]);
+    assert_eq!(p("files=($(ls *.rs)); wc -l ${files[@]}"), ["ls", "wc"]);
+    assert_eq!(p("names+=(a b)"), Vec::<String>::new());
+    // a group after a word that is no assignment is a subshell
+    assert_eq!(p("echo a; (ls | wc)"), ["echo", "ls", "wc"]);
+}
+
+#[test]
+fn the_call_of_a_function_the_line_defines_is_no_program() {
+    assert_eq!(p("die() { echo bad; }\nls || die"), ["echo", "ls"]);
+    assert_eq!(p("function g { ls; }\ng"), ["ls"]);
+    assert_eq!(p("function h() { git status; }; h | head"), ["git", "head"]);
+    // a name that was not defined here is a program, whatever it is called
+    assert_eq!(p("g"), ["g"]);
+    // a function defined in a substitution of the line does not hide the program of that name
+    assert_eq!(p("x=$(f() { ls; }; f); f"), ["ls", "f"]);
+}
+
+#[test]
+fn command_and_builtin_skip_a_function_of_the_same_name() {
+    // the function's own body runs the program it wraps
+    assert_eq!(p("git() { command git \"$@\"; }; git status"), ["git"]);
+    assert_eq!(
+        p("git() { command -p git \"$@\"; }; git log | head"),
+        ["git", "head"]
+    );
+    assert_eq!(p("ls() { builtin ls; }\nls"), ["ls"]);
+    assert_eq!(s("git() { command git \"$@\"; }; git status | wc"), ["git"]);
+    // the calls of the function itself stay out, and so does a lookup
+    assert_eq!(p("git() { echo hi; }; git status"), ["echo"]);
+    assert_eq!(p("git() { echo hi; }; time git status"), ["echo"]);
+    assert!(p("git() { true; }; command -v git").is_empty());
+    // a name that is no function here is a program behind `command` as before
+    assert_eq!(p("g() { ls; }; command git status"), ["ls", "git"]);
+}
+
+#[test]
+fn an_array_the_line_runs_is_read_as_the_words_it_holds() {
+    assert_eq!(p("cmd=(git log); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(
+        p("cmd=(docker run --rm img); ${cmd[@]} | tail"),
+        ["docker", "tail"]
+    );
+    // the other words, here and after it, stay values
+    assert_eq!(p("cmd=(git log); \"${cmd[@]}\" --oneline"), ["git"]);
+    assert_eq!(p("names=(alice bob); echo \"${names[@]}\""), ["echo"]);
+    // `+=` adds to an array and `=` makes it new
+    assert_eq!(p("cmd=(git); cmd+=(log); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(p("cmd=(git); cmd=(ls); \"${cmd[@]}\""), ["ls"]);
+    assert_eq!(p("cmd+=(make); \"${cmd[@]}\" all"), ["make"]);
+    // what is before the program in the array is taken off as in any command
+    assert_eq!(p("cmd=(sudo -u deploy git pull); \"${cmd[@]}\""), ["git"]);
+    assert_eq!(p("cmd=(./run.sh a); \"${cmd[@]}\""), [SCRIPT]);
+    // no program: a variable or nothing first, an array not assigned (yet) in the line
+    assert!(p("cmd=($GIT log); \"${cmd[@]}\"").is_empty());
+    assert!(p("cmd=(); \"${cmd[@]}\"").is_empty());
+    assert!(p("\"${cmd[@]}\"").is_empty());
+    assert!(p("\"${cmd[@]}\"; cmd=(git)").is_empty());
+    // in a group, a pipeline and a substitution, which also holds assignments of its own
+    assert_eq!(p("cmd=(git log); (\"${cmd[@]}\") | head"), ["git", "head"]);
+    assert_eq!(
+        p("cmd=(git log); echo \"$(\"${cmd[@]}\")\""),
+        ["git", "echo"]
+    );
+    assert_eq!(p("x=$(cmd=(git log); \"${cmd[@]}\")"), ["git"]);
+}
+
+#[test]
+fn heredoc_bodies_quoted_lines_and_continuations_hide_what_looks_like_a_command() {
+    // a commit message that holds `)`, `;`, `|` and a word that ends a pattern
+    let line = "git commit -m \"fix: parse (case) arms\n\n- NONE) is no program;\n- a | b\n\" \\\n  && git push | tail";
+    assert_eq!(p(line), ["git", "tail"]);
+    // the same in a heredoc inside a substitution, with an apostrophe and a bracket that never close
+    let line = "git commit -m \"$(cat <<'EOF'\nfix: don't break (the NONE) case\n\nSee a|b)\nEOF\n)\" && git status";
+    assert_eq!(p(line), ["cat", "git"]);
+    // a `)` in a heredoc body (a numbered list) outside quotes ended the substitution there, and the
+    // rest of the body, `EOF` with it, was read as commands
+    let line = "x=$(cat <<'EOF'\nSteps:\n1) python3 x.py\n2) curl y\nEOF\n); ls";
+    assert_eq!(p(line), ["cat", "ls"]);
+    // the same for a comment inside a substitution
+    assert_eq!(p("x=$(ls # a ) comment\n); wc"), ["ls", "wc"]);
+    // a substitution inside double quotes, with quotes of its own
+    assert_eq!(p("echo \"$(echo \"a (b\")\" | wc"), ["echo", "wc"]);
+    // a line that is cut by a backslash, before a pipe and before a pattern-like word
+    assert_eq!(
+        p("docker run \\\n  --rm \\\n  image \\\n  | head"),
+        ["docker", "head"]
+    );
+    // an unclosed substitution reads to the end, as the shell would complain about it
+    assert_eq!(p("echo $(ls"), ["ls", "echo"]);
 }

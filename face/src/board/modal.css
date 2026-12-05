@@ -11,7 +11,7 @@
 .modal .acts { flex: none; display: flex; justify-content: flex-end; margin: 0; }
 
 /* The menus and the card actions: why Continue tonight comes first, and a menu's quiet note */
-.ctx .gn { margin: 0; padding: 2px 14px 8px; font: 400 14px/1.4 var(--f-body); color: var(--ink); max-width: 30ch; }
+.ctx .gn { margin: 0; padding: 2px 14px 8px; font: 400 14.5px/1.4 var(--f-body); color: var(--ink); max-width: 30ch; }
 .acts .why, .menu .why { flex: 1 0 100%; margin: 0; font: 400 15px/1.45 var(--f-body); color: var(--ink); }
 .menu .why { padding: 0 14px 8px; max-width: 30ch; }
 

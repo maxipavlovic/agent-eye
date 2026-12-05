@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { signal, useSignal } from '@preact/signals';
 import { SLOTS } from './chartPalette';
 
@@ -50,6 +51,29 @@ if (typeof matchMedia === 'function') {
   q.addEventListener('change', (e) => { narrow.value = e.matches; });
 }
 export const useNarrow = () => narrow.value;
+
+/** No text is smaller than this on screen, a chart's words included. */
+export const FLOOR_PX = 14.5;
+
+/**
+ * A chart is drawn in its own units (`width` of them) and scaled to its box, so a size in those units reads smaller or larger on
+ * screen. This is the size, in the drawing's units, at which its words come out at the floor on screen, whatever the scale: the
+ * chart sets it as `--cf` on its svg, and its layout leaves room for words of that size. `ref` goes on the box that holds the svg.
+ */
+export function useChartFont(width: number) {
+  const size = useSignal(FLOOR_PX);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box || typeof ResizeObserver !== 'function') return;
+    const measure = () => { if (box.clientWidth > 0) size.value = Math.ceil((FLOOR_PX * width) / box.clientWidth * 10) / 10; };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [width]);
+  return { ref, fs: size.value };
+}
 
 /** `top` (px from the top of the chart's box) is for a list of rows, where the tooltip sits under its row; a chart leaves it out and the tooltip stays at the top. */
 export interface TipState { left: number; top?: number; lines: Array<{ key?: string; text: string; strong?: string }>; title: string }

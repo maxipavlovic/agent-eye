@@ -7,6 +7,7 @@ pub mod backfill;
 pub mod carried;
 pub mod context;
 pub mod programs;
+pub mod recount;
 pub mod report;
 pub mod store;
 #[cfg(test)]
@@ -86,4 +87,9 @@ pub struct ToolCall {
     pub starts: Vec<String>,
     /// The size of the result in bytes: what the call put back into the context.
     pub out_bytes: i64,
+    /// The transcript ends on the refusal of this call, so a whole read counts it as `declined`
+    /// for now: the message that would say you interrupted it is not written yet. The store counts
+    /// it and remembers it; the read that goes on reports the same call again with its outcome,
+    /// and `store::add` moves it there instead of counting it twice. False for every other call.
+    pub provisional: bool,
 }

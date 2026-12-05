@@ -18,6 +18,8 @@ pub mod codex;
 pub mod command_label;
 /// What the adapters' headless runs share: running the child with a timeout, the JSON in a reply.
 mod headless;
+/// The agent runs that are alive, ended when eye is told to stop.
+pub use headless::children;
 /// Adding eye's hooks to an agent's JSON hooks file and taking them out again.
 pub mod hooks_file;
 /// OpenCode.
@@ -137,7 +139,11 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     /// with its result and with the time it was made: the same calls `parse_transcript` reports
     /// in `Delta::tool_calls`, read from the whole file and nothing else (the tool calls of a
     /// session read before eye kept them). A call whose result is not in the file yet is left out:
-    /// the read that goes on from the marker pairs it. `path` exists. The default knows none.
+    /// the read that goes on from the marker pairs it. A call that ended in a way only the next
+    /// message can tell apart (a refusal of yours, `declined` or `interrupted`) and that the file
+    /// ends on is reported with the outcome it has now and `ToolCall::provisional`: the read that
+    /// goes on reports it again, and the store counts it once. `path` exists. The default knows
+    /// none.
     fn tool_calls(&self, _path: &Path) -> Result<Vec<ToolCall>> {
         Ok(vec![])
     }
@@ -333,8 +339,9 @@ pub trait Agent: Send + Sync + std::fmt::Debug {
     /// The conversation as the decisions pass reads it: your words and the agent's, whole (the
     /// pass cuts them itself), one message for each thing the agent said, with the questions it
     /// put to you, what came back and the plans it proposed in the order they happened
-    /// (`conversation::{ASKS, PLAN, ANSWER}`). The default is the panel's conversation, which an
-    /// agent that has no questions to report can give as it is.
+    /// (`conversation::{ASKS, PLAN, ANSWER}`). The default is the panel's conversation, whose
+    /// messages are cut at `conversation::TEXT_CAP`, so an agent whose replies can be long gives
+    /// its own, whole.
     fn read_dialogue(&self, path: &Path) -> Result<Vec<Message>> {
         self.read_conversation(path)
     }

@@ -332,10 +332,34 @@ fn a_line_of_a_session_is_ranked_and_filtered_as_the_splitter_read_it() {
         programs: ran.all,
         starts: ran.starts,
         out_bytes: 0,
+        provisional: false,
     };
     replace(&db.conn, "claude", "a", &[call], &[]).unwrap();
     let r = build(&db, &cfg(), 7);
     assert_eq!(ranked(&r), vec![("cargo", 1, 1), ("git", 1, 1)]);
+    assert_eq!(filtered(&r), vec![("head", 1)]);
+}
+
+#[test]
+fn the_patterns_of_a_case_arm_are_neither_ranked_nor_listed_as_filters() {
+    // `NONE)` and `a|b)` were a program and a filter, each used once
+    use crate::tools::programs::programs;
+    use crate::tools::store::replace;
+    use crate::tools::{ToolCall, ToolOutcome};
+    let db = world();
+    let ran = programs("case \"$1\" in\n  NONE) cat x | head ;;\n  a|b) ls ;;\nesac");
+    let call = ToolCall {
+        ts: NOW - 3_600_000,
+        tool: "Bash".into(),
+        outcome: ToolOutcome::Ok,
+        programs: ran.all,
+        starts: ran.starts,
+        out_bytes: 0,
+        provisional: false,
+    };
+    replace(&db.conn, "claude", "a", &[call], &[]).unwrap();
+    let r = build(&db, &cfg(), 7);
+    assert_eq!(ranked(&r), vec![("cat", 1, 1), ("ls", 1, 1)]);
     assert_eq!(filtered(&r), vec![("head", 1)]);
 }
 

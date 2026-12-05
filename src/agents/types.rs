@@ -195,9 +195,11 @@ pub struct Delta {
     pub turns: Vec<TurnEvent>,
     /// The tool calls whose result was read, with the time they were made: what is new when
     /// `replaces` is false, the whole session otherwise (`crate::tools`). A call whose result is
-    /// not read yet waits in `carry`. An adapter that goes on from a marker must fill this, or its
-    /// sessions' tool counts stop growing; one that reads the whole session every time sets
-    /// `replaces`, which leaves the session to the backfill (`Agent::tool_calls`).
+    /// not read yet waits in `carry`, and so does a refusal of yours that nothing has followed: it is
+    /// reported once as `provisional`, and again when it is settled. An adapter that goes on from a
+    /// marker must fill this, or its sessions' tool counts stop growing; one that reads the whole
+    /// session every time sets `replaces`, which leaves the session to the backfill
+    /// (`Agent::tool_calls`).
     pub tool_calls: Vec<ToolCall>,
     /// What the lines read say the session listed or ran (`Agent::context_seen`): what is new when
     /// `replaces` is false, the whole session otherwise. An adapter whose sessions list nothing

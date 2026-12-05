@@ -331,6 +331,10 @@ impl Agent for Codex {
         conversation::conversation(&mut open_lines(path)?)
     }
 
+    fn read_dialogue(&self, path: &Path) -> Result<Vec<crate::conversation::Message>> {
+        conversation::dialogue(&mut open_lines(path)?)
+    }
+
     fn conversation_tail(&self, path: &Path) -> Result<Vec<TailItem>> {
         conversation::tail(&mut open_lines(path)?)
     }

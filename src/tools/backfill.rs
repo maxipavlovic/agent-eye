@@ -7,8 +7,9 @@
 //! meets a normal read of the same session adds nothing twice. A transcript that has grown since
 //! the scan last read it waits for that scan: the backfill reads to the end of the file, and the
 //! scan would read the same lines again from its older cursor. A call whose result is not in the
-//! file yet is not counted here: the read that goes on from the cursor pairs it. When none is left
-//! the pass writes `tools_backfilled_at` to `meta`.
+//! file yet is not counted here: the read that goes on from the cursor pairs it. A database counted
+//! by older rules is cleared once first (`recount`), so every session is counted again by these.
+//! When none is left the pass writes `tools_backfilled_at` to `meta`.
 
 use super::{context, store, ToolCall};
 use crate::agents::{Agent, Agents, ContextItem, Transcript};
@@ -52,6 +53,8 @@ fn enabled_ids(agents: &Agents) -> String {
 
 /// Count up to `limit` sessions that have no tool calls yet, the most recently active first.
 pub fn run_batch(db: &mut Db, paths: &Paths, cfg: &Config, limit: usize) -> Result<Pass> {
+    // counted by older rules: forgotten first, so that this pass and the next count it again
+    super::recount::once(db)?;
     let agents = &crate::agents::enabled(cfg);
     let enabled = enabled_ids(agents);
     let ids: Vec<String> = db

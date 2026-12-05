@@ -20,6 +20,14 @@ const layout = async (p: Page, name: 'Lanes' | 'Grid') => {
   await expect(p.getByRole('complementary', { name: 'Settings' })).toHaveCount(0);
 };
 
+/** Every scrolled box back at its top. WebKit sometimes scrolls the panel a few pixels when a field takes focus, so
+ * without this a shot of an open Settings section is not the same twice. */
+const toTop = (p: Page) =>
+  p.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('*')) if (el.scrollTop) el.scrollTop = 0;
+    window.scrollTo(0, 0);
+  });
+
 const VIEWS: Record<string, (p: Page) => Promise<void>> = {
   lanes: async (p) => { await layout(p, 'Lanes'); },
   grid: async (p) => { await layout(p, 'Grid'); },
@@ -83,6 +91,7 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await panel.getByRole('button', { name: /^SUMMARIES/ }).click();
     await panel.getByRole('combobox', { name: 'AGENT · MODEL' }).selectOption({ label: 'Other…' });
     await expect(panel.getByRole('textbox', { name: 'MODEL NAME' })).toBeFocused();
+    await toTop(p);
   },
   // STARTED BY PROGRAMS open: a quiet switch for each program origin the fixture has, with its counts
   'settings-quiet': async (p) => {
@@ -91,6 +100,7 @@ const VIEWS: Record<string, (p: Page) => Promise<void>> = {
     await panel.getByRole('button', { name: /^LOOK/ }).click();
     await panel.getByRole('button', { name: /^STARTED BY PROGRAMS/ }).click();
     await expect(panel.getByRole('group', { name: 'Quiet Headless' })).toBeVisible();
+    await toTop(p);
   },
   // HOURS and AGENTS open: the steering clock and the agents shown, with where to change them
   'settings-file': async (p) => {

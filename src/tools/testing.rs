@@ -39,20 +39,28 @@ pub fn read_in_two(
     (first, second, carry)
 }
 
+/// The calls that are not counted ahead of their message (`ToolCall::provisional`): a read that
+/// ends on a refusal reports it, and the read that settles it reports it again.
+pub fn settled(calls: Vec<ToolCall>) -> Vec<ToolCall> {
+    calls.into_iter().filter(|c| !c.provisional).collect()
+}
+
 /// A read that stops at any line, and goes on from there, reports what one read of the whole text
 /// does: the same calls in the same order and the same calls left waiting, whether the text is read
 /// in two goes at any of its line boundaries or one line at a time. This is the rule a growing
-/// transcript needs: no call counted twice, none lost.
+/// transcript needs: no call counted twice, none lost. The calls counted ahead of their message
+/// are left out of the comparison, which `settled` does for the callers that can have them.
 pub fn assert_every_split_matches_whole(
     text: &str,
     read: impl Fn(Option<&Value>, &str) -> (Vec<ToolCall>, Option<Value>),
 ) {
     let lines: Vec<&str> = text.lines().collect();
     let (whole, whole_carry) = read(None, text);
+    let whole = settled(whole);
     for at in 1..lines.len() {
         let (mut a, b, carry) = read_in_two(text, at, &read);
         a.extend(b);
-        assert_eq!(a, whole, "read in two goes, split after line {at}");
+        assert_eq!(settled(a), whole, "read in two goes, split after line {at}");
         assert_eq!(carry, whole_carry, "the carry, split after line {at}");
     }
     let mut each = vec![];
@@ -62,6 +70,6 @@ pub fn assert_every_split_matches_whole(
         each.extend(calls);
         carry = next;
     }
-    assert_eq!(each, whole, "read one line at a time");
+    assert_eq!(settled(each), whole, "read one line at a time");
     assert_eq!(carry, whole_carry, "the carry, one line at a time");
 }

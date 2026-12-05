@@ -188,6 +188,18 @@ pub fn run() -> Result<()> {
         home: cli.home,
         claude_dir: cli.claude_dir,
     };
+    // An agent run leads a process group of its own, which Ctrl-C and SIGTERM do not reach, so
+    // eye ends it on those signals. The daemon and the board take their signals themselves.
+    if !matches!(
+        cmd,
+        Cmd::Hook { .. }
+            | Cmd::Statusline { .. }
+            | Cmd::Daemon { .. }
+            | Cmd::Serve { .. }
+            | Cmd::Board { .. }
+    ) {
+        agents::children::end_runs_with_eye();
+    }
     match cmd {
         Cmd::Hook { event, agent } => {
             // No db, no config, no output, always success: this runs on the agent's hot path.

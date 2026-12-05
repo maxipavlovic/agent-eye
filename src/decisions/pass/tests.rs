@@ -1,6 +1,7 @@
 mod budget;
 mod growth;
 mod left_out;
+mod rewrite;
 
 use super::*;
 use crate::agents::claude::Claude;
@@ -35,7 +36,12 @@ struct Echo {
     locked: bool,
     /// What `ask` does instead of answering: fail, or answer with nothing a pass can read.
     breaks: Mutex<Option<Break>>,
+    /// What `ask` answers instead of the echo.
+    says: Mutex<Option<Says>>,
 }
+
+/// An answer made from the input and from how many times the agent was asked before.
+type Says = fn(&str, usize) -> Value;
 
 #[derive(Debug, Clone, Copy)]
 enum Break {
@@ -50,11 +56,16 @@ impl Echo {
             calls: Calls::default(),
             locked: true,
             breaks: Mutex::new(None),
+            says: Mutex::new(None),
         })
     }
 
     fn breaks(&self, b: Option<Break>) {
         *self.breaks.lock().unwrap() = b;
+    }
+
+    fn says(&self, f: Says) {
+        *self.says.lock().unwrap() = Some(f);
     }
 
     fn calls(&self) -> Vec<(String, Effort, String)> {
@@ -133,14 +144,16 @@ impl Agent for Echo {
         "haiku"
     }
     fn ask(&self, req: &HeadlessRequest) -> anyhow::Result<HeadlessReply> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push((req.model.into(), req.effort, req.input.into()));
-        let output = match *self.breaks.lock().unwrap() {
-            Some(Break::Fail) => anyhow::bail!("usage limit reached"),
-            Some(Break::Garble) => json!({"unrelated": true}),
-            None => echo(req.input),
+        let before = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push((req.model.into(), req.effort, req.input.into()));
+            calls.len() - 1
+        };
+        let output = match (*self.breaks.lock().unwrap(), *self.says.lock().unwrap()) {
+            (Some(Break::Fail), _) => anyhow::bail!("usage limit reached"),
+            (Some(Break::Garble), _) => json!({"unrelated": true}),
+            (None, Some(says)) => says(req.input, before),
+            (None, None) => echo(req.input),
         };
         Ok(HeadlessReply {
             output,
@@ -411,10 +424,20 @@ fn a_session_read_again_from_the_start_never_gets_an_item_twice() {
 }
 
 #[test]
-fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
+fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole_with_the_items_so_far() {
     let mut e = Env::new();
     e.write(SID, CWD, &TALK);
     e.run();
+    let keys = |e: &Env| -> Vec<String> {
+        let mut k: Vec<_> = items::of_session(&e.db.conn, SID)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.key)
+            .collect();
+        k.sort();
+        k
+    };
+    let before = keys(&e);
     // the session was rewritten (compacted): fewer messages than the marker says were read
     let fewer = [('u', "start over"), ('a', "Fresh. Ready?")];
     e.write(SID, CWD, &fewer);
@@ -425,31 +448,25 @@ fn a_conversation_that_got_shorter_than_what_was_read_is_read_again_whole() {
         )
         .unwrap();
     e.run();
+    // it is read from its first message, and shown what was found, so the model lists that again
+    // as it is (`rewrite.rs` has the case where it would word it differently)
     let calls = e.agent.calls();
-    assert!(!calls[1].2.contains("PREVIOUS ITEMS"));
+    assert!(calls[1]
+        .2
+        .contains("PREVIOUS ITEMS (from the earlier part)\n{"));
     assert!(calls[1].2.contains("### USER (message 1)\nstart over"));
     assert_eq!(e.marker(SID).unwrap().messages, 2);
-    // what was found before is still there (nothing is lost silently), the stub names a decision
-    // by its message, so message 1 is the same decision with its new words, and the questions the
-    // new read no longer lists are settled
+    // nothing found before is lost, and the new read adds the question it found
     let (decisions, open) = e.standing(SID);
-    let said: Vec<_> = decisions
-        .iter()
-        .map(|d| (d.0.as_str(), d.2.as_str()))
-        .collect();
-    assert_eq!(
-        said,
-        [
-            ("said 1", "start over"),
-            ("said 3", "answer 2"),
-            ("said 5", "no thanks, keep it"),
-            ("said 7", "use B for the tests"),
-        ]
+    let said: Vec<_> = decisions.iter().map(|d| d.0.as_str()).collect();
+    assert_eq!(said, ["said 1", "said 3", "said 5", "said 7"]);
+    assert!(open.iter().any(|o| o.1 == "Fresh. Ready?"), "{open:?}");
+    let after = keys(&e);
+    assert!(
+        before.iter().all(|k| after.contains(k)),
+        "{before:?} {after:?}"
     );
-    assert_eq!(
-        open.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(),
-        ["Fresh. Ready?"]
-    );
+    assert_eq!(after.len(), before.len() + 1, "only the new question");
 }
 
 #[test]
@@ -505,6 +522,7 @@ fn only_a_pair_that_passed_the_check_reads_sessions() {
         calls: e.agent.calls.clone(),
         locked: false,
         breaks: Mutex::new(None),
+        says: Mutex::new(None),
     });
     e.write(SID, CWD, &TALK);
     let out = run(

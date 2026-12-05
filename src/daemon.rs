@@ -53,6 +53,8 @@ pub fn run(paths: Paths, cfg: Config, port: u16, board: bool) -> Result<()> {
     let _ = worker.join();
     log(&paths, "daemon stop");
     if let Some(bin) = bin.filter(|_| upgraded.load(Ordering::SeqCst)) {
+        // the jobs were waited for, but not for ever: a run still going would outlive the exec
+        crate::agents::children::stop();
         drop(lock);
         return Err(upgrade::restart(&bin));
     }
@@ -91,7 +93,7 @@ fn serve_board(paths: &Paths, cfg: Config, port: u16) -> Result<()> {
     }
 }
 
-/// Block until SIGINT or SIGTERM.
+/// Block until SIGINT, SIGTERM or SIGHUP.
 fn wait_for_signal() -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -196,6 +196,7 @@ pub fn to_tool_calls(calls: &[Call], servers: &[String]) -> Vec<ToolCall> {
             programs: c.programs.clone(),
             starts: c.starts.clone(),
             out_bytes: c.out_bytes,
+            provisional: false,
         })
         .collect()
 }

@@ -336,10 +336,12 @@ fn a_refusal_nothing_follows_waits_in_the_carry_and_is_settled_by_the_next_read(
         result("a", REFUSED, true),
     ];
     let (calls, carry) = run(&lines);
-    assert!(calls.is_empty());
+    // counted as declined for now, and carried
+    assert_eq!(outcomes(&calls), vec![("Bash", Declined)]);
+    assert!(calls[0].provisional);
     let carry = carry.unwrap();
     assert_eq!(carry["held"].as_array().unwrap().len(), 1);
-    // the next read finds the notice
+    // the next read finds the notice, and reports the call again with its outcome
     let mut t = Tools::resume(Some(&carry), false);
     let notice = line(
         serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
@@ -347,6 +349,7 @@ fn a_refusal_nothing_follows_waits_in_the_carry_and_is_settled_by_the_next_read(
     t.line(&notice, "user");
     let (calls, carry) = t.finish();
     assert_eq!(outcomes(&calls), vec![("Bash", Interrupted)]);
+    assert!(!calls[0].provisional);
     assert!(carry.is_none());
 }
 
@@ -359,7 +362,8 @@ fn a_line_of_harness_text_does_not_answer_a_refusal() {
         result("a", REFUSED, true),
         meta,
     ]);
-    assert!(calls.is_empty());
+    // still the refusal the transcript ends on: provisional, and carried
+    assert!(calls.iter().all(|c| c.provisional) && calls.len() == 1);
     assert!(carry.is_some());
 }
 
@@ -433,10 +437,9 @@ fn the_whole_file_reader_matches_the_streaming_one() {
 }
 
 #[test]
-fn a_refusal_the_file_ends_on_is_left_to_the_scan_that_carries_it_never_counted_by_both() {
-    // `p5_a_decline_at_the_end_of_the_file_is_never_counted` of the v0.6 review. A whole read that
-    // settled it as declined would count it twice with the scan that carries it to the next
-    // message (tests/tools.rs, scan then back-fill then scan).
+fn a_whole_read_counts_a_refusal_the_file_ends_on_as_declined_and_the_scan_keeps_carrying_it() {
+    // `p5_a_decline_at_the_end_of_the_file_is_never_counted` of the v0.6 review: you said no and
+    // closed the session, so no message follows to tell declined from interrupted.
     let lines = [
         asked("a", "Bash", serde_json::json!({"command": "rm -rf build"})),
         result("a", REFUSED, true),
@@ -445,19 +448,112 @@ fn a_refusal_the_file_ends_on_is_left_to_the_scan_that_carries_it_never_counted_
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("s1.jsonl");
     std::fs::write(&p, &text).unwrap();
-    assert!(read_calls(&p).unwrap().is_empty());
+    let calls = read_calls(&p).unwrap();
+    assert_eq!(outcomes(&calls), vec![("Bash", Declined)]);
+    assert!(calls[0].provisional, "the next message may still change it");
+    assert_eq!(calls[0].programs, vec!["rm"]);
+    // the scan that read to the same end reports it the same way, once, and keeps carrying it
     let (calls, carry) = read(&text);
-    assert!(calls.is_empty());
-    assert_eq!(carry.unwrap()["held"].as_array().unwrap().len(), 1);
-    // once the file goes on, the one that carries it says which
+    assert_eq!(outcomes(&calls), vec![("Bash", Declined)]);
+    assert!(calls[0].provisional);
+    let carry = carry.unwrap();
+    assert_eq!(carry["held"].as_array().unwrap().len(), 1);
+    let (again, _) = read_with(false)(Some(&carry), "");
+    assert!(
+        again.is_empty(),
+        "a read that finds nothing new reports nothing: {again:?}"
+    );
+    // once the file goes on, a whole read gives the call its real outcome, and nothing is provisional
     let notice = line(
         serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
     );
     std::fs::write(&p, format!("{text}{notice}\n")).unwrap();
-    assert_eq!(
-        outcomes(&read_calls(&p).unwrap()),
-        vec![("Bash", Interrupted)]
+    let calls = read_calls(&p).unwrap();
+    assert_eq!(outcomes(&calls), vec![("Bash", Interrupted)]);
+    assert!(!calls[0].provisional);
+}
+
+#[test]
+fn a_refusal_the_text_ends_on_is_reported_ahead_once_whatever_the_split() {
+    let snapshot = serde_json::json!({"type": "file-history-snapshot", "messageId": "m"});
+    let notice = line(
+        serde_json::json!([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
     );
+    let before = [
+        asked("a", "Read", serde_json::json!({})),
+        result("a", "x", false),
+        asked("b", "Bash", serde_json::json!({"command": "make"})),
+        result("b", REFUSED, true),
+        snapshot,
+    ];
+    let text = |lines: &[Value]| -> String { lines.iter().map(|l| format!("{l}\n")).collect() };
+    let ends = text(&before);
+    assert_every_split_matches_whole(&ends, read_with(false));
+    let (whole, _) = read(&ends);
+    assert_eq!(whole.iter().filter(|c| c.provisional).count(), 1);
+    // the reads of every split report it once between them, never twice
+    let lines: Vec<&str> = ends.lines().collect();
+    for at in 1..lines.len() {
+        let (a, b, _) = crate::tools::testing::read_in_two(&ends, at, read_with(false));
+        let provisional = a.iter().chain(&b).filter(|c| c.provisional).count();
+        assert_eq!(provisional, 1, "split after line {at}");
+    }
+    // the notice then settles it: Interrupted once, and nothing provisional is left in the carry
+    let all = text(&[&before[..], &[notice]].concat());
+    assert_every_split_matches_whole(&all, read_with(false));
+    let (done, carry) = read(&all);
+    assert_eq!(outcomes(&done), vec![("Read", Ok), ("Bash", Interrupted)]);
+    assert!(carry.is_none());
+    assert!(done.iter().all(|c| !c.provisional));
+}
+
+#[test]
+fn a_carry_from_rc1_holds_its_refusal_as_already_reported_and_a_new_one_is_not() {
+    // rc.1 wrote `held` calls without `reported`: a whole read counts them, so no read says it twice
+    let carry = serde_json::json!({"open": [], "held": [
+        {"ts": 1, "tool": "Bash", "programs": [], "starts": [], "out_bytes": 0}]});
+    let (calls, _) = read_with(false)(Some(&carry), "");
+    assert!(calls.is_empty(), "{calls:?}");
+    // a call that waited for its result in an rc.1 carry, and is refused now, is reported
+    let carry = serde_json::json!({"open": [["a",
+        {"ts": 1, "tool": "Bash", "programs": [], "starts": [], "out_bytes": 0}]], "held": []});
+    let text = format!("{}\n", result("a", REFUSED, true));
+    let (calls, _) = read_with(false)(Some(&carry), &text);
+    assert_eq!(outcomes(&calls), vec![("Bash", Declined)]);
+    assert!(calls[0].provisional);
+}
+
+#[test]
+fn only_a_refusal_the_file_ends_on_is_provisional() {
+    let refused = |id: &str| result(id, REFUSED, true);
+    let call = |id: &str| asked(id, "Bash", serde_json::json!({"command": "make"}));
+    let read_whole = |lines: &[Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s1.jsonl");
+        std::fs::write(&p, text).unwrap();
+        read_calls(&p).unwrap()
+    };
+    // several refused at once, the file ends: every one of them waits for the notice
+    let calls = read_whole(&[call("a"), call("b"), refused("a"), refused("b")]);
+    assert_eq!(
+        calls.iter().map(|c| c.provisional).collect::<Vec<_>>(),
+        [true, true]
+    );
+    // an agent that went on, a call that ran, a block: none is
+    let go_on = asked("c", "Bash", serde_json::json!({"command": "ls"}));
+    let calls = read_whole(&[
+        call("a"),
+        refused("a"),
+        go_on,
+        call("d"),
+        result("d", "Permission for this action was denied by a rule", true),
+    ]);
+    assert_eq!(
+        outcomes(&calls),
+        vec![("Bash", Declined), ("Bash", Blocked)]
+    );
+    assert!(calls.iter().all(|c| !c.provisional));
 }
 
 #[test]

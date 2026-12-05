@@ -128,6 +128,9 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
             "INSERT INTO tool_state(session_id) VALUES(?1)",
             [id],
         );
+        // the refusal a whole read counted ahead of its message
+        agent_eye::db::meta_set(&w.db.conn, &agent_eye::tools::store::waiting_key(id), "[]")
+            .unwrap();
         sql(
             &w.db.conn,
             "INSERT INTO decision_state(session_id, messages, at) VALUES(?1, 4, 1)",
@@ -196,6 +199,20 @@ fn forgetting_removes_the_rows_and_the_archive_and_leaves_the_agent_copy_and_oth
     ] {
         assert_eq!(w.rows(t, CLAUDE_B), 1, "another session's {t} stays");
     }
+    let waiting = |id: &str| -> i64 {
+        w.db.conn
+            .query_row(
+                "SELECT count(*) FROM meta WHERE key=?1",
+                [agent_eye::tools::store::waiting_key(id)],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (waiting(CLAUDE_A), waiting(CLAUDE_B)),
+        (0, 1),
+        "the list of refusals counted ahead goes with the session"
+    );
     let found = |id: &str| -> i64 {
         w.db.conn
             .query_row(

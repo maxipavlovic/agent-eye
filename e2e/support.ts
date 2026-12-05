@@ -1,7 +1,7 @@
 // What every test shares: a fresh fixture home and a real `agent-eye serve` on it, per test, so
 // no test sees what another changed. Nothing here touches the real home of whoever runs it:
 // HOME, EYE_HOME and EYE_CLAUDE_DIR are temporary folders and PATH holds only fake agents.
-import { test as base, expect, type Page, type Request } from '@playwright/test';
+import { test as base, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -192,25 +192,54 @@ export async function settled(p: Page, busyMs = BUSY_MS) {
  * Scroll the panel `scroller` (a `.page`) from top to bottom, 40 px at a time, and name every control and row the ESC button's
  * box meets on the way. Only what the scroll area shows counts, so what the panel clips under its top band is not met. An empty
  * list means the button never covers anything.
+ *
+ * `pinned` is what stays put at the panel's top right (the ESC button by default; a session's panel pins MORE, ? and ESC
+ * together, `.ptop`). With `text`, every line of text counts too, measured line by line, so a heading or a sentence that runs
+ * under the button is met even where its box only reaches there.
  */
-export function escMeets(p: Page, scroller: string): Promise<string[]> {
-  return p.locator(scroller).evaluate((page) => {
-    const esc = page.querySelector(':scope > .x')!.getBoundingClientRect();
+export function escMeets(p: Page, scroller: string, opts: { pinned?: string; text?: boolean } = {}): Promise<string[]> {
+  return p.locator(scroller).evaluate((page, { pinned = ':scope > .x', text = false }) => {
+    const esc = page.querySelector(pinned)!.getBoundingClientRect();
     const box = page.getBoundingClientRect();
     const shown = { left: box.left + page.clientLeft, top: box.top + page.clientTop, right: box.left + page.clientLeft + page.clientWidth, bottom: box.top + page.clientTop + page.clientHeight };
+    const over = (r: { left: number; right: number; top: number; bottom: number }) =>
+      Math.min(r.right, shown.right, esc.right) - Math.max(r.left, shown.left, esc.left) > 1
+      && Math.min(r.bottom, shown.bottom, esc.bottom) - Math.max(r.top, shown.top, esc.top) > 1;
+    const name = (el: Element) => `${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)} (${el.tagName.toLowerCase()}.${el.className})`;
+    const words: Text[] = [];
+    if (text) {
+      const walk = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const at = n.parentElement!;
+        if (n.textContent!.trim() !== '' && !at.closest('.x, .ptop') && getComputedStyle(at).visibility !== 'hidden') words.push(n as Text);
+      }
+    }
     const met = new Set<string>();
     for (let y = 0; y <= page.scrollHeight; y += 40) {
       page.scrollTop = y;
-      for (const el of page.querySelectorAll('button:not(.x), a[href], input, select, textarea, .tvrow, .tvc, tr')) {
-        if (el.closest('.x')) continue;
-        const r = el.getBoundingClientRect();
-        const w = Math.min(r.right, shown.right, esc.right) - Math.max(r.left, shown.left, esc.left);
-        const h = Math.min(r.bottom, shown.bottom, esc.bottom) - Math.max(r.top, shown.top, esc.top);
-        if (w > 1 && h > 1) met.add(`at ${Math.round(page.scrollTop)} px: ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)} (${el.tagName.toLowerCase()}.${el.className})`);
+      for (const el of page.querySelectorAll('button:not(.x), a[href], input, select, textarea, summary, .tvrow, .tvc, tr')) {
+        if (el.closest('.x, .ptop')) continue;
+        if (over(el.getBoundingClientRect())) met.add(`at ${Math.round(page.scrollTop)} px: ${name(el)}`);
+      }
+      for (const n of words) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        if ([...range.getClientRects()].some(over)) met.add(`at ${Math.round(page.scrollTop)} px: text ${name(n.parentElement!)}`);
       }
     }
     return [...met].slice(0, 10);
-  });
+  }, opts);
+}
+
+/**
+ * Open every folded section and every "show more" link of a panel until none is left. Sections fill their rows after they open, so
+ * the loop looks twice, a moment apart, before it stops: a panel read half unfolded would let a check pass over what it never saw.
+ */
+export async function unfoldAll(panel: Locator) {
+  const folded = panel.locator('button[aria-expanded="false"]:is(.fhead, .lnk)');
+  for (let quiet = 0, n = 0; quiet < 2 && n < 40; n++) {
+    if ((await folded.count()) > 0) { await folded.first().click(); quiet = 0; } else { await panel.page().waitForTimeout(150); quiet++; }
+  }
 }
 
 /** A card on the board by part of its title. */
