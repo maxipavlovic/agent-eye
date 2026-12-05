@@ -9,6 +9,19 @@
 @import './tokens.css';
 @import './eye.css';
 
+/* Rules both looks still say word for word (XR-2; the same list tops the other look's sheet). A rule moved into board.css comes
+   before the look's own rules, so it loses where one of them sets the same property on the same element at the same weight. The
+   rules both looks needed and that lost nothing by moving are in board.css (a computed-style comparison of the board, its panels
+   and its forms, before and after, in both looks at 360, 1000 and 1440 px). These stayed, for three reasons:
+   - media rules that override a base rule each look writes its own way, so they must come after it: .lanes .col,
+     .lanes .c-needs_you and .lanes .rail (1100 px), .toasts (900), .pnav button (1200), .dpgrid button and .fchips.tchips (560),
+     .ubars li (640). Moved ahead of their base, .lanes, .toasts and .dpgrid button lost to it (the comparison showed it);
+   - spacing that sits after a rule of the look's own at the same weight (.sec, .sec h4, .nplan .hint): .lefto, .lefto h4,
+     .lefto .acts, .nplan > .hint and .nplan .acts. Moving .lefto and .nplan > .hint changed the panel;
+   - rules the comparison could not reach, because none of the states it opened shows the element: .og li, .wcell.l4,
+     .usage .state, .usage .uempty, .settings .state and .mbody > .fchips; .dpgrid button:disabled was not tried.
+   A rule that differs between the looks belongs in a look's sheet, one that does not belongs in board.css. */
+
 :root[data-theme='dark'] .receipt { background: #2c2b27; color: var(--ink); }
 :root[data-theme='dark'] .receipt .rt { border-bottom-color: var(--dith); }
 :root[data-theme='dark'] .receipt .barcode { background: repeating-linear-gradient(90deg, var(--dith) 0 2px, transparent 0 4px, var(--dith) 0 8px, transparent 0 10px, var(--dith) 0 12px, transparent 0 18px); }
@@ -235,15 +248,12 @@ a.btn { display: inline-block; text-decoration: none; }
 .lead { margin: 26px 0 0; }
 .page > .next { display: block; }
 .page .acts { gap: 14px; }
-.page .acts.end { margin-top: 28px; }
 .sec { margin-top: 44px; }
 .sec h4 { margin: 0 0 16px; font: 700 16px/1 var(--f-label); letter-spacing: 1px; }
 .sec h4::after { height: 4px; background: var(--d25); }
 .sec h4 b { background: var(--ink); color: var(--paper); padding: 3px 6px 2px; }
-.dtopics li { display: flex; gap: 12px; margin-bottom: 12px; align-items: flex-start; }
 /* the 14 px mark centred on the first 17 px / 1.4 line of the title */
 .dtopics li svg { margin-top: 5px; }
-.dtopics b { font: 600 17px/1.4 var(--f-body); display: block; }
 .kids li { gap: 8px; align-items: center; font: 400 16px/1.7 var(--f-body); }
 .kids + .kids { margin-top: 0; }
 .lnk { background: none; border: 0; border-bottom: var(--line); padding: 2px 0 1px; font: 400 16px/1.2 var(--f-label); letter-spacing: 1px; cursor: pointer; }
@@ -304,7 +314,6 @@ a.btn { display: inline-block; text-decoration: none; }
 .flbl { display: block; font: 400 16px/1 var(--f-label); }
 .dphead span { font: 400 16px/1 var(--f-label); letter-spacing: 1px; }
 .dphead button { width: 32px; height: 28px; display: grid; padding: 0 0 2px; background: var(--paper); color: var(--ink); border: var(--line); font: 700 18px/1 var(--f-body); }
-.dphead button:hover { background: var(--ink); color: var(--paper); }
 .dphead button:disabled, .dphead button:disabled:hover { background: var(--paper); color: var(--mute); border-color: var(--mute); opacity: .4; }
 .dpgrid th { padding: 4px 0 4px; font: 400 16px/1 var(--f-label); color: var(--ink); }
 .dpgrid button { display: block; width: 36px; height: 32px; padding: 0; background: none; border: 0; color: var(--ink); font: 500 15px/1 var(--f-body); font-variant-numeric: tabular-nums; }
@@ -319,7 +328,6 @@ a.btn { display: inline-block; text-decoration: none; }
 .tstep button { flex: 1; width: 36px; display: grid; padding: 0; background: var(--paper); color: var(--ink); border: var(--line); }
 .tstep button + button { margin-top: -2px; }
 .tstep button:hover { background: var(--ink); color: var(--paper); }
-.fchips.tchips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 0; }
 .thint { margin: 10px 0 0; font: 400 16px/1.45 var(--f-body); color: var(--ink); }
 .nrow { gap: 14px; font: 400 16px/1 var(--f-label); }
 .theme.seg button { font: 400 14px/1 var(--f-label); letter-spacing: 1px; }
@@ -376,18 +384,15 @@ a.btn { display: inline-block; text-decoration: none; }
 .dh .meta .mk { font-size: 14px; }
 /* What a session left behind: a calm chip in neutral ink (the accent stays for what needs you), and the panel's list. */
 .mk.origin { background: transparent; }
-.dloose li { margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }
 .lask { flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: var(--line); background: var(--paper); }
 /* A reminder in words: the accent clock and when, with the note after it where there is room. */
 .card .when { color: var(--ink); }
-.when b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .card.row .when { font-size: 14px; }
 .card.idea .when { margin-top: 8px; }
 .card .age { font: 400 15px/20px var(--f-body); color: var(--mute); font-variant-numeric: tabular-nums; }
 .live { display: inline-flex; align-items: center; gap: 5px; font: 400 16px/1 var(--f-label); }
 .live i { width: 8px; height: 8px; background: var(--ink); animation: blink 1s steps(1) infinite; }
 .card .activity { color: var(--ink); }
-.druns li { margin-bottom: 8px; font: 400 17px/1.4 var(--f-body); }
 .druns .k { font: 400 16px/1 var(--f-label); }
 .druns small { font-size: 15px; color: var(--ink); opacity: .75; }
 .card .state { -webkit-line-clamp: 1; margin-top: 7px; font-size: 15px; }
@@ -484,7 +489,6 @@ a.btn { display: inline-block; text-decoration: none; }
 .tok { font: 500 14px/1 var(--f-body); color: var(--mute); font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
 .tok { display: inline-flex; align-items: baseline; }
 /* Folded detail sections: the heading is the switch. */
-.fhead { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; cursor: pointer; font: inherit; letter-spacing: inherit; }
 .fhead:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .frule { flex: 1; height: 4px; background: var(--d25); }
 .fact { font: 400 14px/1 var(--f-label); letter-spacing: 1px; border-bottom: var(--line); padding-bottom: 1px; }
@@ -502,7 +506,6 @@ a.btn { display: inline-block; text-decoration: none; }
 .qmove button { font: 400 14px/1 var(--f-label); letter-spacing: 1px; background: var(--paper); color: var(--ink); border: var(--line); padding: 9px 12px 8px; min-height: 36px; cursor: pointer; }
 .qmove button + button { margin-left: -2px; }
 .qmove button:hover { background: var(--ink); color: var(--paper); }
-.qmove button[aria-pressed='true'] { background: var(--ink); color: var(--paper); cursor: default; }
 .qmove button.c-needs_you[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); border-color: var(--ink); }
 /* Resume is not a move: it stands apart at the right end, filled. */
 .qmove { row-gap: 8px; }
@@ -514,7 +517,8 @@ a.btn { display: inline-block; text-decoration: none; }
 /* Walk the board from the panel: ‹ 3 / 24 › (also ← and →). */
 .pnav { font: 400 14px/1 var(--f-label); letter-spacing: 1px; font-variant-numeric: tabular-nums; }
 .pnav button { width: 36px; height: 32px; display: grid; background: var(--paper); color: var(--ink); border: var(--line); font: 700 18px/1 var(--f-body); cursor: pointer; }
-.pnav button:hover { background: var(--ink); color: var(--paper); }
+/* from 901 px the arrows stay in the band beside MORE, ? and ESC, in line with them */
+@media (min-width: 901px) { .page > .pnav { top: 14px; left: 36px; } }
 @media (max-width: 1200px), (pointer: coarse) { .pnav button { width: 44px; height: 40px; } }
 
 /* New idea: recent folders, one click fills the field. */
@@ -524,12 +528,9 @@ a.btn { display: inline-block; text-decoration: none; }
 /* Usage panel: Inter 17px body, ink on paper, one accent only for a limit above 80%. */
 .usage .umeta, .usage .unote, .settings .umeta { color: var(--ink); }
 .usage .state, .usage .uempty, .settings .state { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 18px 0 0; }
-.usage .acts { margin-top: 22px; }
-.ubars li { display: grid; grid-template-columns: 12em minmax(0, 1fr) 5.5em 7.5em; gap: 14px; align-items: center; padding: 6px 0; }
 .ubars .uname { color: var(--ink); background: none; border: 0; padding: 0; }
 .ubars button.uname { text-decoration: underline; cursor: pointer; }
 .ubars .utrack { height: 14px; border: 2px solid var(--ink); background: var(--paper); }
-.ubars .utrack i { display: block; height: 100%; background: var(--ink); }
 .ubars .ut { opacity: .85; }
 .ulimits small { font: inherit; opacity: .85; }
 .ulimits li.hot { border-left: 6px solid var(--accent); padding-left: 10px; }
@@ -556,11 +557,9 @@ a.btn { display: inline-block; text-decoration: none; }
 /* ───────── FORGET…: what goes, and a box for the agent's own copy ───────── */
 .forget .ftext { font: 500 17px/1.45 var(--f-body); }
 .forget .fcheck input { width: 20px; height: 20px; }
-.forget .danger { background: var(--ink); color: var(--paper); }
 
 /* the panel's reminder row: next to state and RESUME, the same clock and bold time as on the card */
 .rrow { flex-wrap: wrap; gap: 6px 10px; color: var(--ink); }
-.rrow b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rrow .wn { color: var(--ink); }
 .page .x.qk { right: 104px; padding: 8px 12px 7px; }
 .btn u { text-decoration: underline 2px; text-underline-offset: 3px; }

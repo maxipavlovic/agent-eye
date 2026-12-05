@@ -90,15 +90,20 @@ mark { background: var(--ink); color: var(--paper); padding: 0 3px; }
 .page { height: 100%; line-height: 1.45; overflow-y: auto; scrollbar-width: thin; --esc-band: 56px; }
 /* The ESC button stays at the panel's top right while the panel scrolls, so nothing may scroll under it. On a narrow screen the
    panel is the whole screen: its scroll area starts under a band as tall as the button's row, and the look's top padding is that
-   much less. Wider, USAGE and HOURS keep what holds controls and rows out of the button's column: the switch of a chart sits by
-   its title, and the tables and the TOOLS view end a margin short of the right edge. The charts keep the whole width, which sets
-   the size of their text. */
-@media (max-width: 900px) { .page { border-top: var(--esc-band) solid transparent; } }
+   much less. Wider, SETTINGS, TONIGHT and a session's panel do the same (the walk arrows, which sat in that row, stay in the band
+   with the buttons), and USAGE and HOURS, whose charts keep the whole width, keep what holds controls and rows out of the
+   button's column: the switch of a chart sits by its title, and the tables and the TOOLS view end a margin short of the right edge. */
+@media (max-width: 900px) { .page { border-top: var(--esc-band) solid transparent; } .page > .pnav { margin-top: 0; } }
 @media (min-width: 901px) {
+  .page:not(.usage) { border-top: var(--esc-band) solid transparent; padding-top: calc(64px - var(--esc-band)); }
+  .page:not(.usage) .dh { padding-top: 0; }
+  .page > .pnav { position: absolute; z-index: 6; margin: 0; height: 35px; }
   .page.usage .chart > .chead { justify-content: flex-start; gap: 16px; }
   .page.usage .chart .ctable:not(.tvtable) { width: calc(100% - 76px); }
   .tvroot { margin-right: 76px; }
 }
+/* as tall as the buttons beside them: the ESC button is at least 40 px tall on a tablet or a touch screen */
+@media (min-width: 901px) and (max-width: 1200px), (min-width: 901px) and (pointer: coarse) { .page > .pnav { height: 40px; } }
 .dh { display: flex; }
 .lead { font: 600 19px/1.5 var(--f-body); max-width: 60ch; overflow-wrap: anywhere; }
 .page > .next { margin-top: 14px; max-width: 66ch; font-size: 17px; line-height: 1.55; }
@@ -450,3 +455,25 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
   .tvtext { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
   .tvmark { flex: 1 0 100%; }
 }
+
+/* ───────── rules both looks used to say word for word ─────────
+   They sat in both sheets until XR-2. Moved here, before the looks' own rules, they changed no computed style: every element of the
+   board, its panels and its forms was compared before and after, in both looks at 360, 1000 and 1440 px (hover states included;
+   the one difference was the panel's scroll offset, which also differs between two runs of the same build). The copies that are
+   left in the looks are listed at the top of each sheet. */
+.page .acts.end { margin-top: 28px; }
+.dtopics li { display: flex; gap: 12px; margin-bottom: 12px; align-items: flex-start; }
+.dtopics b { font: 600 17px/1.4 var(--f-body); display: block; }
+.dphead button:hover { background: var(--ink); color: var(--paper); }
+.fchips.tchips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 0; }
+.dloose li { margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.when b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.druns li { margin-bottom: 8px; font: 400 17px/1.4 var(--f-body); }
+.fhead { all: unset; display: flex; align-items: center; gap: 10px; flex: 1; cursor: pointer; font: inherit; letter-spacing: inherit; }
+.qmove button[aria-pressed='true'] { background: var(--ink); color: var(--paper); cursor: default; }
+.pnav button:hover { background: var(--ink); color: var(--paper); }
+.usage .acts { margin-top: 22px; }
+.ubars li { display: grid; grid-template-columns: 12em minmax(0, 1fr) 5.5em 7.5em; gap: 14px; align-items: center; padding: 6px 0; }
+.ubars .utrack i { display: block; height: 100%; background: var(--ink); }
+.forget .danger { background: var(--ink); color: var(--paper); }
+.rrow b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }

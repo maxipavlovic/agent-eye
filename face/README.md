@@ -75,7 +75,7 @@ A class that `board/` uses is styled in `board/`: `board.css` for the parts, `mo
 
 Before a class is added to `board.css` or a look, grep the face (`.tsx` and every `.css`) for its name: one name with two meanings restyles a part nobody touched (the `.facts` list of the clock did that to the panel's meta line). A rule that moves from a look into `board.css` must not change which of two same-weight rules wins on an element both match; `scripts/e2e.sh` shows it as a changed screenshot.
 
-33 rules are still written word for word in both looks, because moving them into `board.css` would change which rule wins.
+18 rules are still written word for word in both looks, because moving them into `board.css` would change which rule wins or could not be shown safe; the top of each look's sheet names them and says why. The rest moved to `board.css` (XR-2).
 
 ## Agents and the user
 
