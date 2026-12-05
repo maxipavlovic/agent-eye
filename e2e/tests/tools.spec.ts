@@ -53,6 +53,34 @@ test.describe('tools', () => {
     await expect(panel.getByText('/doctor')).toBeVisible();
   });
 
+  test('data: CARRIED sorts by size, used and sessions, the second press flips it, and what is unknown stays last', async ({ board }) => {
+    await answerTools(board, demoTools(7));
+    const panel = await openTools(board);
+    const table = panel.getByRole('table', { name: 'What each agent carries' });
+    const sort = (name: string) => table.getByRole('columnheader').filter({ has: board.getByRole('button', { name, exact: true }) });
+    // no column picked: the server's order, and no header says it is sorted
+    await expect(table.locator('[aria-sort]')).toHaveCount(0);
+    await expect(table.getByRole('row').nth(1)).toContainText('Claude Data');
+    const sizes = () => table.locator('.tvc:not(.head) .tvs').allTextContents();
+    await sort('Size').getByRole('button').click();
+    await expect(sort('Size')).toHaveAttribute('aria-sort', 'descending');
+    expect((await sizes()).slice(0, 3)).toEqual(['about 4.6k tokens', 'about 2.4k tokens', 'about 1.9k tokens']);
+    expect((await sizes()).at(-1)).toBe('unknown');
+    await sort('Size').getByRole('button').click();
+    await expect(sort('Size')).toHaveAttribute('aria-sort', 'ascending');
+    expect((await sizes()).slice(0, 2)).toEqual(['about 130 tokens', 'about 180 tokens']);
+    expect((await sizes()).at(-1)).toBe('unknown');
+    // another column takes the mark; the rows with no count to sort by are last
+    await sort('Used').getByRole('button').click();
+    await expect(table.locator('[aria-sort]')).toHaveCount(1);
+    await expect(sort('Used')).toHaveAttribute('aria-sort', 'descending');
+    await expect(table.locator('.tvc:not(.head) .tvu').first()).toHaveText('used in 38 of 98');
+    await expect(table.locator('.tvc:not(.head) .tvu').last()).toHaveText('not reported');
+    await sort('Sessions').getByRole('button').click();
+    await expect(sort('Sessions')).toHaveAttribute('aria-sort', 'descending');
+    await expect(table.locator('.tvc:not(.head) .tvu').first()).toHaveText('always loaded');
+  });
+
   test('data: a folded MCP server opens, a tooltip says declined and unknown, and a table has the same numbers', async ({ board }) => {
     await answerTools(board, demoTools(7));
     const panel = await openTools(board);
@@ -207,6 +235,41 @@ for (const width of [360, 760, 1000, 1440]) {
       await expect(panel.getByRole('heading', { name: /BY PROJECT/ })).toBeVisible();
       await panel.getByRole('button', { name: 'TABLE' }).first().click();
       expect(await escMeets(board, '.page.usage')).toEqual([]);
+    });
+  });
+}
+
+// The sort buttons of CARRIED are in the header cells of the table and fit them, with the arrow of a picked column in; under 901 px, where
+// the table's head row is not drawn, the three stay as a line of their own above it.
+for (const width of [360, 760, 901, 1000, 1440]) {
+  test.describe(`the CARRIED sort buttons at ${width}`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('are all in view, one line tall, and work', async ({ board }) => {
+      await answerTools(board, demoTools(7));
+      const panel = await openTools(board);
+      const head = panel.locator('.tvc.head');
+      for (const name of ['Size', 'Used', 'Sessions']) {
+        const b = head.getByRole('button', { name, exact: true });
+        await expect(b).toBeVisible();
+        await b.click();
+        await expect(b.locator('..')).toHaveAttribute('aria-sort', 'descending');
+        // the arrow is in, and nothing in the head wraps to a second line
+        const boxes = await head.locator('.tvsort').evaluateAll((els) => els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { text: el.textContent, left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) };
+        }));
+        for (const x of boxes) {
+          expect(x.left, x.text!).toBeGreaterThanOrEqual(0);
+          expect(x.right, x.text!).toBeLessThanOrEqual(width);
+          expect(x.height, x.text!).toBeLessThan(30);
+        }
+        const pair = await head.locator('.tvsortpair').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+        expect(pair.scroll).toBeLessThanOrEqual(pair.client + 1);
+      }
+      // the line is the head row, and under 901 px the other column titles give way to it
+      const titles = await head.locator('.tvplain').first().isVisible();
+      expect(titles).toBe(width > 900);
     });
   });
 }

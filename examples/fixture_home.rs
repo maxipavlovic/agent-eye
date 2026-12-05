@@ -315,6 +315,7 @@ fn main() -> Result<()> {
     outputs(&db)?;
     asked(&db)?;
     found(&db)?;
+    found_elsewhere(&db)?;
     usage(&db)?;
     tools(&db)?;
     loose(&db)?;
@@ -711,6 +712,140 @@ fn found(db: &Db) -> Result<()> {
         ),
     ];
     put(&db.conn, &sid(2), &items)?;
+    Ok(())
+}
+
+/// What the pass found in six more sessions, so the DECISIONS view has several projects (one with a
+/// very long name): decisions made, one left for later, one turned down and some questions.
+fn found_elsewhere(db: &Db) -> Result<()> {
+    use agent_eye::decisions::items::{put, Item, Kind, Status};
+    let item = |kind, key: &str, text: &str, status, quote: &str, ago: i64| Item {
+        kind,
+        key: key.into(),
+        text: text.into(),
+        quote: quote.into(),
+        status,
+        at: NOW_MS - ago,
+    };
+    let sessions: [(usize, Vec<Item>); 6] = [
+        (
+            1,
+            vec![
+                item(
+                    Kind::Decision,
+                    "d1",
+                    "Round graduated tiers half-even",
+                    Status::Accepted,
+                    "half-even, like the golden files",
+                    6 * DAY,
+                ),
+                item(
+                    Kind::Question,
+                    "q1",
+                    "Which golden files stay as the contract?",
+                    Status::Open,
+                    "which golden files do we keep",
+                    DAY,
+                ),
+            ],
+        ),
+        (
+            4,
+            vec![
+                item(
+                    Kind::Decision,
+                    "d1",
+                    "One queue per job type",
+                    Status::Accepted,
+                    "one queue per type",
+                    4 * DAY,
+                ),
+                item(
+                    Kind::Decision,
+                    "d2",
+                    "Share one dead-letter queue",
+                    Status::Rejected,
+                    "no, one each",
+                    3 * DAY,
+                ),
+                item(
+                    Kind::Question,
+                    "q1",
+                    "Which service accounts may receive?",
+                    Status::Open,
+                    "who may receive from the queue",
+                    20 * HOUR,
+                ),
+            ],
+        ),
+        (
+            5,
+            vec![item(
+                Kind::Decision,
+                "d1",
+                "Run invoice jobs behind a flag first",
+                Status::Accepted,
+                "behind a flag first",
+                2 * DAY,
+            )],
+        ),
+        (
+            7,
+            vec![
+                item(
+                    Kind::Decision,
+                    "d1",
+                    "Freeze the clock in the checkout fixture",
+                    Status::Accepted,
+                    "freeze the clock",
+                    18 * HOUR,
+                ),
+                item(
+                    Kind::Question,
+                    "q1",
+                    "Do the other specs use the real clock too?",
+                    Status::Open,
+                    "do the other specs use the clock",
+                    8 * HOUR,
+                ),
+            ],
+        ),
+        (
+            9,
+            vec![
+                item(
+                    Kind::Decision,
+                    "d1",
+                    "Write the outage review without blame",
+                    Status::Accepted,
+                    "blameless, as always",
+                    5 * DAY,
+                ),
+                item(
+                    Kind::Decision,
+                    "d2",
+                    "Add a paging policy section",
+                    Status::Deferred,
+                    "later, next quarter",
+                    4 * DAY,
+                ),
+            ],
+        ),
+        (
+            10,
+            vec![item(
+                Kind::Decision,
+                "d1",
+                "Add an XLSX export",
+                Status::Rejected,
+                "no, csv only",
+                6 * DAY,
+            )],
+        ),
+    ];
+    for (n, items) in sessions {
+        put(&db.conn, &sid(n), &items)?;
+    }
     Ok(())
 }
 

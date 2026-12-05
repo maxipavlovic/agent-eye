@@ -188,6 +188,23 @@ for (const scheme of SCHEMES) {
   });
 }
 
+// The DECISIONS view as it opens (the DECIDED tab, grouped by project, the longest project name among them): light, at 1440 and on
+// a phone. Both looks are the project's; the flows in decisions.spec.ts, floor.spec.ts and overflow.spec.ts hold the rest, dark included.
+for (const width of [1440, 360]) {
+  test.describe(`decisions light ${width}`, () => {
+    test.use({ colorScheme: 'light', viewport: { width, height: width === 360 ? 800 : 900 } });
+    test('the DECIDED tab', async ({ board }) => {
+      await board.getByRole('button', { name: 'DECISIONS', exact: true }).click();
+      await expect(board.locator('.decisions .dlog').first()).toBeVisible();
+      await settled(board);
+      await board.evaluate(() => document.fonts.ready);
+      await board.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      await board.mouse.move(width - 5, width === 360 ? 795 : 895);
+      await expect(board).toHaveScreenshot(`decisions-light-${width}.png`, { mask: [board.locator('.brand'), board.locator('.conn')] });
+    });
+  });
+}
+
 // The card's frame holds whatever a card carries: the worst-case card (Needs you, a reminder, a night run,
 // leftovers and Remote Control, an app origin, a long project name and a long title) at three widths, light
 // and dark. A new state becomes a mark on the top edge or goes to the panel, never a new row or chip; if a

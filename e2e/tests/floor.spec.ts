@@ -130,6 +130,25 @@ for (const width of [360, 901, 1440]) {
       expect(await under(board)).toEqual([]);
     });
 
+    test('the DECISIONS view: while it loads, both tabs, a search that finds something and one that finds nothing', async ({ board }) => {
+      await slow(board, '**/api/decisions*', 1500);
+      await board.getByRole('button', { name: 'DECISIONS', exact: true }).click();
+      const view = board.getByRole('complementary', { name: 'Decisions' });
+      await expect(view.getByText('Loading…')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await expect(view.locator('.dlog').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await view.getByRole('tab', { name: /^STILL OPEN/ }).click();
+      await expect(view.locator('.dnote')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await view.getByRole('searchbox').fill('clock');
+      await expect(view.locator('.dlog mark').first()).toBeVisible();
+      expect(await under(board)).toEqual([]);
+      await view.getByRole('searchbox').fill('zzzzzz');
+      await expect(view.locator('.uempty')).toBeVisible();
+      expect(await under(board)).toEqual([]);
+    });
+
     test('search results, and TOOLS under the pointer', async ({ board }) => {
       await board.getByPlaceholder('Search every session').fill('tokens');
       await expect(board.locator('.results .card').first()).toBeVisible();

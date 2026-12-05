@@ -83,6 +83,19 @@ for (const width of [360, 390]) {
       expect(w.found).toEqual([]);
     });
 
+    test('DECISIONS: both tabs, with the longest project name', async ({ board }) => {
+      await board.getByRole('button', { name: 'DECISIONS', exact: true }).click();
+      const view = board.getByRole('complementary', { name: 'Decisions' });
+      await expect(view.locator('.dlog').first()).toBeVisible();
+      await expect(view.getByRole('heading', { name: /customer-billing-reconciliation-service-monorepo/ })).toBeVisible();
+      const w = watch(board);
+      await w.at('DECIDED');
+      await view.getByRole('tab', { name: /^STILL OPEN/ }).click();
+      await expect(view.locator('.dnote')).toBeVisible();
+      await w.at('STILL OPEN');
+      expect(w.found).toEqual([]);
+    });
+
     test('Settings and Tonight, folded and with every section open', async ({ board }) => {
       const w = watch(board);
       await board.getByRole('button', { name: 'Settings', exact: true }).click();

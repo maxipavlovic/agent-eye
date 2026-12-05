@@ -276,3 +276,50 @@ async fn words_with_nothing_to_search_for_are_a_bad_request_and_an_empty_log_say
         (0.into(), 0.into())
     );
 }
+
+/// Every key of an object, at any depth.
+fn keys(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(o) => {
+            for (k, v) in o {
+                out.push(k.clone());
+                keys(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| keys(v, out)),
+        _ => {}
+    }
+}
+
+/// Does `key` stand in `text` as a whole word?
+fn has_word(text: &str, key: &str) -> bool {
+    let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices(key).any(|(i, _)| {
+        !is_word(text[..i].chars().next_back()) && !is_word(text[i + key.len()..].chars().next())
+    })
+}
+
+#[tokio::test]
+async fn every_key_of_the_answer_is_in_the_api_docs_and_the_face_types() {
+    let api = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/api.md"));
+    let types = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/face/src/api/decisions.ts"
+    ));
+    let row = api
+        .lines()
+        .find(|l| l.starts_with("| `GET /api/decisions"))
+        .expect("the route has a row in docs/api.md");
+    let e = seeded();
+    let (_, v) = get_json(&e, "/api/decisions?limit=100").await;
+    let mut all = vec![];
+    keys(&v, &mut all);
+    for key in all {
+        assert!(has_word(row, &key), "{key} is not in docs/api.md");
+        assert!(has_word(types, &key), "{key} is not in api/decisions.ts");
+    }
+    // the parameters are in the docs too
+    for param in ["q", "open", "project", "all", "limit"] {
+        assert!(has_word(row, param), "{param} is not in docs/api.md");
+    }
+}

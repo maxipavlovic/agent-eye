@@ -40,4 +40,5 @@ The check measured how many of the items it listed were right, not how many it m
 
 - **The panel**: DECIDED and STILL OPEN, folded, with your words under each item.
 - **Needs you**: a card that is in Needs you says `2 questions still open` as part of why. It never moves a card.
-- **`eye show <id>`**: the lists. **`eye decisions`**: the statuses and the open questions of every project, each saying `open as of <day>`: a later session may have settled it.
+- **`eye show <id>`**: the lists. **`eye decisions`**: the statuses and the open questions of one project (the current folder's) or, with words, of every project, each saying `open as of <day>`: a later session may have settled it. **`eye decisions --everywhere`** lists every project with no words (`--all` still means archived and hidden sessions too).
+- **The board's DECISIONS view** (the header button): the same log for every project, as two tabs, DECIDED and STILL OPEN, with a search over the items' words, the items grouped by project newest first, and each item opening its session. It comes from `GET /api/decisions`, which is `eye decisions --everywhere --json` over HTTP, so the board and the command never disagree (`board.md`, `api.md`).
