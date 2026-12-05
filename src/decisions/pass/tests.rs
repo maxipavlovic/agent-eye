@@ -1,6 +1,7 @@
 mod budget;
 mod growth;
 mod left_out;
+mod parallel;
 mod rewrite;
 
 use super::*;
@@ -14,7 +15,9 @@ use crate::util::DAY_MS;
 use items::Status;
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// 10:00 on 2 Nov 2026, when every transcript here starts, one message a minute.
 const START: i64 = 1_793_613_600_000;
@@ -38,6 +41,59 @@ struct Echo {
     breaks: Mutex<Option<Break>>,
     /// What `ask` answers instead of the echo.
     says: Mutex<Option<Says>>,
+    /// How the calls overlap in time (`Pace`).
+    pace: Pace,
+}
+
+/// What a stand-in call does with time: it is slow, so that calls that may overlap do, and it
+/// counts how many are in `ask` at once.
+#[derive(Debug, Default)]
+struct Pace {
+    /// How long each call takes, in milliseconds.
+    take_ms: AtomicUsize,
+    /// A call waits until this many are in `ask` together (at most five seconds), so that a pass
+    /// that runs fewer at once is seen to.
+    meet: AtomicUsize,
+    /// The call (counting from 0 in the order they arrive) that fails with the plan's limit.
+    fail_call: Mutex<Option<usize>>,
+    /// A call waits, until this is cleared, before it answers.
+    hold: AtomicBool,
+    active: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+/// A call in `ask`, counted until it is dropped.
+struct InAsk<'a>(&'a AtomicUsize);
+
+impl Drop for InAsk<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, SeqCst);
+    }
+}
+
+impl Pace {
+    /// Count a call in, wait for the others it is to meet, and fail or go on as it is set to.
+    fn arrive(&self, call: usize) -> anyhow::Result<InAsk<'_>> {
+        let now = self.active.fetch_add(1, SeqCst) + 1;
+        let in_ask = InAsk(&self.active);
+        self.peak.fetch_max(now, SeqCst);
+        let (meet, since) = (self.meet.load(SeqCst), Instant::now());
+        // only the first calls meet: the last ones of a pass have nobody to wait for
+        while call < meet
+            && self.active.load(SeqCst) < meet
+            && since.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if *self.fail_call.lock().unwrap() == Some(call) {
+            anyhow::bail!("usage limit reached");
+        }
+        while self.hold.load(SeqCst) && since.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis(self.take_ms.load(SeqCst) as u64));
+        Ok(in_ask)
+    }
 }
 
 /// An answer made from the input and from how many times the agent was asked before.
@@ -57,6 +113,7 @@ impl Echo {
             locked: true,
             breaks: Mutex::new(None),
             says: Mutex::new(None),
+            pace: Pace::default(),
         })
     }
 
@@ -70,6 +127,11 @@ impl Echo {
 
     fn calls(&self) -> Vec<(String, Effort, String)> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// The most calls that were in `ask` at once.
+    fn peak(&self) -> usize {
+        self.pace.peak.load(SeqCst)
     }
 }
 
@@ -149,6 +211,7 @@ impl Agent for Echo {
             calls.push((req.model.into(), req.effort, req.input.into()));
             calls.len() - 1
         };
+        let _in_ask = self.pace.arrive(before)?;
         let output = match (*self.breaks.lock().unwrap(), *self.says.lock().unwrap()) {
             (Some(Break::Fail), _) => anyhow::bail!("usage limit reached"),
             (Some(Break::Garble), _) => json!({"unrelated": true}),
@@ -171,6 +234,19 @@ impl Agent for Echo {
     fn start(&self, req: &StartRequest) -> anyhow::Result<StartPlan> {
         self.inner.start(req)
     }
+}
+
+/// What a pass said: the sessions it was to take, or a session that was done.
+#[derive(Debug, PartialEq)]
+enum Said {
+    /// Sessions waiting, sessions taken, calls at once.
+    Start(usize, usize, usize),
+    Session {
+        n: usize,
+        of: usize,
+        id: String,
+        items: Result<usize, String>,
+    },
 }
 
 /// The decisions that stand as (text, status, quote) and the questions open as (text, quote).
@@ -250,6 +326,38 @@ impl Env {
             &mut |_| {},
         )
         .unwrap()
+    }
+
+    /// A pass run as `plan` says, with what it said.
+    fn run_plan(&self, plan: Plan) -> (Outcome, Vec<Said>) {
+        let mut said = vec![];
+        let out = run_plan(
+            &self.db,
+            &self.paths,
+            &self.cfg,
+            &self.agents(),
+            NOW,
+            plan,
+            &mut |p| {
+                said.push(match p {
+                    Progress::Start {
+                        waiting,
+                        takes,
+                        parallel,
+                    } => Said::Start(waiting, takes, parallel),
+                    Progress::Session {
+                        n, of, id, items, ..
+                    } => Said::Session {
+                        n,
+                        of,
+                        id: id.to_string(),
+                        items: items.map_err(String::from),
+                    },
+                })
+            },
+        )
+        .unwrap();
+        (out, said)
     }
 
     /// What the log would show: the decisions that stand and the questions still open.
@@ -523,6 +631,7 @@ fn only_a_pair_that_passed_the_check_reads_sessions() {
         locked: false,
         breaks: Mutex::new(None),
         says: Mutex::new(None),
+        pace: Pace::default(),
     });
     e.write(SID, CWD, &TALK);
     let out = run(

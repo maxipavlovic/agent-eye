@@ -25,7 +25,7 @@ fn a_failing_agent_stops_the_night_and_changes_nothing_and_a_garbled_answer_fail
     assert_eq!(e.marker(SID).unwrap().messages, 8);
 }
 
-fn sessions(e: &mut Env, n: usize, lines: &[(char, &str)]) {
+pub(super) fn sessions(e: &mut Env, n: usize, lines: &[(char, &str)]) {
     for i in 0..n {
         let sid = format!("bbbbbbbb-0000-4000-8000-{i:012}");
         e.write(&sid, CWD, lines);
@@ -81,7 +81,7 @@ fn a_night_reads_at_most_thirty_sessions_newest_first_and_the_rest_wait() {
 }
 
 /// A session of `n` long messages and short replies: about 4,000 characters for each of yours.
-fn long_talk(n: usize) -> Vec<(char, String)> {
+pub(super) fn long_talk(n: usize) -> Vec<(char, String)> {
     (0..n)
         .flat_map(|i| {
             [
@@ -92,7 +92,7 @@ fn long_talk(n: usize) -> Vec<(char, String)> {
         .collect()
 }
 
-fn long_lines(talk: &[(char, String)]) -> Vec<(char, &str)> {
+pub(super) fn long_lines(talk: &[(char, String)]) -> Vec<(char, &str)> {
     talk.iter().map(|(c, t)| (*c, t.as_str())).collect()
 }
 
