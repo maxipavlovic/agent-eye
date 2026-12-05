@@ -4,144 +4,21 @@
 //! comes first and wherever the first read stopped.
 
 #[allow(dead_code)]
+#[path = "support/tools_world.rs"]
+mod tools_world;
+#[allow(dead_code)]
 #[path = "support/world.rs"]
 mod world;
 
 use agent_eye::asked::backfill as asked_backfill;
-use agent_eye::config::Config;
 use agent_eye::scan::scan;
 use agent_eye::tools::backfill;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use tools_world::*;
 use world::World;
 
-const SID: &str = "cccccccc-0000-4000-8000-000000000007";
-const MAIN: &str = include_str!("fixtures/claude-tools.jsonl");
-const SUB: &str = include_str!("fixtures/claude-tools-sub.jsonl");
 /// The two fixtures in one transcript: the questions of `claude-asked.jsonl` come while the agent
 /// call of `MAIN` waits for its answer. Both readers keep a carry, and a question is a tool call too.
 const BOTH: &str = include_str!("fixtures/claude-tools-asked.jsonl");
-
-/// A Claude Code session whose transcript is `main` and whose sub-agent's is `sub`, in a temp folder
-/// eye is told to index.
-fn env(main: &str, sub: &str) -> World {
-    let tmp = tempfile::tempdir().unwrap();
-    let claude = tmp.path().join("claude");
-    let proj = claude.join("projects/-tmp-demo");
-    std::fs::create_dir_all(proj.join(SID).join("subagents")).unwrap();
-    std::fs::write(proj.join(format!("{SID}.jsonl")), main).unwrap();
-    std::fs::write(proj.join(SID).join("subagents/agent-1.jsonl"), sub).unwrap();
-    World::around(tmp, claude.clone(), |paths| {
-        let mut cfg = Config::load_or_create(&paths.config_path()).unwrap();
-        // the test's sessions live in temp folders, which eye leaves out by default
-        cfg.exclude.temp = false;
-        cfg.override_agent_dir("claude", claude);
-        cfg
-    })
-}
-
-/// The first `n` lines of `text`, each with its line break.
-fn head(text: &str, n: usize) -> String {
-    text.lines().take(n).map(|l| format!("{l}\n")).collect()
-}
-
-fn tail(text: &str, n: usize) -> String {
-    text.lines().skip(n).map(|l| format!("{l}\n")).collect()
-}
-
-impl World {
-    fn transcript(&self) -> PathBuf {
-        self.dir
-            .join("projects/-tmp-demo")
-            .join(format!("{SID}.jsonl"))
-    }
-
-    fn sub(&self) -> PathBuf {
-        self.dir
-            .join("projects/-tmp-demo")
-            .join(SID)
-            .join("subagents/agent-1.jsonl")
-    }
-
-    /// The database as it was before schema 19: sessions read, no tool calls.
-    fn forget_tools(&self) {
-        for t in ["tool_day", "program_day", "tool_state"] {
-            self.db
-                .conn
-                .execute(&format!("DELETE FROM {t}"), [])
-                .unwrap();
-        }
-    }
-
-    fn backfill(&mut self) -> backfill::Pass {
-        backfill::run_all(&mut self.db, &self.paths, &self.cfg).unwrap()
-    }
-
-    /// The session's calls by tool and `sub`, whatever day: `(tool, sub, calls, errors, blocked,
-    /// declined, interrupted, unknown, out_bytes)`.
-    fn calls(&self) -> Vec<(String, i64, [i64; 7])> {
-        self.db
-            .conn
-            .prepare(
-                "SELECT tool, sub, sum(calls), sum(errors), sum(blocked), sum(declined), sum(interrupted),
-                        sum(unknown), sum(out_bytes) FROM tool_day WHERE session_id=?1
-                 GROUP BY tool, sub ORDER BY tool, sub",
-            )
-            .unwrap()
-            .query_map([SID], |r| {
-                let mut n = [0; 7];
-                for (i, v) in n.iter_mut().enumerate() {
-                    *v = r.get(i + 2)?;
-                }
-                Ok((r.get(0)?, r.get(1)?, n))
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap()
-    }
-
-    /// The session's programs, whatever day: `(program, lines, starts)`.
-    fn programs(&self) -> Vec<(String, i64, i64)> {
-        self.db
-            .conn
-            .prepare(
-                "SELECT program, sum(lines), sum(starts) FROM program_day WHERE session_id=?1
-                 GROUP BY program ORDER BY program",
-            )
-            .unwrap()
-            .query_map([SID], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap()
-    }
-
-    /// Everything the session's calls came to: its tools and its programs.
-    fn counted(&self) -> Counted {
-        (self.calls(), self.programs())
-    }
-
-    fn all_rows(&self) -> i64 {
-        ["tool_day", "program_day", "tool_state"]
-            .iter()
-            .map(|t| {
-                self.db
-                    .conn
-                    .query_row(&format!("SELECT count(*) FROM {t}"), [], |r| {
-                        r.get::<_, i64>(0)
-                    })
-                    .unwrap()
-            })
-            .sum()
-    }
-}
-
-fn append(path: &Path, text: &str) {
-    let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
-    f.write_all(text.as_bytes()).unwrap();
-}
-
-/// The calls and the programs of a session, as `World::calls` and `World::programs` give them.
-type Counted = (Vec<(String, i64, [i64; 7])>, Vec<(String, i64, i64)>);
 
 /// What the fixtures hold once every call has its result: 13 calls of the session's own and 3 of
 /// its sub-agent (each file ends with a call that has none yet).
@@ -260,15 +137,6 @@ fn a_counted_session_that_grows_gets_only_what_is_new_from_the_normal_read() {
     assert_eq!(e.counted(), whole);
 }
 
-/// What a session that was read, lost its tool calls (as before the upgrade) and then grew holds
-/// when the whole files are read at once.
-fn whole_read() -> Counted {
-    let mut e = env(MAIN, SUB);
-    e.scan();
-    e.backfill();
-    e.counted()
-}
-
 /// A session read up to `main_at` lines of its transcript and `sub_at` of its sub-agent's, without
 /// tool calls, that then grew by the rest.
 fn grown_without_tools(main_at: usize, sub_at: usize) -> World {
@@ -324,165 +192,6 @@ fn a_session_that_grew_before_the_backfill_got_to_it_is_counted_once_whichever_c
     }
     // both in the middle
     assert_every_order_gives(&whole, 22, 3);
-}
-
-/// The calls refused by you in the session, `(declined, interrupted)`, of every tool.
-fn refusals(e: &World) -> (i64, i64) {
-    e.calls()
-        .iter()
-        .fold((0, 0), |a, c| (a.0 + c.2[3], a.1 + c.2[4]))
-}
-
-/// `MAIN` up to the refusal of its `Bash` call that the interrupt notice follows (line 13), and the
-/// notice and the rest after it. Before it, the `Edit` call was declined (line 10, the agent went on).
-const ENDS_ON_A_REFUSAL: usize = 13;
-
-#[test]
-fn a_session_that_ends_on_a_refusal_counts_it_once_and_the_notice_that_comes_later_moves_it() {
-    // `p5_a_decline_at_the_end_of_the_file_is_never_counted` of the v0.6 review
-    let mut done = env(MAIN, SUB);
-    done.scan();
-    done.backfill();
-    assert_eq!(
-        refusals(&done),
-        (1, 1),
-        "the whole file: one declined, one interrupted"
-    );
-    let whole = done.counted();
-    let mut e = env(&head(MAIN, ENDS_ON_A_REFUSAL), SUB);
-    e.scan();
-    e.backfill();
-    assert_eq!(
-        refusals(&e),
-        (2, 0),
-        "the Edit the agent went on from, and the refusal the file ends on"
-    );
-    // the scan that carries the refusal changes nothing until a message comes
-    e.scan();
-    scan(&mut e.db, &e.cfg, false).unwrap();
-    assert_eq!(refusals(&e), (2, 0));
-    // the notice comes: the same call, now interrupted, and counted once
-    append(&e.transcript(), &tail(MAIN, ENDS_ON_A_REFUSAL));
-    e.scan();
-    assert_eq!(refusals(&e), (1, 1));
-    assert_eq!(e.counted(), whole);
-    e.scan();
-    assert_eq!(e.counted(), whole);
-}
-
-#[test]
-fn a_counted_session_the_scan_reads_to_a_refusal_counts_it_at_once_and_the_notice_moves_it() {
-    // a live session that ends on the refusal, found by the scan alone: no whole read ever sees it
-    let mut e = env(&head(MAIN, ENDS_ON_A_REFUSAL - 1), SUB);
-    e.scan();
-    e.backfill();
-    assert_eq!(refusals(&e), (1, 0), "the Edit the agent went on from");
-    append(
-        &e.transcript(),
-        &tail(&head(MAIN, ENDS_ON_A_REFUSAL), ENDS_ON_A_REFUSAL - 1),
-    );
-    e.scan();
-    assert_eq!(refusals(&e), (2, 0), "the refusal the file now ends on");
-    e.scan();
-    scan(&mut e.db, &e.cfg, false).unwrap();
-    assert_eq!(
-        refusals(&e),
-        (2, 0),
-        "a scan that finds nothing new changes nothing"
-    );
-    append(&e.transcript(), &tail(MAIN, ENDS_ON_A_REFUSAL));
-    e.scan();
-    assert_eq!(refusals(&e), (1, 1));
-    assert_eq!(e.counted(), whole_read());
-}
-
-#[test]
-fn a_session_the_scan_read_to_a_refusal_and_the_backfill_counts_later_is_counted_once_either_way() {
-    // the scan first: it carries the refusal, the backfill reads the file as it ends
-    let mut e = env(&head(MAIN, ENDS_ON_A_REFUSAL), SUB);
-    e.scan();
-    e.forget_tools();
-    e.scan();
-    e.backfill();
-    assert_eq!(refusals(&e), (2, 0));
-    e.scan();
-    assert_eq!(refusals(&e), (2, 0));
-    // the message comes after both, in two goes of the scan, with a line in between that says nothing
-    append(
-        &e.transcript(),
-        "{\"type\":\"file-history-snapshot\",\"messageId\":\"m\"}\n",
-    );
-    e.scan();
-    assert_eq!(
-        refusals(&e),
-        (2, 0),
-        "a snapshot is no message: the refusal still waits"
-    );
-    append(&e.transcript(), &tail(MAIN, ENDS_ON_A_REFUSAL + 1));
-    e.scan();
-    e.scan();
-    assert_eq!(refusals(&e), (1, 1));
-}
-
-#[test]
-fn a_session_that_ended_on_a_refusal_is_counted_from_its_archive_copy() {
-    let mut e = env(&head(MAIN, ENDS_ON_A_REFUSAL), SUB);
-    e.scan();
-    let agents = e.agents();
-    agent_eye::archive::archive_all(&e.db, &e.paths, &agents, &e.cfg).unwrap();
-    e.forget_tools();
-    std::fs::remove_file(e.transcript()).unwrap();
-    std::fs::remove_dir_all(e.dir.join("projects/-tmp-demo").join(SID)).unwrap();
-    e.scan();
-    assert_eq!(e.backfill().counted, 1);
-    assert_eq!(refusals(&e), (2, 0), "nothing can follow a copy");
-    e.scan();
-    assert_eq!(refusals(&e), (2, 0));
-}
-
-#[test]
-fn a_sub_agent_that_ends_on_a_refusal_is_counted_once_in_the_same_way() {
-    let line = |ty: &str, at: &str, message: &str| {
-        format!(
-            "{{\"type\":\"{ty}\",\"isSidechain\":true,\"timestamp\":\"2026-11-02T10:03:{at}.000Z\",\"cwd\":\"/tmp/demo\",\"sessionId\":\"{SID}\",\"message\":{message}}}\n"
-        )
-    };
-    let call = line(
-        "assistant",
-        "00",
-        r#"{"role":"assistant","content":[{"type":"tool_use","id":"s9","name":"Write","input":{"file_path":"/work/app/b.rs"}}]}"#,
-    );
-    let refused = line(
-        "user",
-        "01",
-        r#"{"role":"user","content":[{"type":"tool_result","tool_use_id":"s9","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected."}]}"#,
-    );
-    let notice = line(
-        "user",
-        "02",
-        r#"{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}"#,
-    );
-    let in_sub = |e: &World| {
-        e.calls()
-            .iter()
-            .filter(|c| c.1 == 1)
-            .fold((0, 0), |a, c| (a.0 + c.2[3], a.1 + c.2[4]))
-    };
-    let mut e = env(MAIN, &format!("{SUB}{call}{refused}"));
-    e.scan();
-    e.backfill();
-    assert_eq!(in_sub(&e), (1, 0), "the refusal its transcript ends on");
-    e.scan();
-    assert_eq!(in_sub(&e), (1, 0));
-    append(&e.sub(), &notice);
-    e.scan();
-    assert_eq!(
-        in_sub(&e),
-        (0, 1),
-        "the same call, interrupted, counted once"
-    );
-    e.scan();
-    assert_eq!(in_sub(&e), (0, 1));
 }
 
 #[test]
