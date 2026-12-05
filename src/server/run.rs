@@ -67,20 +67,22 @@ async fn shutdown_asked() {
     }
 }
 
-/// Resolves on Ctrl-C, SIGTERM or `ask_shutdown`.
+/// Resolves on Ctrl-C, SIGTERM or `ask_shutdown`. A signal also ends the agent runs that are
+/// alive: their groups would not be reached by it, and eye is about to go.
 pub async fn shutdown_signal() {
+    use crate::agents::children::stop;
     use tokio::signal::unix::{signal, SignalKind};
     match signal(SignalKind::terminate()) {
         Ok(mut term) => {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
+                _ = tokio::signal::ctrl_c() => stop(),
+                _ = term.recv() => stop(),
                 _ = shutdown_asked() => {}
             }
         }
         Err(_) => {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
+                _ = tokio::signal::ctrl_c() => stop(),
                 _ = shutdown_asked() => {}
             }
         }

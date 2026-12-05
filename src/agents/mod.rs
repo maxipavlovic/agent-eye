@@ -18,6 +18,8 @@ pub mod codex;
 pub mod command_label;
 /// What the adapters' headless runs share: running the child with a timeout, the JSON in a reply.
 mod headless;
+/// The agent runs that are alive, ended when eye is told to stop.
+pub use headless::children;
 /// Adding eye's hooks to an agent's JSON hooks file and taking them out again.
 pub mod hooks_file;
 /// OpenCode.

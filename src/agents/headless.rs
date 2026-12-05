@@ -1,6 +1,8 @@
 //! What the adapters' headless runs have in common: running a child with a time limit, and the
 //! JSON in a reply.
 
+pub mod children;
+
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::io::{BufReader, Read, Write};
@@ -56,14 +58,19 @@ impl Exit {
     }
 }
 
-/// End a child that took too long, and everything it started: it leads a process group of its
-/// own (see [`run`]), and the whole group gets SIGKILL. Then reap the child.
-fn kill_group(child: &mut Child) {
+/// SIGKILL to the process group `child` leads (see [`run`]).
+fn end_group(child: &Child) {
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: killpg with a group id and a signal number touches no memory. The child has not
-        // been waited for, so its pid and the group are still its own.
+        // SAFETY: killpg with a group id and a signal number touches no memory. A group that is
+        // already gone is an error nobody needs.
         unsafe { libc::killpg(group, libc::SIGKILL) };
     }
+}
+
+/// End a child that took too long, or that cannot go on, and everything it started. The child
+/// has not been waited for, so its pid and its group are still its own. Then reap it.
+fn kill_group(child: &mut Child) {
+    end_group(child);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -72,9 +79,10 @@ fn kill_group(child: &mut Child) {
 /// `None` means it took longer: it and everything it started were killed, and it was reaped. The
 /// caller judges the exit with an [`Exit`].
 ///
-/// The child leads a process group of its own, so a timeout can end what it forked (an agent's
-/// helper, a shell's `sleep`) and not only the child. A Ctrl-C at the terminal reaches eye and not
-/// the child.
+/// The child leads a process group of its own, so that what it forked (an agent's helper, a
+/// shell's `sleep`) can be ended with it: on a timeout, and when the child has ended, since
+/// whatever of its group is still there then is a leftover that would hold the output pipes open.
+/// The group is noted in [`children`] while it lives, so that a signal to eye ends it too.
 ///
 /// The input goes in on a thread of its own, so a prompt larger than the pipe never blocks the
 /// wait; both output pipes are read as the child writes, so a chatty child never stalls on them.
@@ -83,6 +91,7 @@ pub(super) fn run(
     stdin: Option<String>,
     timeout: Duration,
 ) -> Result<Option<Run>> {
+    children::ensure_running()?;
     cmd.stdin(if stdin.is_some() {
         Stdio::piped()
     } else {
@@ -97,6 +106,13 @@ pub(super) fn run(
             cmd.get_program().to_string_lossy()
         )
     })?;
+    let _noted = match children::Noted::new(child.id()) {
+        Ok(noted) => noted,
+        Err(e) => {
+            kill_group(&mut child);
+            return Err(e);
+        }
+    };
     let writer = child.stdin.take().zip(stdin).map(|(mut pipe, text)| {
         std::thread::spawn(move || {
             let _ = pipe.write_all(text.as_bytes());
@@ -106,15 +122,20 @@ pub(super) fn run(
     let err = child.stderr.take().map(drain);
     let start = Instant::now();
     let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if start.elapsed() > timeout => {
+                kill_group(&mut child);
+                return Ok(None);
+            }
+            Ok(None) => std::thread::sleep(POLL),
+            Err(e) => {
+                kill_group(&mut child);
+                return Err(e.into());
+            }
         }
-        if start.elapsed() > timeout {
-            kill_group(&mut child);
-            return Ok(None);
-        }
-        std::thread::sleep(POLL);
     };
+    end_group(&child);
     let _ = writer.map(JoinHandle::join);
     let bytes = |h: Option<JoinHandle<Vec<u8>>>| h.map(|h| h.join().unwrap_or_default());
     Ok(Some(Run {
@@ -228,6 +249,32 @@ mod tests {
         assert!(
             !still_there(pid.trim()),
             "the sleep the child forked ({}) outlived the timeout",
+            pid.trim()
+        );
+    }
+
+    #[test]
+    fn a_helper_that_outlives_the_child_cannot_hold_the_output_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        // the sleep keeps stdout open after the shell has answered and gone
+        let mut cmd = sh(r#"sleep 60 & echo $! > "$0"; echo answer"#);
+        cmd.arg(&pid_file);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(run(cmd, None, Duration::from_secs(30)));
+        });
+        let run = rx
+            .recv_timeout(Duration::from_secs(15))
+            .expect("the run waited for the helper's end, not the child's")
+            .unwrap()
+            .expect("the child ended in time");
+        assert!(run.status.success());
+        assert_eq!(run.stdout_text(), "answer\n", "what the child said");
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(
+            !still_there(pid.trim()),
+            "the helper ({}) outlived the child that started it",
             pid.trim()
         );
     }

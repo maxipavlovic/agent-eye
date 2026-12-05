@@ -172,6 +172,13 @@ Sessions that are hidden, archived, or in an excluded folder are skipped. `[summ
 false` turns summaries off completely, and then nothing is sent anywhere. Summaries use your agent's
 plan.
 
+Every one of these runs is a child of eye that leads a process group of its own, and eye ends the
+whole group, with what the agent started, when the run goes over its time, when the child has
+ended (a helper left behind would hold the answer's pipe open), on Ctrl-C, SIGTERM or
+SIGHUP to a command that runs an agent, and on SIGINT or SIGTERM to the daemon or the board (a
+restart or an upgrade stops it that way). A SIGKILL to eye cannot be caught, so an agent run may
+outlive it and finish on your plan.
+
 ### The Claude lock-down, checked
 
 Checked on 4 Dec 2026 against a real Claude Code 2.1.311 with `--model haiku --no-session-persistence`,
