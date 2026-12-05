@@ -8,10 +8,12 @@
 //! head`. The line reports both, so the counts can rank programs by what starts each command.
 //!
 //! What is not a program is skipped: `cd`, variable assignments, redirections, the keywords that
-//! only start a clause (`do`, `then`, ...), the body of a heredoc, and the wrappers that run another
-//! command (`env`, `sudo`, `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`,
-//! `noglob`, `xargs`, `rtk`), whose own command is the program. Runners such as `npx` or `docker
-//! exec` stay programs. A path or a local script is no name to keep: it becomes `(script)`.
+//! only start a clause (`do`, `then`, ...), the body of a heredoc, the patterns of a `case` arm
+//! (`NONE)`, `a|b)`), arithmetic (`((i++))`), the words of an array (`names=(a b)`), the call of a
+//! function the line defines, and the wrappers that run another command (`env`, `sudo`,
+//! `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`, `xargs`, `rtk`),
+//! whose own command is the program. Runners such as `npx` or `docker exec` stay programs. A path
+//! or a local script is no name to keep: it becomes `(script)`.
 
 /// What a path, a local script or a name that is too long becomes.
 pub const SCRIPT: &str = "(script)";
@@ -26,8 +28,8 @@ const CLAUSE_STARTS: [&str; 9] = [
     "if", "then", "else", "elif", "while", "until", "do", "!", "{",
 ];
 /// Words that are the shell's own syntax: a part that starts with one runs nothing.
-const SYNTAX: [&str; 12] = [
-    "for", "select", "case", "done", "fi", "esac", "}", "function", "[", "[[", "break", "continue",
+const SYNTAX: [&str; 11] = [
+    "for", "select", "case", "done", "fi", "esac", "}", "[", "[[", "break", "continue",
 ];
 /// Shell builtins that change the shell, not run a program: they start no command worth counting.
 const BUILTINS: [&str; 17] = [
@@ -55,8 +57,9 @@ pub struct Programs {
 /// The programs of a shell line.
 pub fn programs(line: &str) -> Programs {
     let mut out = Programs::default();
-    for seg in segments(line) {
-        let Some(p) = program_of(&seg.words) else {
+    let (segs, functions) = segments(line);
+    for seg in segs {
+        let Some(p) = program_of(&seg.words).filter(|p| !functions.contains(p)) else {
             continue;
         };
         if !seg.piped && !out.starts.contains(&p) {
@@ -75,22 +78,25 @@ struct Segment {
     piped: bool,
 }
 
-/// Every command of the text. A command substitution is a command of its own, and starts one even
-/// inside a pipeline.
-fn segments(src: &str) -> Vec<Segment> {
+/// Every command of the text, and the names of the functions the text defines (their calls are no
+/// program). A command substitution is a command of its own, and starts one even inside a
+/// pipeline.
+fn segments(src: &str) -> (Vec<Segment>, Vec<String>) {
     let chars: Vec<char> = src.chars().collect();
-    let mut lexer = Lexer {
-        chars: &chars,
-        at: 0,
-        segs: vec![],
-        cur: vec![],
-        word: String::new(),
-        in_word: false,
-        after_pipe: false,
-        heredocs: vec![],
-    };
+    let mut lexer = Lexer::new(&chars, Inside::Top);
     lexer.run();
-    lexer.segs
+    (lexer.segs, lexer.functions)
+}
+
+/// What a lexer reads: the text of a line, or what lies between the brackets of a command
+/// substitution or of an array, which a `)` closes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Inside {
+    Top,
+    /// `$( ... )`, `<( ... )` and `>( ... )`: its commands are commands of the line.
+    Substitution,
+    /// `name=( ... )`: its words are values, no command. Only the substitutions in it run.
+    Array,
 }
 
 struct Lexer<'a> {
@@ -105,28 +111,90 @@ struct Lexer<'a> {
     after_pipe: bool,
     /// Heredocs opened on the line being read: the delimiter, and whether `<<-` strips tabs.
     heredocs: Vec<(String, bool)>,
+    inside: Inside,
+    /// `(` of subshells and groups that are still open.
+    parens: usize,
+    /// `case` clauses that are still open.
+    cases: usize,
+    /// Reading the patterns of a case arm (`a|b)`): words that name no command, up to the `)`.
+    in_pattern: bool,
+    /// Functions the text defines.
+    functions: Vec<String>,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
+    fn new(chars: &'a [char], inside: Inside) -> Lexer<'a> {
+        Lexer {
+            chars,
+            at: 0,
+            segs: vec![],
+            cur: vec![],
+            word: String::new(),
+            in_word: false,
+            after_pipe: false,
+            heredocs: vec![],
+            inside,
+            parens: 0,
+            cases: 0,
+            in_pattern: false,
+            functions: vec![],
+        }
+    }
+
     fn peek(&self, n: usize) -> Option<char> {
         self.chars.get(self.at + n).copied()
     }
 
     fn end_word(&mut self) {
-        if self.in_word {
-            self.cur.push(std::mem::take(&mut self.word));
-            self.in_word = false;
+        if !self.in_word {
+            return;
+        }
+        let w = std::mem::take(&mut self.word);
+        self.in_word = false;
+        if self.in_pattern && w == "esac" {
+            // the last arm was closed by `;;`, and the clause ends
+            self.cases = self.cases.saturating_sub(1);
+            self.in_pattern = false;
+            self.cur.clear();
+            return;
+        }
+        self.cur.push(w);
+        // `case WORD in`: the words up to the next `)` are the patterns of an arm
+        let rest: Vec<&String> = self
+            .cur
+            .iter()
+            .skip_while(|w| CLAUSE_STARTS.contains(&w.as_str()))
+            .collect();
+        if !self.in_pattern && rest.len() == 3 && rest[0] == "case" && rest[2] == "in" {
+            self.cases += 1;
+            self.in_pattern = true;
+            self.cur.clear();
         }
     }
 
     fn end_segment(&mut self) {
         self.end_word();
-        if !self.cur.is_empty() {
-            self.segs.push(Segment {
-                words: std::mem::take(&mut self.cur),
-                piped: std::mem::take(&mut self.after_pipe),
-            });
+        if self.inside == Inside::Array {
+            self.cur.clear();
+            return;
         }
+        if self.cur.is_empty() {
+            return;
+        }
+        match self.cur.first().map(String::as_str) {
+            // the clause ends with its last arm's command
+            Some("esac") => self.cases = self.cases.saturating_sub(1),
+            Some("function") => {
+                if let Some(name) = self.cur.get(1) {
+                    self.functions.push(name.trim_end_matches("()").to_string());
+                }
+            }
+            _ => {}
+        }
+        self.segs.push(Segment {
+            words: std::mem::take(&mut self.cur),
+            piped: std::mem::take(&mut self.after_pipe),
+        });
     }
 
     fn push(&mut self, c: char) {
@@ -155,22 +223,78 @@ impl Lexer<'_> {
                     self.end_word();
                     self.at += 1;
                 }
+                // the patterns of an arm may go over several lines
+                '\n' if self.in_pattern => {
+                    self.end_word();
+                    self.at += 1;
+                }
                 '\n' => {
                     self.end_segment();
                     self.at += 1;
                     self.skip_heredoc_bodies();
                 }
                 // `name()` starts a function definition: the name is no program
-                '(' if self.peek(1) == Some(')')
+                '(' if !self.in_pattern
+                    && self.peek(1) == Some(')')
                     && self.cur.len() + usize::from(self.in_word) <= 1 =>
                 {
-                    self.word.clear();
+                    let name = if self.in_word {
+                        std::mem::take(&mut self.word)
+                    } else {
+                        self.cur.first().cloned().unwrap_or_default()
+                    };
+                    self.functions.push(name);
                     self.in_word = false;
                     self.cur.clear();
                     self.at += 2;
                 }
-                ';' | '(' | ')' => {
+                // `((...))` is arithmetic, which runs no command
+                '(' if !self.in_pattern && self.arithmetic_end().is_some() => {
+                    self.end_word();
+                    self.at = self.arithmetic_end().unwrap_or(self.at + 1);
+                }
+                // `name=( ... )`: an array, whose words are values
+                '(' if !self.in_pattern && self.in_word && is_assignment(&self.word) => {
+                    self.array();
+                }
+                '(' if self.in_pattern => self.at += 1,
+                '(' => {
+                    self.parens += 1;
                     self.end_segment();
+                    self.at += 1;
+                }
+                ')' => {
+                    self.end_word();
+                    if self.in_pattern {
+                        // the patterns of an arm end: its commands follow
+                        self.cur.clear();
+                        self.in_pattern = false;
+                        self.at += 1;
+                    } else if self.inside != Inside::Top && self.parens == 0 {
+                        // the end of the substitution or array this lexer reads
+                        self.end_segment();
+                        return;
+                    } else {
+                        self.parens = self.parens.saturating_sub(1);
+                        self.end_segment();
+                        self.at += 1;
+                    }
+                }
+                ';' => {
+                    self.end_segment();
+                    // `;;`, `;&` and `;;&` end the arm of a case clause: the next one's patterns follow
+                    let end = match (self.peek(1), self.peek(2)) {
+                        (Some(';'), Some('&')) => 3,
+                        (Some(';' | '&'), _) => 2,
+                        _ => 1,
+                    };
+                    if self.cases > 0 && end > 1 {
+                        self.in_pattern = true;
+                    }
+                    self.at += end;
+                }
+                '|' if self.in_pattern => {
+                    self.end_word();
                     self.at += 1;
                 }
                 '|' => {
@@ -265,7 +389,11 @@ impl Lexer<'_> {
     fn substitution(&mut self, open: usize) {
         let arithmetic = self.chars[self.at] == '$' && self.peek(2) == Some('(');
         self.at += open;
-        let start = self.at;
+        if !arithmetic {
+            self.nested(Inside::Substitution);
+            self.push(SUBSTITUTION);
+            return;
+        }
         let mut depth = 1;
         while let Some(c) = self.peek(0) {
             match c {
@@ -287,19 +415,63 @@ impl Lexer<'_> {
             }
             self.at += 1;
         }
-        let end = self.at.min(self.chars.len());
         self.at += 1;
-        if arithmetic {
-            self.push(SUBSTITUTION);
-            return;
-        }
-        let inner: String = self.chars[start..end].iter().collect();
-        self.inner(&inner);
+        self.push(SUBSTITUTION);
     }
 
-    /// The commands of a substitution join the others; the word that holds it is no program name.
+    /// Read what lies between the brackets just opened with a lexer of its own, which knows the
+    /// quotes, heredocs and `case` patterns that hide a `)`, and go on after the one that closes
+    /// them. The commands it finds join the others.
+    fn nested(&mut self, inside: Inside) {
+        let mut lexer = Lexer::new(&self.chars[self.at.min(self.chars.len())..], inside);
+        lexer.functions = self.functions.clone();
+        lexer.run();
+        self.segs.extend(lexer.segs);
+        self.at += lexer.at + 1;
+    }
+
+    /// `name=( ... )`: the words of the array are values. A substitution among them runs.
+    fn array(&mut self) {
+        self.at += 1;
+        self.nested(Inside::Array);
+        self.push(SUBSTITUTION);
+    }
+
+    /// Where the `))` that closes the `((` at the cursor ends, when it is arithmetic (`((i++))`,
+    /// `(( n = (1 + 2) * 3 ))`). Two groups side by side, `((cd a) && (cd b))`, are not.
+    fn arithmetic_end(&self) -> Option<usize> {
+        if self.peek(1) != Some('(') {
+            return None;
+        }
+        let mut depth = 2;
+        let mut at = self.at + 2;
+        while let Some(&c) = self.chars.get(at) {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 1 {
+                        return (self.chars.get(at + 1) == Some(&')')).then_some(at + 2);
+                    }
+                }
+                '\\' => at += 1,
+                '\'' | '"' => {
+                    at += 1;
+                    while self.chars.get(at).is_some_and(|&q| q != c) {
+                        at += 1;
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The commands of a backtick substitution join the others; the word that holds it is no
+    /// program name.
     fn inner(&mut self, text: &str) {
-        self.segs.extend(segments(text));
+        self.segs.extend(segments(text).0);
         self.push(SUBSTITUTION);
     }
 
@@ -410,6 +582,9 @@ fn program_of(words: &[String]) -> Option<String> {
             i += 1 + usize::from(target_follows);
         } else if is_assignment(w) || CLAUSE_STARTS.contains(&w) {
             i += 1;
+        } else if w == "function" {
+            // `function name { ... }`: the keyword and the name, then the body
+            i += 2;
         } else if BUILTINS.contains(&w) || SYNTAX.contains(&w) {
             return None;
         } else {
