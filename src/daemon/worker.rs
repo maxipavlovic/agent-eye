@@ -33,7 +33,8 @@ const MEMORY_EVERY: Duration = Duration::from_secs(600);
 const RESTART_WAIT: Duration = Duration::from_secs(60);
 
 /// Start the worker. It runs until `stop` is set, or until the binary on disk is upgraded: then
-/// it waits for the jobs, sets `upgraded` and asks the board to shut down.
+/// it waits for the jobs, sets `upgraded` and asks the board to shut down. A `stop` that comes
+/// during the wait ends it, and nothing is restarted.
 pub(super) fn spawn(
     paths: &Paths,
     cfg: &Config,
@@ -68,7 +69,11 @@ pub(super) fn spawn(
             jobs.quiet(&paths, &cfg);
             if watch.as_mut().is_some_and(|w| w.upgraded()) {
                 log(&paths, "the binary was upgraded; restarting into it");
-                jobs.wait_until_idle(RESTART_WAIT);
+                jobs.wait_until_idle(&stop, RESTART_WAIT);
+                if stop.load(Ordering::Relaxed) {
+                    // the daemon is stopping already, on a signal or a failure: no restart
+                    break;
+                }
                 upgraded.store(true, Ordering::SeqCst);
                 server::ask_shutdown();
                 break;
@@ -180,8 +185,8 @@ impl Jobs {
         }
     }
 
-    /// Wait for every job to end, for up to `limit`.
-    fn wait_until_idle(&self, limit: Duration) {
+    /// Wait for every job to end, for up to `limit`, or until `stop` is set.
+    fn wait_until_idle(&self, stop: &AtomicBool, limit: Duration) {
         wait_until_idle(
             &[
                 &self.busy,
@@ -190,16 +195,18 @@ impl Jobs {
                 &self.usage_busy,
                 &self.memory_busy,
             ],
+            stop,
             limit,
         );
     }
 }
 
-/// Wait until none of the background jobs runs, or `limit` has passed. True when all are done.
-pub(super) fn wait_until_idle(jobs: &[&AtomicBool], limit: Duration) -> bool {
+/// Wait until none of the background jobs runs, `limit` has passed or `stop` is set: a daemon that
+/// is stopping has no use for jobs that end. True when all are done.
+pub(super) fn wait_until_idle(jobs: &[&AtomicBool], stop: &AtomicBool, limit: Duration) -> bool {
     let since = Instant::now();
     while jobs.iter().any(|j| j.load(Ordering::SeqCst)) {
-        if since.elapsed() >= limit {
+        if stop.load(Ordering::Relaxed) || since.elapsed() >= limit {
             return false;
         }
         std::thread::sleep(Duration::from_millis(50));

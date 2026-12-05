@@ -653,8 +653,9 @@ fn an_upgrade_waits_for_every_background_job_and_gives_up_after_the_limit() {
     let jobs: Vec<Arc<AtomicBool>> = (0..4).map(|_| Arc::new(AtomicBool::new(true))).collect();
     let refs: Vec<&AtomicBool> = jobs.iter().map(|j| j.as_ref()).collect();
     // a job that never ends is waited for up to the limit, and then left
+    let never = AtomicBool::new(false);
     let t = Instant::now();
-    assert!(!wait_until_idle(&refs, Duration::from_millis(150)));
+    assert!(!wait_until_idle(&refs, &never, Duration::from_millis(150)));
     assert!(t.elapsed() >= Duration::from_millis(150));
     // each job ends in its turn: the wait lasts until the last one has
     let ending: Vec<_> = jobs
@@ -669,7 +670,7 @@ fn an_upgrade_waits_for_every_background_job_and_gives_up_after_the_limit() {
         })
         .collect();
     let t = Instant::now();
-    assert!(wait_until_idle(&refs, Duration::from_secs(10)));
+    assert!(wait_until_idle(&refs, &never, Duration::from_secs(10)));
     assert!(
         t.elapsed() >= Duration::from_millis(350),
         "{:?}",
@@ -678,5 +679,33 @@ fn an_upgrade_waits_for_every_background_job_and_gives_up_after_the_limit() {
     for e in ending {
         e.join().unwrap();
     }
-    assert!(wait_until_idle(&[], Duration::ZERO), "no jobs, no wait");
+    assert!(
+        wait_until_idle(&[], &never, Duration::ZERO),
+        "no jobs, no wait"
+    );
+}
+
+#[test]
+fn a_stop_ends_the_wait_for_a_job_that_does_not_end() {
+    let busy = AtomicBool::new(true);
+    let stop = AtomicBool::new(true);
+    let t = Instant::now();
+    assert!(!wait_until_idle(&[&busy], &stop, Duration::from_secs(60)));
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+    // a stop that comes while it waits ends it too, long before the limit
+    stop.store(false, Ordering::SeqCst);
+    let t = Instant::now();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            stop.store(true, Ordering::SeqCst);
+        });
+        assert!(!wait_until_idle(&[&busy], &stop, Duration::from_secs(60)));
+    });
+    assert!(
+        t.elapsed() >= Duration::from_millis(200),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
 }

@@ -53,6 +53,7 @@ pub(super) fn spawn_watcher(st: Shared) {
 }
 
 static SHUTDOWN_ASKED: AtomicBool = AtomicBool::new(false);
+static SIGNALLED: AtomicBool = AtomicBool::new(false);
 /// How long requests still open at shutdown get to finish.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
@@ -61,32 +62,70 @@ pub fn ask_shutdown() {
     SHUTDOWN_ASKED.store(true, Ordering::SeqCst);
 }
 
+/// Has Ctrl-C, SIGTERM or SIGHUP reached this process? Not `ask_shutdown`: that one is eye's own.
+/// A stop from outside wins over the daemon's own restart, which would start the new binary in a
+/// process that has no signal left to answer.
+pub fn signalled() -> bool {
+    SIGNALLED.load(Ordering::SeqCst)
+}
+
 async fn shutdown_asked() {
     while !SHUTDOWN_ASKED.load(Ordering::SeqCst) {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
-/// Resolves on Ctrl-C, SIGTERM, SIGHUP or `ask_shutdown`. A signal also ends the agent runs that
-/// are alive: their groups would not be reached by it, and eye is about to go. SIGHUP is how a
-/// terminal that closes reaches a daemon or a board started from it.
+/// The signals that stop eye, listened for from the moment they are made.
+struct StopSignals {
+    interrupt: Option<tokio::signal::unix::Signal>,
+    term: Option<tokio::signal::unix::Signal>,
+    hangup: Option<tokio::signal::unix::Signal>,
+}
+
+impl StopSignals {
+    /// A hangup that was ignored when eye started (`nohup eye daemon &`) stays ignored: that is
+    /// the user asking for eye to outlive its terminal.
+    fn listen() -> Self {
+        use tokio::signal::unix::{signal, SignalKind};
+        StopSignals {
+            interrupt: signal(SignalKind::interrupt()).ok(),
+            term: signal(SignalKind::terminate()).ok(),
+            hangup: if hangup_ignored() {
+                None
+            } else {
+                signal(SignalKind::hangup()).ok()
+            },
+        }
+    }
+
+    /// Resolves when one arrives, after it has been noted and the agent runs that are alive have
+    /// been ended: their groups would not be reached by it, and eye is about to go.
+    async fn arrive(&mut self) {
+        tokio::select! {
+            _ = arrives(&mut self.interrupt) => {}
+            _ = arrives(&mut self.term) => {}
+            _ = arrives(&mut self.hangup) => {}
+        }
+        SIGNALLED.store(true, Ordering::SeqCst);
+        crate::agents::children::stop();
+    }
+}
+
+/// Resolves on Ctrl-C, SIGTERM, SIGHUP or `ask_shutdown`. SIGHUP is how a terminal that closes
+/// reaches a daemon or a board started from it.
 ///
-/// A hangup that was ignored when eye started (`nohup eye daemon &`) stays ignored: that is the
-/// user asking for eye to outlive its terminal.
+/// After `ask_shutdown` the signals are still listened for, until the runtime ends: a stop that
+/// comes while the server winds down is noted by `signalled` all the same.
 pub async fn shutdown_signal() {
-    use crate::agents::children::stop;
-    use tokio::signal::unix::{signal, SignalKind};
-    let mut term = signal(SignalKind::terminate()).ok();
-    let mut hangup = if hangup_ignored() {
-        None
-    } else {
-        signal(SignalKind::hangup()).ok()
+    let mut signals = StopSignals::listen();
+    // a signal that comes together with the request is the one that counts
+    let asked = tokio::select! {
+        biased;
+        _ = signals.arrive() => false,
+        _ = shutdown_asked() => true,
     };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => stop(),
-        _ = arrives(&mut term) => stop(),
-        _ = arrives(&mut hangup) => stop(),
-        _ = shutdown_asked() => {}
+    if asked {
+        tokio::spawn(async move { signals.arrive().await });
     }
 }
 

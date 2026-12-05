@@ -26,7 +26,8 @@ pub use files::{log, running_pid, Lock};
 pub use rounds::{quiet_round, quiet_sessions};
 
 /// Run until SIGINT/SIGTERM. With `board` and `board.enabled`, the board is served from this process.
-/// When its binary is upgraded on disk, it stops the same way and starts the new one in its place.
+/// When its binary is upgraded on disk, it stops the same way and starts the new one in its place,
+/// unless a signal asked it to stop first.
 pub fn run(paths: Paths, cfg: Config, port: u16, board: bool) -> Result<()> {
     paths.ensure_home()?;
     crate::night::bin::note_running();
@@ -52,11 +53,21 @@ pub fn run(paths: Paths, cfg: Config, port: u16, board: bool) -> Result<()> {
     stop.store(true, Ordering::Relaxed);
     let _ = worker.join();
     log(&paths, "daemon stop");
-    if let Some(bin) = bin.filter(|_| upgraded.load(Ordering::SeqCst)) {
-        // the jobs were waited for, but not for ever: a run still going would outlive the exec
-        crate::agents::children::stop();
-        drop(lock);
-        return Err(upgrade::restart(&bin));
+    match bin.filter(|_| upgraded.load(Ordering::SeqCst)) {
+        // A stop from outside wins. The new binary would start in this process with no signal
+        // left to answer, and run on until the service manager gave up on it; the manager
+        // starts the new binary itself after a stop.
+        Some(_) if server::signalled() => log(
+            &paths,
+            "stopped by a signal after the binary was upgraded; not restarting in place",
+        ),
+        Some(bin) => {
+            // the jobs were waited for, but not for ever: a run still going would outlive the exec
+            crate::agents::children::stop();
+            drop(lock);
+            return Err(upgrade::restart(&bin));
+        }
+        None => {}
     }
     result
 }

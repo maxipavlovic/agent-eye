@@ -113,6 +113,7 @@ The hooks and the service run eye from where Homebrew or cargo keeps it, when it
 copied to `~/.local/bin`. The daemon looks at the file it was started from at every tick. When an
 upgrade has replaced it (the same new file at two looks in a row), it stops as it does on SIGTERM
 (board requests still open get two seconds, and a snapshot, summaries, a night pass, a usage count or a leftovers scan under way get up to a minute to finish) and execs the new binary with the same arguments, in the same process (`daemon/upgrade.rs`).
+A stop signal (SIGINT, SIGTERM, SIGHUP) that comes before the exec wins: `agent-eye install` swaps the binary and then restarts the service, and that restart must end the daemon, not hand it to a process with no signal left to answer. The wait for the jobs does not outlast the stop, the daemon stops as on any SIGTERM (two seconds for open board requests, exit status 0), and the service manager starts the new binary. A hangup that `nohup` made the daemon ignore is still ignored.
 
 `install`, `uninstall` and `board on|off` print a short summary (`report.rs`): one line for each
 area (`agents`, `binary`, `claude`, `codex`, `daemon`, `board`), home paths as `~`, and what the

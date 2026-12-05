@@ -29,7 +29,8 @@ pub use board::board_json;
 pub use card::{card_json, CardCtx};
 pub use guard::ensure_token;
 pub use run::{
-    ask_shutdown, board_url, landing_link, serve, serve_when_free, shutdown_signal, OnBusy,
+    ask_shutdown, board_url, landing_link, serve, serve_when_free, shutdown_signal, signalled,
+    OnBusy,
 };
 pub use serving::is_served;
 
