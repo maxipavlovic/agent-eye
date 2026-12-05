@@ -31,7 +31,7 @@ const under = (p: Page) => p.evaluate((floor) => {
     const drawn = el.closest('svg') !== null;
     const scale = drawn ? ((el as SVGGraphicsElement).getScreenCTM()?.a ?? 1) : 1;
     const size = Math.round(Number.parseFloat(css.fontSize) * scale * 100) / 100;
-    const name = `${el.tagName.toLowerCase()}.${String(el.className instanceof SVGAnimatedString ? el.className.baseVal : el.className).trim().replace(/\s+/g, '.')} "${text.slice(0, 20)}"`;
+    const name = `${el.tagName.toLowerCase()}.${String((el.className as unknown) instanceof SVGAnimatedString ? (el.className as unknown as SVGAnimatedString).baseVal : el.className).trim().replace(/\s+/g, '.')} "${text.slice(0, 20)}"`;
     if (size < floor) found.add(`${name} is ${size}px`);
     // capitals: set by the style, drawn by ink's pixel font (which has no lower case), or written that way (an acronym of up to three letters is a word, not a label)
     const caps = css.textTransform === 'uppercase' || /silkscreen/i.test(css.fontFamily) || (text === text.toUpperCase() && /[A-Z].*[A-Z].*[A-Z].*[A-Z]|[A-Z]{2,} [A-Z]{2,}/.test(text));
