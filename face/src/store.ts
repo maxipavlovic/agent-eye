@@ -69,7 +69,7 @@ export interface Store {
   tools(days: number): Promise<ToolsReport | null>;
   /** The steering clock over `weeks` weeks; null (quietly) when the engine has no clock (a 404); any other failure is thrown. */
   clock(weeks: number): Promise<ClockReport | null>;
-  /** What was decided and what is still open in every project; null (quietly) when the engine cannot say. */
+  /** What was decided and what is still open in every project; null (quietly) when the engine has no such list (a 404); any other failure is thrown. */
   decisions(q: DecisionsQuery): Promise<DecisionsLog | null>;
   /** The config keys the board may change; null (quietly) when the engine has no settings. */
   settings(): Promise<SettingsState | null>;
@@ -336,8 +336,9 @@ export function createStore(src: Source, { defaultTheme = 'auto' }: { defaultThe
   async function decisions(q: DecisionsQuery) {
     try {
       return await src.decisions(q);
-    } catch {
-      return null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
     }
   }
 

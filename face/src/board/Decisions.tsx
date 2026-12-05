@@ -10,6 +10,9 @@ import { usePanelEsc } from './panelEsc';
 /** Is the DECISIONS view open? The header button sets it. */
 export const decisionsPanel = signal(false);
 
+/** What the view says when the engine has no decisions list (one older than the view). */
+const OLD_ENGINE = 'This engine cannot list decisions. Update eye, then reload.';
+
 /** How long the search waits for the next key before it asks. */
 const TYPING_MS = 250;
 
@@ -68,7 +71,8 @@ export function DecisionsHost({ store }: { store: Store }) {
   /** The words the log was last asked for: what was typed, once the typing paused. */
   const words = useSignal('');
   const log = useSignal<DecisionsLog | null>(null);
-  const failed = useSignal(false);
+  /** Why the log is not there, in the engine's words (an older engine: the line to update). */
+  const failed = useSignal<string | null>(null);
   const tab = useSignal<DecisionsTab>('decided');
   const all = useSignal(false);
   useEffect(() => {
@@ -76,7 +80,7 @@ export function DecisionsHost({ store }: { store: Store }) {
     typed.value = '';
     words.value = '';
     log.value = null;
-    failed.value = false;
+    failed.value = null;
     tab.value = 'decided';
     all.value = false;
   }, [open]);
@@ -88,14 +92,19 @@ export function DecisionsHost({ store }: { store: Store }) {
   useEffect(() => {
     if (!open) return;
     let live = true;
-    failed.value = false;
+    failed.value = null;
     void store.decisions({ words: words.value, limit: ASK_LIMIT }).then((r) => {
       if (!live) return;
       // the tab to start on is chosen from the first answer, before anything was searched
       if (r && log.value === null && words.value === '') tab.value = firstTab(r);
       log.value = r;
-      failed.value = r === null;
+      failed.value = r === null ? OLD_ENGINE : null;
       all.value = false;
+    }, (e: unknown) => {
+      if (!live) return;
+      // a search the engine refused says why, in its words; the view never blames the version for it
+      log.value = null;
+      failed.value = e instanceof Error ? e.message : String(e);
     });
     return () => { live = false; };
   }, [open, words.value]);
@@ -123,7 +132,7 @@ export function DecisionsHost({ store }: { store: Store }) {
             ))}
           </div>
           {!l && !failed.value && <p class="state">Loading…<i class="dots" /></p>}
-          {failed.value && <p class="state">This engine cannot list decisions. Update eye, then reload.</p>}
+          {failed.value && <p class="state">{failed.value}</p>}
           {l && (
             <HlWords.Provider value={hlPattern(words.value)}>
               <div role="tabpanel" aria-label={TABS.find((t) => t.tab === tab.value)!.label}>

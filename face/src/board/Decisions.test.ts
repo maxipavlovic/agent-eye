@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DecisionsLog, DecisionsQuery, LogItem, Source } from '../api/types';
 import { fixtureSource } from '../data/fixture';
+import { ApiError } from '../data/live';
 import { keepPrefsLocal } from '../prefs';
 import { LOOKS } from '../testing/looks';
 import { mountBoard, unmount } from '../testing/mount';
@@ -172,9 +173,25 @@ describe.each(LOOKS)('$name', ({ Root }) => {
     });
 
     it('says so when the engine cannot list decisions', async () => {
-      const m = await mount({ decisions: async () => { throw new Error('404'); } });
+      const m = await mount({ decisions: async () => { throw new ApiError('HTTP 404', 404); } });
       button(m.root).click();
       await vi.waitFor(() => expect(panel(m.root)!.textContent).toContain('cannot list decisions'));
+    });
+
+    it('shows the engine\'s reason when it refuses a search, and does not blame the version', async () => {
+      const base = fixtureSource();
+      const m = await mount({
+        decisions: async (q) => {
+          if (q.words === '?') throw new ApiError('nothing to search for in those words', 400);
+          return base.decisions(q);
+        },
+      });
+      await open(m);
+      type(m.root, '?');
+      await vi.waitFor(() => expect(panel(m.root)!.textContent).toContain('nothing to search for in those words'));
+      expect(panel(m.root)!.textContent).not.toContain('cannot list decisions');
+      type(m.root, 'tokens');
+      await vi.waitFor(() => expect(panel(m.root)!.textContent).not.toContain('nothing to search for'));
     });
   });
 });
