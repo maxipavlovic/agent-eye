@@ -826,6 +826,11 @@ fn tools(db: &Db) -> Result<()> {
             [sid(n)],
         )?;
     }
+    // counted by the rules of now: the back-fill must not forget these rows, which no transcript holds
+    db.meta_set(
+        agent_eye::tools::recount::KEY,
+        &agent_eye::tools::recount::VERSION.to_string(),
+    )?;
     Ok(())
 }
 
