@@ -4,7 +4,8 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::io::{BufReader, Read, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -55,9 +56,25 @@ impl Exit {
     }
 }
 
+/// End a child that took too long, and everything it started: it leads a process group of its
+/// own (see [`run`]), and the whole group gets SIGKILL. Then reap the child.
+fn kill_group(child: &mut Child) {
+    if let Ok(group) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: killpg with a group id and a signal number touches no memory. The child has not
+        // been waited for, so its pid and the group are still its own.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Run `cmd` with `stdin` as its input (none when `None`) and wait for it, at most `timeout`.
-/// `None` means it took longer: it was killed and reaped. The caller judges the exit with an
-/// [`Exit`].
+/// `None` means it took longer: it and everything it started were killed, and it was reaped. The
+/// caller judges the exit with an [`Exit`].
+///
+/// The child leads a process group of its own, so a timeout can end what it forked (an agent's
+/// helper, a shell's `sleep`) and not only the child. A Ctrl-C at the terminal reaches eye and not
+/// the child.
 ///
 /// The input goes in on a thread of its own, so a prompt larger than the pipe never blocks the
 /// wait; both output pipes are read as the child writes, so a chatty child never stalls on them.
@@ -72,7 +89,8 @@ pub(super) fn run(
         Stdio::null()
     })
     .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    .stderr(Stdio::piped())
+    .process_group(0);
     let mut child = crate::platform::retry_busy(|| cmd.spawn()).with_context(|| {
         format!(
             "starting `{}` (is it on PATH?)",
@@ -92,8 +110,7 @@ pub(super) fn run(
             break st;
         }
         if start.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_group(&mut child);
             return Ok(None);
         }
         std::thread::sleep(POLL);
@@ -172,6 +189,63 @@ mod tests {
             .unwrap()
             .success();
         assert!(gone, "process {} is still there", pid.trim());
+    }
+
+    /// Is `pid` still a process? A zombie answers signal 0 too, and `init` reaps an orphan within
+    /// moments, so the check is repeated before it says yes.
+    fn still_there(pid: &str) -> bool {
+        let alive = || {
+            sh(r#"kill -0 "$0" 2>/dev/null"#)
+                .arg(pid)
+                .status()
+                .unwrap()
+                .success()
+        };
+        (0..100).any(|_| {
+            let up = alive();
+            if up {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            up
+        }) && alive()
+    }
+
+    #[test]
+    fn a_timeout_ends_what_the_child_started_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        // the shell forks a long sleep of its own and waits for it, as an agent waits for a helper
+        let mut cmd = sh(r#"sleep 60 & echo $! > "$0"; wait"#);
+        cmd.arg(&pid_file);
+        let started = Instant::now();
+        let ended = run(cmd, None, Duration::from_secs(1)).unwrap();
+        assert!(ended.is_none(), "an answer that never came is no answer");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the wait ended with the kill, not with the sleep"
+        );
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(
+            !still_there(pid.trim()),
+            "the sleep the child forked ({}) outlived the timeout",
+            pid.trim()
+        );
+    }
+
+    #[test]
+    fn a_child_leads_a_process_group_of_its_own() {
+        let run = finished(sh("echo $$; ps -o pgid= -p $$"), None);
+        let out = run.stdout_text();
+        let mut words = out.split_whitespace();
+        let (pid, pgid) = (words.next().unwrap(), words.next().unwrap());
+        assert_eq!(pid, pgid, "the child's group is its own");
+        // SAFETY: getpgrp reads this process's group and touches no memory.
+        let ours = unsafe { libc::getpgrp() };
+        assert_ne!(
+            pgid,
+            ours.to_string(),
+            "not eye's group, which a timeout must not touch"
+        );
     }
 
     #[test]
