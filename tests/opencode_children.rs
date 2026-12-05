@@ -270,6 +270,42 @@ fn what_a_sub_agent_did_after_it_was_counted_is_counted_once_in_any_order() {
 }
 
 #[test]
+fn a_home_counted_by_rc1_gets_its_sub_agents_in_one_round_and_the_next_changes_nothing() {
+    let want = whole();
+    let mut w = world();
+    w.scan();
+    w.count();
+    // as 0.6.0-rc.1 left it: only the session's own calls and tokens, and the sub-agents unread
+    let c = &w.db.conn;
+    for q in [
+        "DELETE FROM tool_day WHERE sub=1",
+        "DELETE FROM program_day WHERE program IN ('grep','head','git')",
+        // the tokens of the two sub-agents: 50 and 7 in, 10 and 10 out
+        "UPDATE usage_day SET tok_in=tok_in-57, tok_out=tok_out-20",
+        "UPDATE session SET tok_sub=NULL",
+        "DELETE FROM cursor WHERE path LIKE '%#ses_child' OR path LIKE '%#ses_grandchild'",
+        "DELETE FROM meta WHERE key LIKE 'subtok:%' OR key='counting_version'",
+    ] {
+        c.execute(q, []).unwrap();
+    }
+    assert_ne!((w.counted(), w.tokens()), want);
+    assert_eq!(w.tokens(), (110, 110));
+    // one round
+    w.scan();
+    w.count();
+    assert_eq!((w.counted(), w.tokens()), want);
+    assert_eq!(
+        w.tokens(),
+        (187, 187),
+        "the tokens of the sub-agents are in once"
+    );
+    // and the next one
+    w.scan();
+    w.count();
+    assert_eq!((w.counted(), w.tokens()), want);
+}
+
+#[test]
 fn a_new_sub_agent_of_a_counted_session_is_counted_by_the_next_read() {
     let mut w = world();
     w.scan();

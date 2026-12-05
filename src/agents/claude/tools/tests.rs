@@ -508,6 +508,22 @@ fn a_refusal_the_text_ends_on_is_reported_ahead_once_whatever_the_split() {
 }
 
 #[test]
+fn a_carry_from_rc1_holds_its_refusal_as_already_reported_and_a_new_one_is_not() {
+    // rc.1 wrote `held` calls without `reported`: a whole read counts them, so no read says it twice
+    let carry = serde_json::json!({"open": [], "held": [
+        {"ts": 1, "tool": "Bash", "programs": [], "starts": [], "out_bytes": 0}]});
+    let (calls, _) = read_with(false)(Some(&carry), "");
+    assert!(calls.is_empty(), "{calls:?}");
+    // a call that waited for its result in an rc.1 carry, and is refused now, is reported
+    let carry = serde_json::json!({"open": [["a",
+        {"ts": 1, "tool": "Bash", "programs": [], "starts": [], "out_bytes": 0}]], "held": []});
+    let text = format!("{}\n", result("a", REFUSED, true));
+    let (calls, _) = read_with(false)(Some(&carry), &text);
+    assert_eq!(outcomes(&calls), vec![("Bash", Declined)]);
+    assert!(calls[0].provisional);
+}
+
+#[test]
 fn only_a_refusal_the_file_ends_on_is_provisional() {
     let refused = |id: &str| result(id, REFUSED, true);
     let call = |id: &str| asked(id, "Bash", serde_json::json!({"command": "make"}));

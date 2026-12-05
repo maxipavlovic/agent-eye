@@ -15,6 +15,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 
 pub use waiting::key as waiting_key;
+pub use waiting::PREFIX as WAITING_PREFIX;
 
 /// The longest tool name kept: a model can call a tool anything. A name that is not one
 /// (`tools::is_name`) is kept as `tools::NO_NAME`.

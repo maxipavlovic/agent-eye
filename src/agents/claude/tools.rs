@@ -87,9 +87,15 @@ struct Call {
     #[serde(default)]
     starts: Vec<String>,
     out_bytes: i64,
-    /// A refusal that was reported as `declined` ahead of its message (`Tools::finish`).
-    #[serde(default)]
+    /// A refusal that was reported as `declined` ahead of its message (`Tools::finish`). A carry
+    /// written before that (0.6.0-rc.1) holds refusals that a whole read counts, so they are
+    /// reported.
+    #[serde(default = "reported_before")]
     reported: bool,
+}
+
+fn reported_before() -> bool {
+    true
 }
 
 impl Call {
@@ -285,7 +291,10 @@ impl Tools {
         } else if is_declined(&text) {
             match ended {
                 Some(outcome) => self.done.push(call.ended(outcome)),
-                None => self.carry.held.push(call),
+                None => {
+                    call.reported = false;
+                    self.carry.held.push(call);
+                }
             }
         } else {
             self.done.push(call.ended(ToolOutcome::Error));

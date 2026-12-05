@@ -140,3 +140,14 @@ pub fn whole_read() -> Counted {
     e.backfill();
     e.counted()
 }
+
+/// The calls refused by you in the session, `(declined, interrupted)`, of every tool.
+pub fn refusals(e: &World) -> (i64, i64) {
+    e.calls()
+        .iter()
+        .fold((0, 0), |a, c| (a.0 + c.2[3], a.1 + c.2[4]))
+}
+
+/// `MAIN` up to the refusal of its `Bash` call that the interrupt notice follows (line 13), and the
+/// notice and the rest after it. Before it, the `Edit` call was declined (line 10, the agent went on).
+pub const ENDS_ON_A_REFUSAL: usize = 13;

@@ -13,17 +13,6 @@ use agent_eye::scan::scan;
 use tools_world::*;
 use world::World;
 
-/// The calls refused by you in the session, `(declined, interrupted)`, of every tool.
-fn refusals(e: &World) -> (i64, i64) {
-    e.calls()
-        .iter()
-        .fold((0, 0), |a, c| (a.0 + c.2[3], a.1 + c.2[4]))
-}
-
-/// `MAIN` up to the refusal of its `Bash` call that the interrupt notice follows (line 13), and the
-/// notice and the rest after it. Before it, the `Edit` call was declined (line 10, the agent went on).
-const ENDS_ON_A_REFUSAL: usize = 13;
-
 #[test]
 fn a_session_that_ends_on_a_refusal_counts_it_once_and_the_notice_that_comes_later_moves_it() {
     // `p5_a_decline_at_the_end_of_the_file_is_never_counted` of the v0.6 review

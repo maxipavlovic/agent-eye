@@ -7,6 +7,7 @@ pub mod backfill;
 pub mod carried;
 pub mod context;
 pub mod programs;
+pub mod recount;
 pub mod report;
 pub mod store;
 #[cfg(test)]

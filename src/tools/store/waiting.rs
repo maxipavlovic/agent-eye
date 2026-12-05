@@ -36,9 +36,12 @@ impl Waiting {
     }
 }
 
+/// What the `meta` keys of the lists begin with, the session's id following.
+pub const PREFIX: &str = "tools_waiting:";
+
 /// The `meta` key of a session's list.
 pub fn key(sid: &str) -> String {
-    format!("tools_waiting:{sid}")
+    format!("{PREFIX}{sid}")
 }
 
 fn load(conn: &Connection, sid: &str) -> Result<Vec<Waiting>> {
