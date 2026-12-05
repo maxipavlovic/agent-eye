@@ -113,7 +113,7 @@ export function DecisionsHost({ store }: { store: Store }) {
           <button class="x" onClick={close} aria-label="Close (Esc)">ESC ✕</button>
           <header class="dh"><div><h2>Decisions</h2><p class="umeta">{l ? l.header : 'What you decided with your agents, and what is still open'}</p></div></header>
           <label class="dsearch">
-            <input type="search" aria-label="Search the decisions" placeholder="Search the decisions and questions" autocomplete="off" value={typed.value} onInput={(e) => { typed.value = e.currentTarget.value; }} />
+            <input type="search" aria-label="Search the decisions" placeholder="Search the decisions" autocomplete="off" value={typed.value} onInput={(e) => { typed.value = e.currentTarget.value; }} />
           </label>
           <div class="acts" role="tablist" aria-label="Decisions">
             {TABS.map((t) => (

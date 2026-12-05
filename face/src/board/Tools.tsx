@@ -141,7 +141,7 @@ function Carried({ rows, help, agentName, store }: { rows: ToolsCarried[]; help:
     const by = key === 'size' ? 'size' : key === 'used' ? 'the sessions that used it' : 'the sessions that carried it';
     return (
       <span role="columnheader" class="tvsortcell" aria-sort={now ? (now.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-        <button type="button" class="tvsort" title={now?.dir === 'desc' ? `Sorted by ${by}, most first. Press for least first` : `Sort by ${by}, most first`} onClick={() => { sort.value = nextSort(sort.value, key); }}>{label}</button>
+        <button type="button" class="tvsort" title={now?.dir === 'desc' ? `Sorted by ${by}, most first. Press for least first` : `Sort by ${by}, most first`} onClick={() => { sort.value = nextSort(sort.value, key); }}>{label}{now && <span class="tvarrow" aria-hidden="true"> {now.dir === 'asc' ? '▴' : '▾'}</span>}</button>
       </span>
     );
   };

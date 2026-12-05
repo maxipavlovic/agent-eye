@@ -112,7 +112,7 @@ test.describe('tidy memory', () => {
     await panel.getByRole('button', { name: 'TOOLS' }).click();
     await expect(panel.getByRole('heading', { name: /^CARRIED/ })).toBeVisible();
     // only the memory row opens
-    await expect(panel.locator('.tvtab .tvc button')).toHaveCount(1);
+    await expect(panel.locator('.tvtab .tvc:not(.head) button')).toHaveCount(1);
     await panel.getByRole('button', { name: 'memory index' }).click();
     const detail = panel.locator('.tvdetail');
     await expect(detail.getByLabel('What eye found in this memory')).toContainText('MEMORY.md loads');

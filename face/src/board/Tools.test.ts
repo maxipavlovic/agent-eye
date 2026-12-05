@@ -165,9 +165,9 @@ describe.each(LOOKS)('$name', ({ Root }) => {
   describe('sorting CARRIED', () => {
     const names = (root: HTMLElement) => rows(root).map((c) => c[2]);
     const heads = (root: HTMLElement) => [...root.querySelectorAll('.usage .tvc.head .tvsortcell')] as HTMLElement[];
-    const sortButton = (root: HTMLElement, label: string) => [...root.querySelectorAll('.usage .tvc.head .tvsort')].find((b) => b.textContent === label) as HTMLButtonElement;
+    const sortButton = (root: HTMLElement, label: string) => [...root.querySelectorAll('.usage .tvc.head .tvsort')].find((b) => b.firstChild!.textContent === label) as HTMLButtonElement;
     /** Which header says it is sorted, and which way. */
-    const sorted = (root: HTMLElement) => heads(root).filter((h) => h.hasAttribute('aria-sort')).map((h) => [h.textContent!.trim(), h.getAttribute('aria-sort')]);
+    const sorted = (root: HTMLElement) => heads(root).filter((h) => h.hasAttribute('aria-sort')).map((h) => [h.querySelector('button')!.firstChild!.textContent, h.getAttribute('aria-sort')]);
     const many = (n: number): ToolsReport => {
       const base = demoTools(7);
       // sizes 100..n*100 in the server's order, so a sort by size has to look at every row, not only the first 15

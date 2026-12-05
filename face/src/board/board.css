@@ -438,8 +438,6 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
 .tvsortpair { display: flex; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
 .tvsort { margin: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
 .tvsort:hover, .tvsort:focus-visible { text-decoration-style: solid; }
-.tvsortcell[aria-sort=descending] > .tvsort::after { content: " ▾"; }
-.tvsortcell[aria-sort=ascending] > .tvsort::after { content: " ▴"; }
 .tvn { font-weight: 600; overflow-wrap: anywhere; }
 .tvt { grid-column: 3 / -1; color: var(--mute); }
 .tvopen { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
