@@ -146,6 +146,9 @@ pub enum Cmd {
         limit: usize,
         #[arg(long)]
         json: bool,
+        /// Read the sessions that grew now instead of at night, as much as one night reads (30 sessions); run it again for the next ones
+        #[arg(long, conflicts_with_all = ["words", "project", "open", "all", "limit", "json"])]
+        read: bool,
     },
     /// How full your agents' memory is, what a cut would drop, and what in it is unused or stale
     Memory {

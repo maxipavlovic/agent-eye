@@ -293,3 +293,51 @@ fn show_and_decisions_list_what_the_pass_found_and_the_stream_lines_do_not_repea
     assert_eq!(j["items"][0]["source"], "read");
     assert_eq!(j["items"][0]["quote"], "after launch");
 }
+
+#[test]
+fn decisions_read_runs_the_nightly_pass_now_and_says_what_it_did() {
+    let (w, alpha, _, _, _) = two_projects();
+    // with summaries off, and with the default model, no session is read, and it says why
+    let why = w.err(&["decisions", "--read"]);
+    assert!(why.contains("not read: summaries are off"), "{why}");
+    std::fs::write(
+        w.paths().config_path(),
+        "[night]\nenabled = false\n\n[exclude]\ntemp = false\n",
+    )
+    .unwrap();
+    let why = w.err(&["decisions", "--read"]);
+    assert!(
+        why.contains("not read: Claude Code · ")
+            && why.contains("is not a pair that reads sessions"),
+        "{why}"
+    );
+    // a stand-in `claude` that finds one decision in any session
+    let fake = w.root.join("bin/claude");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\necho '{\"structured_output\":{\"decisions\":[{\"text\":\"Keep tokens in the OS keychain\",\"status\":\"accepted\",\"quote\":\"keychain\"}],\"open_questions\":[]}}'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        w.paths().config_path(),
+        "[summary]\nmodel = \"sonnet\"\n\n[night]\nenabled = false\n\n[exclude]\ntemp = false\n",
+    )
+    .unwrap();
+    assert_eq!(
+        w.ok(&["decisions", "--read"]),
+        "2 sessions read, 2 items stored\n"
+    );
+    let log = decisions(&w, &alpha, &[]);
+    assert!(
+        log.lines()
+            .any(|l| l.contains("accepted") && l.contains("Keep tokens in the OS keychain")),
+        "{log}"
+    );
+    // nothing grew since
+    assert_eq!(
+        w.ok(&["decisions", "--read"]),
+        "Nothing new to read: every session is read to its end.\n"
+    );
+    // it reads; it does not list
+    assert!(!w.err(&["decisions", "--read", "tokens"]).is_empty());
+}

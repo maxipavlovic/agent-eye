@@ -304,7 +304,7 @@ pub fn build(db: &Db, cfg: &Config, opts: &Options, cwd: Option<&Path>, now: i64
     })
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 

@@ -8,6 +8,7 @@ eye keeps, for each session, the decisions you made and the questions still open
 - **Only what is new, after the first read.** The first night a session is read whole. After that the pass sends the items it already found and only the messages added since, so a long session costs once and each later day costs its own length. A reply the agent went on with after it was read (an agent that speaks again when a background task ends adds to the reply it had begun) is sent again from its start, as the next part, so what it said after the task is not lost. A session too long for one call is read a part a night. `decision_state` keeps how far each session was read and how long the last reply was.
 - **Which sessions.** Those whose conversation grew since they were last read, active in the last 12 weeks, quiet for `[summary] quiet_minutes` and not busy. Not read at all: a folder `[exclude]` keeps out (temp folders too), hidden sessions, and sessions a program started (a script, the night shift, `[board] quiet`). `eye forget` removes a session's items and its marker, and a pack carries both.
 - **A night's budget.** At most 30 sessions and 3,000,000 characters (newest first). What does not fit waits for the next night.
+- **Not waiting for the night.** `eye decisions --read` runs the same pass now, with the same budget, and says how many sessions are still to read; run it again for the next ones. The night reads only what is left.
 
 ## Which models run it, and why
 
