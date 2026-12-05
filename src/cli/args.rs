@@ -4,6 +4,7 @@ mod groups;
 
 pub use groups::*;
 
+use crate::decisions::pass::Take;
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -146,9 +147,17 @@ pub enum Cmd {
         limit: usize,
         #[arg(long)]
         json: bool,
-        /// Read the sessions that grew now instead of at night, as much as one night reads (30 sessions); run it again for the next ones
-        #[arg(long, conflicts_with_all = ["words", "project", "open", "all", "limit", "json"])]
-        read: bool,
+        /// Read the sessions that grew now instead of at night, newest first, 4 at a time: the newest N (none given: 30) or `all`
+        #[arg(
+            long,
+            value_name = "N|all",
+            num_args = 0..=1,
+            default_missing_value = "30",
+            allow_negative_numbers = true,
+            value_parser = Take::parse,
+            conflicts_with_all = ["words", "project", "open", "all", "limit", "json"]
+        )]
+        read: Option<Take>,
     },
     /// How full your agents' memory is, what a cut would drop, and what in it is unused or stale
     Memory {

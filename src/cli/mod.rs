@@ -249,7 +249,9 @@ pub fn run() -> Result<()> {
             all,
             json,
         } => show::find(&g, &words, limit, all, json),
-        Cmd::Decisions { read: true, .. } => decisions::read_now(&g),
+        Cmd::Decisions {
+            read: Some(take), ..
+        } => decisions::read_now(&g, take),
         Cmd::Decisions {
             words,
             project,
@@ -257,7 +259,7 @@ pub fn run() -> Result<()> {
             all,
             limit,
             json,
-            read: false,
+            read: None,
         } => decisions::run(
             &g,
             crate::decisions::Options {

@@ -11,14 +11,23 @@
 //! after a background task ends adds to the reply it had begun), so a turn that is longer now is
 //! read again, from its start, as the next part. Reading in any number of steps gives the items
 //! one read of the whole would. A night reads at most [`NIGHTLY_SESSIONS`] sessions and
-//! [`NIGHTLY_CHARS`] characters, newest first; what does not fit waits for the next night, and a
-//! session longer than one call is read a part a night.
+//! [`NIGHTLY_CHARS`] characters, newest first, one at a time; what does not fit waits for the next
+//! night, and a session longer than one call is read a part a night.
+//!
+//! `eye decisions --read` runs the same pass now with a [`Plan`] of its own: as many sessions as it
+//! is asked for, [`READ_PARALLEL`] model calls at once. The calls run on threads; everything that
+//! touches the database (what was stored, the marker) stays on the thread that called [`run_plan`],
+//! so one writer stores the results one at a time, each as the night stores its own. A call that
+//! cannot be made (the plan's limit, the agent missing) stops new calls; the ones in flight finish
+//! and are stored. Only one pass runs at a time on a home (`lock`).
+
+mod lock;
 
 use super::convo::{self, Turn, Who};
 use super::items::{self, Answer, Dates, Marker};
 use super::models::{self, Run};
-use super::prompt;
-use crate::agents::{Agents, HeadlessRequest};
+use super::{project_of, prompt};
+use crate::agents::{Agents, HeadlessReply, HeadlessRequest};
 use crate::archive;
 use crate::config::Config;
 use crate::db::Db;
@@ -27,8 +36,10 @@ use crate::model::Session;
 use crate::paths::Paths;
 use crate::summarize::mask_secrets;
 use crate::util::DAY_MS;
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// How far back a session may have been active to be read, in weeks. With [`NIGHTLY_SESSIONS`] it
@@ -42,7 +53,71 @@ pub const NIGHTLY_CHARS: usize = 3_000_000;
 /// Most characters of conversation sent in one call: a longer session is read in parts, a night
 /// each.
 pub const CALL_CHARS: usize = 450_000;
+/// Model calls at once in a pass `eye decisions --read` runs. The night asks one at a time.
+pub const READ_PARALLEL: usize = 4;
 const TIMEOUT: Duration = Duration::from_secs(20 * 60);
+
+/// How much of what waits `eye decisions --read` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Take {
+    /// The newest this many sessions.
+    First(usize),
+    /// Every session that waits.
+    All,
+}
+
+impl Take {
+    /// `30`, `200` or `all`. A number under 1 is refused, with the reason.
+    pub fn parse(s: &str) -> Result<Take, String> {
+        let s = s.trim();
+        if s.eq_ignore_ascii_case("all") {
+            return Ok(Take::All);
+        }
+        match s.parse::<i64>() {
+            Ok(n) if n >= 1 => Ok(Take::First(n as usize)),
+            Ok(n) => Err(format!("{n} reads nothing: use a number from 1, or all")),
+            Err(_) => Err("not a number from 1, or all".into()),
+        }
+    }
+}
+
+/// What one pass takes: how many sessions, how many characters, how many calls at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    /// Most sessions sent to a model.
+    pub sessions: usize,
+    /// Most characters of conversation sent; none for no limit. The first session is always read,
+    /// however long.
+    pub chars: Option<usize>,
+    /// Most model calls at once.
+    pub parallel: usize,
+}
+
+impl Plan {
+    /// A night: [`NIGHTLY_SESSIONS`] sessions and [`NIGHTLY_CHARS`] characters, one at a time.
+    pub const NIGHT: Plan = Plan {
+        sessions: NIGHTLY_SESSIONS,
+        chars: Some(NIGHTLY_CHARS),
+        parallel: 1,
+    };
+
+    /// `eye decisions --read`: [`READ_PARALLEL`] at a time, and for N sessions the night's
+    /// characters scaled to N (3,000,000 for 30), for all of them no limit.
+    pub fn now(take: Take) -> Plan {
+        match take {
+            Take::First(n) => Plan {
+                sessions: n,
+                chars: Some(NIGHTLY_CHARS.saturating_mul(n) / NIGHTLY_SESSIONS),
+                parallel: READ_PARALLEL,
+            },
+            Take::All => Plan {
+                sessions: usize::MAX,
+                chars: None,
+                parallel: READ_PARALLEL,
+            },
+        }
+    }
+}
 
 /// What a pass did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -51,7 +126,7 @@ pub struct Outcome {
     pub read: usize,
     /// Rows written: items found, and items whose status changed.
     pub written: usize,
-    /// Sessions that grew and were not read tonight: the night's budget was spent.
+    /// Sessions that grew and were not read: the budget was spent, or the pass stopped.
     pub waiting: usize,
     /// Sessions whose read did not work out (no transcript, an answer that was not one).
     pub failed: usize,
@@ -60,23 +135,62 @@ pub struct Outcome {
     pub stopped: Option<String>,
 }
 
-/// What came of one session.
-enum Step {
-    /// A model read this many characters and these rows were written.
-    Read {
-        chars: usize,
-        written: usize,
+/// What a pass says as it goes.
+#[derive(Debug)]
+pub enum Progress<'a> {
+    /// Before the first call: the sessions that wait, how many this pass takes (newest first) and
+    /// how many calls run at once.
+    Start {
+        waiting: usize,
+        takes: usize,
+        parallel: usize,
     },
-    /// Nothing new to read.
-    Unchanged,
-    /// It does not fit in what is left of the night.
-    Waits,
-    Failed(String),
-    /// The agent could not be asked: the pass stops.
-    Stop(String),
+    /// A session is done, `n` of the `of` this pass takes, counted as they finish.
+    Session {
+        n: usize,
+        of: usize,
+        id: &'a str,
+        project: &'a str,
+        title: &'a str,
+        /// The items stored, or why the read did not work out.
+        items: Result<usize, &'a str>,
+    },
 }
 
-/// Run one pass. `say` gets a short line after each session a model read.
+/// What came of preparing one session.
+enum Prepared {
+    /// Nothing new to read.
+    Unchanged,
+    /// It does not fit in what is left of the budget.
+    Waits,
+    Failed(String),
+    /// A model is to be asked.
+    Call(Call),
+}
+
+/// A model call to make, and what is needed to store its answer.
+struct Call {
+    input: String,
+    schema: serde_json::Value,
+    keep: Keep,
+}
+
+/// What a read of one session needs once the model has answered.
+struct Keep {
+    session: Session,
+    /// The items stored before this read.
+    stored: Vec<items::Item>,
+    /// The turns this call reads.
+    read: Vec<Turn>,
+    /// Their length, as the budget counts it.
+    chars: usize,
+    /// The turns taken so far, this call's included, and how many there are in all.
+    end: usize,
+    turns: usize,
+    last_chars: usize,
+}
+
+/// Run one night's pass. `say` gets a short line after each session a model read.
 pub fn run(
     db: &Db,
     paths: &Paths,
@@ -84,6 +198,26 @@ pub fn run(
     agents: &Agents,
     now: i64,
     say: &mut dyn FnMut(&str),
+) -> Result<Outcome> {
+    run_plan(db, paths, cfg, agents, now, Plan::NIGHT, &mut |p| {
+        if let Progress::Session { id, items, .. } = p {
+            say(&match items {
+                Ok(n) => format!("read {id}, {n} items stored"),
+                Err(why) => format!("{id}: {why}"),
+            });
+        }
+    })
+}
+
+/// Run one pass as `plan` says. Fails when another pass is running on this home.
+pub fn run_plan(
+    db: &Db,
+    paths: &Paths,
+    cfg: &Config,
+    agents: &Agents,
+    now: i64,
+    plan: Plan,
+    say: &mut dyn FnMut(Progress),
 ) -> Result<Outcome> {
     let ask = match models::gate(cfg, agents) {
         Ok(run) => run,
@@ -94,6 +228,7 @@ pub fn run(
             })
         }
     };
+    let _alone = lock::take(paths)?;
     let candidates = candidates(db, cfg, agents, now)?;
     let work = paths.home.join("work");
     std::fs::create_dir_all(&work).with_context(|| format!("creating {}", work.display()))?;
@@ -105,39 +240,113 @@ pub fn run(
         work,
         now,
     };
+    let takes = plan.sessions.min(candidates.len());
+    if takes > 0 {
+        say(Progress::Start {
+            waiting: candidates.len(),
+            takes,
+            parallel: plan.parallel.min(takes),
+        });
+    }
     let mut out = Outcome::default();
+    // sessions sent to a model, or that failed before: each of them is a line
+    let mut taken = 0;
+    let mut said = 0;
+    // characters sent, and in the calls still running
     let mut used = 0;
-    for (n, s) in candidates.iter().enumerate() {
-        let id = crate::util::short_id(&s.id);
-        if out.read >= NIGHTLY_SESSIONS {
-            out.waiting += 1;
-            continue;
-        }
-        match night.read(s, used) {
-            Ok(Step::Read { chars, written }) => {
-                used += chars;
-                out.read += 1;
-                out.written += written;
-                say(&format!("read {id}, {written} items stored"));
+    let mut next = 0;
+    let mut running: HashMap<usize, Keep> = HashMap::new();
+    let (tx, rx) = mpsc::channel::<(usize, Result<HeadlessReply>)>();
+    let mut finish = |s: &Session, items: Result<usize, &str>| {
+        said += 1;
+        let (project, title) = (project_of(s).1, crate::pick::session_title(s));
+        say(Progress::Session {
+            n: said,
+            of: takes,
+            id: crate::util::short_id(&s.id),
+            project: &project,
+            title: &title,
+            items,
+        });
+    };
+    std::thread::scope(|scope| {
+        loop {
+            while out.stopped.is_none()
+                && running.len() < plan.parallel
+                && taken < plan.sessions
+                && next < candidates.len()
+            {
+                let n = next;
+                next += 1;
+                let s = &candidates[n];
+                match night.prepare(s, used, plan.chars) {
+                    Ok(Prepared::Unchanged) => {}
+                    Ok(Prepared::Waits) => out.waiting += 1,
+                    Ok(Prepared::Failed(why)) => {
+                        taken += 1;
+                        out.failed += 1;
+                        finish(s, Err(&why));
+                    }
+                    Err(e) => {
+                        taken += 1;
+                        out.failed += 1;
+                        finish(s, Err(&format!("{e:#}")));
+                    }
+                    Ok(Prepared::Call(call)) => {
+                        taken += 1;
+                        used += call.keep.chars;
+                        let (tx, ask, work) = (tx.clone(), &night.ask, &night.work);
+                        scope.spawn(move || {
+                            let reply =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    ask.agent.ask(&HeadlessRequest {
+                                        model: &ask.model,
+                                        effort: ask.effort,
+                                        system: prompt::SYSTEM,
+                                        input: &call.input,
+                                        schema: &call.schema,
+                                        work_dir: work,
+                                        timeout: TIMEOUT,
+                                    })
+                                }))
+                                .unwrap_or_else(|_| Err(anyhow!("the agent's run panicked")));
+                            let _ = tx.send((n, reply));
+                        });
+                        running.insert(n, call.keep);
+                    }
+                }
             }
-            Ok(Step::Unchanged) => {}
-            Ok(Step::Waits) => out.waiting += 1,
-            Ok(Step::Failed(why)) => {
-                out.failed += 1;
-                say(&format!("{id}: {why}"));
-            }
-            Ok(Step::Stop(why)) => {
-                // this session and every one after it wait for the next night
-                out.waiting += candidates.len() - n;
-                out.stopped = Some(why);
+            if running.is_empty() {
                 break;
             }
-            Err(e) => {
-                out.failed += 1;
-                say(&format!("{id}: {e:#}"));
+            // a call that ended is stored here, on this thread, one at a time
+            let Ok((n, reply)) = rx.recv() else { break };
+            let Some(keep) = running.remove(&n) else {
+                break;
+            };
+            match reply {
+                Err(e) => {
+                    // this session and everything not started wait; the calls running go on
+                    used -= keep.chars;
+                    out.waiting += 1;
+                    out.stopped.get_or_insert(format!("{e:#}"));
+                }
+                Ok(reply) => match night.store(&keep, &reply) {
+                    Ok(written) => {
+                        out.read += 1;
+                        out.written += written;
+                        finish(&keep.session, Ok(written));
+                    }
+                    Err(e) => {
+                        used -= keep.chars;
+                        out.failed += 1;
+                        finish(&keep.session, Err(&format!("{e:#}")));
+                    }
+                },
             }
         }
-    }
+    });
+    out.waiting += candidates.len() - next;
     Ok(out)
 }
 
@@ -224,14 +433,15 @@ struct Night<'a> {
 }
 
 impl Night<'_> {
-    /// Read what is new of one session, `used` characters of the night having gone already.
-    fn read(&self, s: &Session, used: usize) -> Result<Step> {
+    /// Read what is new of one session and make the call that asks a model about it, `used`
+    /// characters of `budget` having been sent already.
+    fn prepare(&self, s: &Session, used: usize, budget: Option<usize>) -> Result<Prepared> {
         let Some(agent) = self.agents.of_session(s) else {
-            return Ok(Step::Unchanged);
+            return Ok(Prepared::Unchanged);
         };
         let copy = match archive::readable(s, self.paths, agent.as_ref()) {
             Ok(c) => c,
-            Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
+            Err(e) => return Ok(Prepared::Failed(format!("{e:#}"))),
         };
         let messages = agent.read_dialogue(&copy.path)?;
         drop(copy);
@@ -247,65 +457,67 @@ impl Night<'_> {
                 at: last_activity,
             };
             items::set_marker(conn, &s.id, marker)?;
-            return Ok(Step::Unchanged);
+            return Ok(Prepared::Unchanged);
         }
         let end = part(&turns, start);
         let chars: usize = (start..end).map(|i| convo::len_of(i, &turns[i])).sum();
-        if used > 0 && used + chars > NIGHTLY_CHARS {
-            return Ok(Step::Waits);
+        if used > 0 && budget.is_some_and(|b| used + chars > b) {
+            return Ok(Prepared::Waits);
         }
         let read = &turns[start..end];
         // a part that goes on, and a whole read over items kept already (a rewritten transcript),
         // are shown what was found, so the model lists it again as it is
         let before = (start > 0 || !stored.is_empty()).then(|| items::previous(&stored));
         let title = mask_secrets(&crate::pick::session_title(s));
-        let input = prompt::input(&title, before.as_ref(), read, start);
-        let schema = prompt::schema();
-        let reply = match self.ask.agent.ask(&HeadlessRequest {
-            model: &self.ask.model,
-            effort: self.ask.effort,
-            system: prompt::SYSTEM,
-            input: &input,
-            schema: &schema,
-            work_dir: &self.work,
-            timeout: TIMEOUT,
-        }) {
-            Ok(r) => r,
-            Err(e) => return Ok(Step::Stop(format!("{e:#}"))),
-        };
-        let answer = match Answer::parse(&reply.output) {
-            Ok(a) => a,
-            Err(e) => return Ok(Step::Failed(format!("{e:#}"))),
-        };
+        Ok(Prepared::Call(Call {
+            input: prompt::input(&title, before.as_ref(), read, start),
+            schema: prompt::schema(),
+            keep: Keep {
+                session: s.clone(),
+                stored,
+                read: read.to_vec(),
+                chars,
+                end,
+                turns: turns.len(),
+                last_chars: turns[end - 1].full,
+            },
+        }))
+    }
+
+    /// Store what a model answered about the turns of `k`: the items, and how far the session is
+    /// read. How many rows were written.
+    fn store(&self, k: &Keep, reply: &HeadlessReply) -> Result<usize> {
+        let answer = Answer::parse(&reply.output)?;
         let said_at = |quote: &str| {
             let quote = words(quote);
             if quote.is_empty() {
                 return None;
             }
-            let users = read.iter().filter(|t| t.who == Who::User);
+            let users = k.read.iter().filter(|t| t.who == Who::User);
             users
                 .filter(|t| words(&t.text).contains(&quote))
                 .find_map(|t| t.ts)
         };
         let dates = Dates {
             said_at: &said_at,
-            as_of: read.iter().rev().find_map(|t| t.ts).unwrap_or(self.now),
+            as_of: k.read.iter().rev().find_map(|t| t.ts).unwrap_or(self.now),
         };
-        let rows = items::merge(&stored, &answer, &dates);
-        let tx = conn.unchecked_transaction()?;
-        items::put(&tx, &s.id, &rows)?;
+        let rows = items::merge(&k.stored, &answer, &dates);
+        let tx = self.db.conn.unchecked_transaction()?;
+        items::put(&tx, &k.session.id, &rows)?;
         let marker = Marker {
-            messages: end,
-            last_chars: turns[end - 1].full,
+            messages: k.end,
+            last_chars: k.last_chars,
             // while a part waits, the session stays due
-            at: if end == turns.len() { last_activity } else { 0 },
+            at: if k.end == k.turns {
+                k.session.last_activity_at.unwrap_or(0)
+            } else {
+                0
+            },
         };
-        items::set_marker(&tx, &s.id, marker)?;
+        items::set_marker(&tx, &k.session.id, marker)?;
         tx.commit()?;
-        Ok(Step::Read {
-            chars,
-            written: rows.len(),
-        })
+        Ok(rows.len())
     }
 }
 
