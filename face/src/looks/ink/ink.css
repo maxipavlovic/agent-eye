@@ -19,7 +19,7 @@
    - spacing that sits after a rule of the look's own at the same weight (.sec, .sec h4, .nplan .hint): .lefto, .lefto h4,
      .lefto .acts, .nplan > .hint and .nplan .acts. Moving .lefto and .nplan > .hint changed the panel;
    - rules the comparison could not reach, because none of the states it opened shows the element: .og li, .wcell.l4,
-     .usage .state, .usage .uempty, .settings .state and .mbody > .fchips; .dpgrid button:disabled was not tried.
+     .usage .state, .usage .uempty, .settings .state, .decisions .state, .decisions .uempty and .mbody > .fchips; .dpgrid button:disabled was not tried.
    A rule that differs between the looks belongs in a look's sheet, one that does not belongs in board.css. */
 
 :root[data-theme='dark'] .receipt { background: #2c2b27; color: var(--ink); }
@@ -458,11 +458,17 @@ a.btn { display: inline-block; text-decoration: none; }
   .page .x { min-height: 40px; }
   .oc, .tag { min-height: 28px; }
 }
-@media (max-width: 1100px) {
+/* The header is one row while it fits, with the search between the brand and the buttons. From 1280 px down (the row needs about 1260 with the Tonight
+   chip) it is two: the buttons, then the search and DECISIONS side by side. The calm connection states make room; offline and linking stay. */
+@media (max-width: 1279px) {
   .hd { flex-wrap: wrap; row-gap: 10px; }
-  .hd .search { order: 10; flex: 1 0 100%; width: auto; }
+  /* the empty item that breaks the line before the second row is in board.css; the margin gives back the row gap that line adds */
+  .hd .search { order: 10; flex: 1 1 0; width: auto; margin-top: -10px; }
+  .hd .decbtn { order: 11; margin-top: -10px; }
   .hd .grow { display: none; }
-  .brand { margin-right: auto; }
+  .conn.live, .conn.fixture { display: none; }
+}
+@media (max-width: 1100px) {
   /* Lanes keep a readable width and the strip scrolls sideways, one lane snapping into view at a time:
      each lane scrolls on its own, which a stacked page could not do without burying Needs you. */
   .board.lanes { scroll-snap-type: x proximity; scroll-padding-inline: 20px; padding-bottom: 12px; }
@@ -522,7 +528,7 @@ a.btn { display: inline-block; text-decoration: none; }
 
 /* Usage panel: Inter 17px body, ink on paper, one accent only for a limit above 80%. */
 .usage .umeta, .usage .unote, .settings .umeta { color: var(--ink); }
-.usage .state, .usage .uempty, .settings .state { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 18px 0 0; }
+.usage .state, .usage .uempty, .settings .state, .decisions .state, .decisions .uempty { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 18px 0 0; }
 .ubars .uname { color: var(--ink); background: none; border: 0; padding: 0; }
 .ubars button.uname { text-decoration: underline; cursor: pointer; }
 .ubars .utrack { height: 14px; border: 2px solid var(--ink); background: var(--paper); }

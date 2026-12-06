@@ -21,7 +21,7 @@
    - spacing that sits after a rule of the look's own at the same weight (.sec, .sec h4, .nplan .hint): .lefto, .lefto h4,
      .lefto .acts, .nplan > .hint and .nplan .acts. Moving .lefto and .nplan > .hint changed the panel;
    - rules the comparison could not reach, because none of the states it opened shows the element: .og li, .wcell.l4,
-     .usage .state, .usage .uempty, .settings .state and .mbody > .fchips; .dpgrid button:disabled was not tried.
+     .usage .state, .usage .uempty, .settings .state, .decisions .state, .decisions .uempty and .mbody > .fchips; .dpgrid button:disabled was not tried.
    A rule that differs between the looks belongs in a look's sheet, one that does not belongs in board.css. */
 
 body { font: 400 16px/1.45 var(--f-body); font-optical-sizing: auto; }
@@ -453,7 +453,7 @@ a { text-decoration-thickness: var(--hair); }
 .forget .fcheck input { width: 18px; height: 18px; }
 
 /* usage: numbers in the text face; the accent only for a limit above 80% */
-.usage .state, .usage .uempty, .settings .state { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 18px 0 0; }
+.usage .state, .usage .uempty, .settings .state, .decisions .state, .decisions .uempty { font: 400 17px/1.5 var(--f-body); max-width: 66ch; margin: 18px 0 0; }
 .ubars button.uname { text-decoration: underline var(--hair); }
 .ubars .utrack { height: 10px; box-shadow: inset 0 0 0 var(--hair) var(--rule); }
 .ubars .ut { color: var(--mute); }
@@ -545,20 +545,20 @@ a { text-decoration-thickness: var(--hair); }
   .qmove button, .page .x { min-height: 40px; }
   .pnav button { width: 44px; height: 40px; }
 }
-@media (max-width: 1240px) {
-  /* search takes its own row under the cells; the calm connection states make room (offline and linking stay) */
+@media (max-width: 1279px) {
+  /* search takes its own row under the cells, with DECISIONS beside it (the cells need about 1260 px with the Tonight chip); the calm connection states make room (offline and linking stay) */
   .hd { flex-wrap: wrap; }
   .hd > * { min-height: 54px; padding: 0 10px; }
-  .hd > .search { order: 10; flex: 1 0 100%; min-height: 50px; padding: 0 14px; border-left: 0; border-top: var(--hair) solid var(--rule); }
+  .hd > .search { order: 10; flex: 1 1 0; min-height: 50px; padding: 0 14px; border-left: 0; border-top: var(--hair) solid var(--rule); }
+  .hd > .decbtn { order: 11; min-height: 50px; border-top: var(--hair) solid var(--rule); }
   .hd > .conn.live, .hd > .conn.fixture { display: none; }
-  .brand { margin-right: auto; }
   .hd > .btn { padding: 0 12px; }
   .hd > .btn.plus { padding: 0 16px; }
 }
 @media (max-width: 720px) {
   /* a phone: the cells wrap onto a second row, each row ruled */
   .hd > * { border-bottom: var(--hair) solid var(--rule-2); }
-  .hd > .search { border-bottom: 0; }
+  .hd > .search, .hd > .decbtn { border-bottom: 0; }
 }
 @media (max-width: 1100px) {
   .board.lanes { scroll-snap-type: x proximity; }
