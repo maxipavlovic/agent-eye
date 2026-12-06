@@ -106,14 +106,11 @@ extern "C" fn swallow(_: libc::c_int) {}
 
 #[test]
 fn after_serving_a_stop_signal_ends_the_daemon_and_an_ignored_hangup_stays_ignored() {
-    // SAFETY: the child calls only atomics, sigaction, raise and _exit, which are safe after fork
-    let pid = unsafe { libc::fork() };
-    assert!(pid >= 0, "fork");
-    if pid == 0 {
-        // the child's copy of the table holds the groups of the tests running beside this one
-        for g in &GROUPS {
-            g.store(0, SeqCst);
-        }
+    const NAME: &str =
+        "after_serving_a_stop_signal_ends_the_daemon_and_an_ignored_hangup_stays_ignored";
+    const ALONE: &str = "EYE_TEST_SIGNALS_AFTER_SERVING";
+    if std::env::var_os(ALONE).is_some() {
+        // SAFETY: setting signal actions in a process that runs this test alone
         unsafe {
             libc::signal(libc::SIGHUP, libc::SIG_IGN);
             libc::signal(
@@ -123,14 +120,21 @@ fn after_serving_a_stop_signal_ends_the_daemon_and_an_ignored_hangup_stays_ignor
             end_runs_with_eye_after_serving();
             libc::raise(libc::SIGHUP);
             libc::raise(libc::SIGTERM);
-            libc::_exit(0);
         }
+        // reached only when the SIGTERM was swallowed
+        return;
     }
-    let mut status = 0;
-    // SAFETY: waiting for the child this test forked
-    assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
-    assert!(
-        libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGTERM,
-        "the hangup was ignored and the SIGTERM ended it, not {status:#x}"
+    // In a process of its own: a fork of this one would hold the files other tests have open
+    // (the decisions lock among them) until it died, and change their signal actions.
+    let module = module_path!().split_once("::").unwrap().1;
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("{module}::{NAME}"), "--nocapture"])
+        .env(ALONE, "1")
+        .status()
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(libc::SIGTERM),
+        "the hangup was ignored and the SIGTERM ended it, not {status:?}"
     );
 }
