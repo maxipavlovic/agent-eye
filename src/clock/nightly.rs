@@ -189,7 +189,8 @@ fn decisions_pass(paths: &Paths, cfg: &Config) {
         })
     });
     match r {
-        // a pair that does not read sessions is the usual state, and nothing to report
+        // a pair that does not read sessions is the usual state, and nothing to report; nor is a
+        // night whose sessions had nothing new
         Ok(o) if o.read + o.failed + o.waiting == 0 => {}
         Ok(o) => log(
             paths,

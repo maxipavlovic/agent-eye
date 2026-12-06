@@ -25,7 +25,7 @@ fn the_line_says_what_was_read_and_what_waits() {
 }
 
 #[test]
-fn the_line_counts_the_sessions_that_had_nothing_new_so_the_count_adds_up() {
+fn the_line_counts_the_sessions_that_had_nothing_new_to_read() {
     // 104 waited: 83 were read and 21 had activity but no new words, so no model was asked
     let o = |read, unchanged, waiting| pass::Outcome {
         read,

@@ -307,6 +307,48 @@ fn an_agent_that_panics_is_one_that_cannot_be_asked_and_the_pass_does_not_wait_f
 }
 
 #[test]
+fn a_session_with_nothing_new_is_counted_has_no_line_and_holds_no_place() {
+    let mut e = Env::new();
+    let at = |e: &Env, i: usize, ms: i64| {
+        e.db.conn
+            .execute(
+                "UPDATE session SET last_activity_at=?2 WHERE id=?1",
+                rusqlite::params![sid(i), START + ms],
+            )
+            .unwrap();
+    };
+    sessions(&mut e, 4, &TALK[..2]);
+    assert_eq!(e.run_plan(Plan::now(Take::All)).0.read, 4);
+    // the two oldest go on talking; the two newest move with no new words
+    for i in 0..2 {
+        e.write(&sid(i), CWD, &TALK[..4]);
+        at(&e, i, 10_000 + i as i64 * 1000);
+    }
+    for i in 2..4 {
+        at(&e, i, 20_000 + i as i64 * 1000);
+    }
+    let (out, said) = e.run_plan(Plan::now(Take::First(1)));
+    assert_eq!(
+        (out.read, out.unchanged, out.waiting, out.failed),
+        (1, 2, 1, 0),
+        "the two with nothing new cost no place: the newest one with words is read, the other waits"
+    );
+    assert_eq!(e.agent.calls().len(), 5);
+    let lines: Vec<usize> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Session { n, .. } => Some(*n),
+            Said::Start(..) => None,
+        })
+        .collect();
+    assert_eq!(said[0], Said::Start(4, 1, 1));
+    assert_eq!(lines, [1], "one line, for the one read");
+    // they were marked read to their end, so the next run reads only the one that waits
+    let out = e.run_plan(Plan::now(Take::All)).0;
+    assert_eq!((out.read, out.unchanged, out.waiting), (1, 0, 0));
+}
+
+#[test]
 fn a_session_that_fails_before_any_call_is_a_line_and_holds_no_place() {
     let mut e = Env::new();
     sessions(&mut e, NIGHTLY_SESSIONS + 2, &SMALL);

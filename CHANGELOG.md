@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `eye decisions --read` says how many sessions had nothing new to read: activity since their last read, but no new words, so no model is asked and they have no line. Before, its last line left them out, so a run whose numbering ended at `[83/104]` looked as if it stopped early. The night's log line counts them too.
+- `eye decisions --read` says how many of the sessions that wait had nothing new to read: no new words since they were last read, or none at all, so no model is asked and they have no line. Before, its last line left them out, so a run whose numbering ended at `[83/104]` looked as if it stopped early. The night's log line counts them too.
 
 ## 0.6.0-rc.3 - 2026-12-06
 
