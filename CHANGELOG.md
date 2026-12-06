@@ -2,6 +2,30 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.6.0-rc.3 - 2026-12-06
+
+Decisions on the board, a faster `eye decisions --read` you can follow, and sorting in CARRIED.
+
+### Added
+
+- **The board has a DECISIONS view.** It lists what was decided and what is still open across every project, in two tabs with their counts. Items are grouped by project, newest first, and a search box searches the items' words. Each item shows its day, its status, your words and its session, and opens that session. It reads the new `GET /api/decisions`, which returns what `eye decisions --json` prints.
+- `eye decisions --everywhere` lists every project when you give no words. `--all` keeps its meaning.
+- CARRIED sorts by size, used and sessions. Rows eye cannot measure come last either way.
+
+### Changed
+
+- `eye decisions --read` shows progress: how many sessions wait and how many it takes at most, newest first, then a line for each session as it finishes. A long session read in part counts as still to read.
+- `--read` takes a count or `all` (`--read 200`, `--read all`); `--read` alone still reads 30. The character budget grows with the count.
+- `--read` asks four sessions at a time; the night still asks one, and so does Antigravity CLI. A plan limit stops new calls, and the calls already running finish and are stored.
+- An answer the pass could not use counts toward the night's 30, so a model that keeps answering badly cannot run past it. A session that could not be read at all (its transcript gone) does not count.
+- Below 1280 px (before: 1100 px in ink, 1240 px in iris) the board's header is two rows: the buttons, then the search with DECISIONS beside it, so the buttons stay on one row when the Tonight chip shows.
+- vite 8.4.0, vitest 5.1.2.
+
+### Fixed
+
+- A stop signal that reaches the daemon after it noticed an upgrade now stops it. Before, the daemon answered it by starting the new binary in the same process, which ran on until launchd killed it. A stop also ends the wait for background jobs.
+- Only one decisions pass runs at a time on a home: a second one, the night's or another `--read`, says so and stops instead of reading the same sessions twice.
+
 ## 0.6.0-rc.2 - 2026-12-05
 
 Everything that was left for later in 0.6, done now, and a review's fixes.
