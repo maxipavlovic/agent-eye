@@ -109,6 +109,41 @@ test.describe('decisions', () => {
   });
 });
 
+// The Loading line, a refused search's reason and the empty line are set like USAGE's (17 px, 1.5 line, 66 characters wide, 18 px
+// above), in both looks: each look's sheet names `.decisions` beside `.usage` for them.
+test.describe('the lines of the DECISIONS view that say a state', () => {
+  const look = (line: ReturnType<Page['locator']>) => line.evaluate((el) => {
+    const c = getComputedStyle(el);
+    return { size: c.fontSize, line: c.lineHeight, width: c.maxWidth, above: c.marginTop, face: c.fontFamily };
+  });
+  const slow = (board: Page, glob: string) => board.route(glob, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+
+  test('are styled like the ones in USAGE', async ({ board }) => {
+    await slow(board, '**/api/usage*');
+    await board.getByRole('button', { name: 'USAGE' }).click();
+    const usage = board.getByRole('complementary', { name: 'Usage' });
+    const want = await look(usage.locator('.state'));
+    expect(want.size).toBe('17px');
+    await board.keyboard.press('Escape');
+    await expect(usage).toHaveCount(0);
+    // Loading
+    await slow(board, '**/api/decisions*');
+    await board.getByRole('button', { name: 'DECISIONS', exact: true }).click();
+    const view = board.getByRole('complementary', { name: 'Decisions' });
+    await expect(view.locator('.state')).toContainText('Loading');
+    expect(await look(view.locator('.state'))).toEqual(want);
+    // a search that finds nothing
+    await expect(view.locator('.dlog').first()).toBeVisible();
+    await view.getByRole('searchbox').fill('zzzzzz');
+    await expect(view.locator('.uempty')).toBeVisible();
+    expect(await look(view.locator('.uempty'))).toEqual(want);
+    // a search the engine refuses: its reason, in the same line
+    await view.getByRole('searchbox').fill('..');
+    await expect(view.locator('.state')).toContainText('nothing to search for');
+    expect(await look(view.locator('.state'))).toEqual(want);
+  });
+});
+
 // The ESC button stays at the panel's top right while the panel scrolls: scrolled from top to bottom, on either tab, it never
 // meets a control, a row or a line of text, at 360 px (the whole screen), 901 px (the first width with a side panel) and 1440 px.
 for (const width of [360, 901, 1440]) {
@@ -127,22 +162,60 @@ for (const width of [360, 901, 1440]) {
   });
 }
 
-// The header holds every button, DECISIONS among them, inside the screen: on a phone, where it wraps, and at 1440 px.
-for (const width of [360, 1440]) {
-  test.describe(`the header at ${width}`, () => {
-    test.use({ viewport: { width, height: 800 } });
+// The header is never more than its designed rows, DECISIONS in it, with and without the Tonight chip (the chip is the widest thing in
+// the row, which needs about 1260 px). Under 1280 px, in both looks, the search has a row of its own and holds DECISIONS beside it, so
+// `+ IDEA` stays on the first row with the other buttons; from 1280 up the header is one row. On a phone the buttons wrap as they
+// always did, and DECISIONS is still on the search's row. Every box is inside the screen at every width.
+const HEADER_WIDTHS = [360, 901, 1000, 1100, 1101, 1240, 1241, 1279, 1280, 1440];
 
-    test('has DECISIONS and every other button inside the screen', async ({ board }) => {
-      await settled(board);
-      const button = board.getByRole('button', { name: 'DECISIONS', exact: true });
-      await expect(button).toBeVisible();
-      await expect(button).toBeInViewport({ ratio: 1 });
-      const out = await board.locator('.hd button').evaluateAll((els) => els.flatMap((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && (r.left < 0 || r.right > window.innerWidth) ? [`${el.textContent || el.getAttribute('aria-label')} ${Math.round(r.left)}-${Math.round(r.right)}`] : [];
-      }));
-      expect(out).toEqual([]);
-      expect(await board.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+/** The header's boxes by name, each with the row it is on (boxes whose middles are within 20 px share a row). */
+const headerRows = (board: Page) => board.locator('.hd > *').evaluateAll((els) => {
+  const boxes = els.filter((el) => (el as HTMLElement).offsetWidth > 0).map((el) => {
+    const r = el.getBoundingClientRect();
+    const name = el.classList.contains('search') ? 'search' : el.classList.contains('brand') ? 'brand' : (el.textContent || el.getAttribute('aria-label') || '').trim();
+    return { name, mid: (r.top + r.bottom) / 2, left: r.left, right: r.right };
+  });
+  const centres: number[] = [];
+  for (const b of [...boxes].sort((x, y) => x.mid - y.mid)) if (!centres.some((c) => Math.abs(c - b.mid) <= 20)) centres.push(b.mid);
+  return boxes.map((b) => ({ ...b, row: centres.findIndex((c) => Math.abs(c - b.mid) <= 20), rows: centres.length }));
+});
+
+for (const chip of [true, false]) {
+  test.describe(`the header ${chip ? 'with' : 'without'} the Tonight chip`, () => {
+    test('keeps its rows, with DECISIONS on the search\'s row and every box inside the screen', async ({ board, eye, look }) => {
+      if (!chip) {
+        const night = await eye.api('/api/night');
+        await board.route('**/api/night', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...night, planned: 0, open: [] }) }));
+        await board.reload();
+      }
+      const split = (w: number) => w < 1280;
+      for (const width of HEADER_WIDTHS) {
+        await board.setViewportSize({ width, height: 900 });
+        await settled(board);
+        const boxes = await headerRows(board);
+        const at = (name: string) => boxes.find((b) => b.name === name || (name === 'chip' && /^Tonight/.test(b.name)));
+        const where = `${look} at ${width}${chip ? '' : ' without the chip'}`;
+        expect.soft(!!at('chip'), `${where}: the chip`).toBe(chip);
+        for (const b of boxes) {
+          expect.soft(b.left, `${where}: ${b.name} left`).toBeGreaterThanOrEqual(0);
+          expect.soft(b.right, `${where}: ${b.name} right`).toBeLessThanOrEqual(width + 0.5);
+        }
+        expect.soft(await board.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${where}: sideways scroll`).toBe(true);
+        const [search, decisions, idea] = [at('search')!, at('DECISIONS')!, at('+ IDEA')!];
+        if (split(width)) {
+          expect.soft(decisions.row, `${where}: DECISIONS is on the search's row`).toBe(search.row);
+          expect.soft(decisions.left, `${where}: DECISIONS follows the search`).toBeGreaterThan(search.left);
+          // two rows from 901 px up: the buttons, then the search with DECISIONS
+          if (width >= 901) {
+            expect.soft(boxes[0]!.rows, `${where}: rows`).toBe(2);
+            expect.soft(idea.row, `${where}: + IDEA is on the first row`).toBe(0);
+            expect.soft(search.row, `${where}: the search is on the second`).toBe(1);
+          }
+        } else {
+          expect.soft(boxes[0]!.rows, `${where}: one row`).toBe(1);
+          expect.soft(decisions.row, `${where}: DECISIONS is on the buttons' row`).toBe(idea.row);
+        }
+      }
     });
   });
 }

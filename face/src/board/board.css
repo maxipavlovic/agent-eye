@@ -473,6 +473,13 @@ a.mk:hover { background: var(--ink); color: var(--paper); }
   .tvmark { flex: 1 0 100%; }
 }
 
+/* The header under 1280 px (both looks): the brand pushes the buttons to the right, and an empty item breaks the line before the search row (the
+   search and DECISIONS side by side, ordered after it in each look's sheet). */
+@media (max-width: 1279px) {
+  .brand { margin-right: auto; }
+  .hd::after { content: ''; order: 9; flex: 1 0 100%; height: 0; }
+}
+
 /* The DECISIONS view (Decisions.tsx): the log of every project as two tabs, grouped by project. The page is a plain panel, so the ESC
    button has its band above the title and nothing scrolls under it. Sizes are 16px or more, and nothing is capitals. */
 .decisions .umeta, .decisions .unote { margin: 10px 0 0; max-width: 66ch; font: 400 17px/1.5 var(--f-body); }

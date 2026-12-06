@@ -66,7 +66,7 @@ export function HoursButton({ store }: { store: Store }) {
 
 /** DECISIONS: what was decided and what is still open, in every project. */
 export function DecisionsButton() {
-  return <button class="btn" title="What was decided and what is still open, in every project" aria-haspopup="dialog" onClick={() => { decisionsPanel.value = !decisionsPanel.value; }}>DECISIONS</button>;
+  return <button class="btn decbtn" title="What was decided and what is still open, in every project" aria-haspopup="dialog" onClick={() => { decisionsPanel.value = !decisionsPanel.value; }}>DECISIONS</button>;
 }
 
 /** The gear: it opens SETTINGS (look, colour, layout, theme and the agent settings). */
