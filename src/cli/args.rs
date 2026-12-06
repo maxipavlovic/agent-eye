@@ -150,7 +150,7 @@ pub enum Cmd {
         limit: usize,
         #[arg(long)]
         json: bool,
-        /// Read the sessions that grew now instead of at night, newest first, 4 at a time: the newest N (none given: 30) or `all`
+        /// Read the sessions that grew now instead of at night, newest first, 4 at a time (Antigravity CLI: 1): the newest N (none given: 30) or `all`
         #[arg(
             long,
             value_name = "N|all",
