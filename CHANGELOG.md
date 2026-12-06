@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- `eye decisions --read` says how many of the sessions that wait had nothing new to read: no new words since they were last read, or none at all, so no model is asked and they have no line. Before, its last line left them out, so a run whose numbering ended at `[83/104]` looked as if it stopped early. The night's log line counts them too.
+
 ## 0.6.0-rc.3 - 2026-12-06
 
 Decisions on the board, a faster `eye decisions --read` you can follow, and sorting in CARRIED.

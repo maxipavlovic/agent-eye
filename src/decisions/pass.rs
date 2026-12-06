@@ -132,6 +132,9 @@ pub struct Outcome {
     pub waiting: usize,
     /// Sessions whose read did not work out (no transcript, an answer that was not one).
     pub failed: usize,
+    /// Sessions that wait but have no new words, since their last read or at all: marked read
+    /// to their end, with no line and no model asked.
+    pub unchanged: usize,
     /// Why the pass did not run (the pair is not one that reads sessions) or stopped early (the
     /// agent is missing, a plan limit was hit).
     pub stopped: Option<String>,
@@ -293,7 +296,7 @@ pub fn run_plan(
                     .prepare(s, used, plan.chars)
                     .unwrap_or_else(|e| Prepared::Failed(format!("{e:#}")));
                 match prepared {
-                    Prepared::Unchanged => {}
+                    Prepared::Unchanged => out.unchanged += 1,
                     Prepared::Waits => out.waiting += 1,
                     Prepared::Failed(why) => {
                         out.failed += 1;
