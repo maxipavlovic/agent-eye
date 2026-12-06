@@ -495,7 +495,7 @@ fn a_session_is_read_whole_once_and_then_only_what_is_new_with_the_items_so_far(
 }
 
 #[test]
-fn a_session_whose_transcript_changed_without_new_words_is_not_asked_again() {
+fn a_session_whose_transcript_changed_without_new_words_is_not_asked_again_and_is_counted() {
     let mut e = Env::new();
     e.write(SID, CWD, &TALK[..4]);
     e.run();
@@ -508,9 +508,11 @@ fn a_session_whose_transcript_changed_without_new_words_is_not_asked_again() {
             [],
         )
         .unwrap();
-    assert_eq!(e.run().read, 0);
+    let out = e.run();
+    assert_eq!((out.read, out.unchanged, out.waiting), (0, 1, 0));
     assert_eq!(e.agent.calls().len(), 1);
     // it was looked at, so it is not looked at again tomorrow
+    assert_eq!(e.run().unchanged, 0);
     let m = e.marker(SID).unwrap();
     assert_eq!(m.messages, 4);
     assert_eq!(

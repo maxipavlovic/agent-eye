@@ -119,6 +119,12 @@ fn outcome_line(o: &pass::Outcome) -> String {
     if o.failed > 0 {
         line += &format!(", {} failed", o.failed);
     }
+    if o.unchanged > 0 {
+        line += &format!(
+            "; {} nothing new to read",
+            plural(o.unchanged, "session had", "sessions had")
+        );
+    }
     if o.waiting > 0 {
         line += &format!(
             "; {} still to read: run it again, or the night reads them",

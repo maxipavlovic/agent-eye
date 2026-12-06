@@ -194,11 +194,12 @@ fn decisions_pass(paths: &Paths, cfg: &Config) {
         Ok(o) => log(
             paths,
             &format!(
-                "decisions: {} sessions read, {} items stored, {} waiting, {} failed{}",
+                "decisions: {} sessions read, {} items stored, {} waiting, {} failed, {} with nothing new{}",
                 o.read,
                 o.written,
                 o.waiting,
                 o.failed,
+                o.unchanged,
                 o.stopped
                     .map(|s| format!(", stopped: {s}"))
                     .unwrap_or_default()

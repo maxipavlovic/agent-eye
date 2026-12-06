@@ -7,6 +7,7 @@ fn the_line_says_what_was_read_and_what_waits() {
         written,
         waiting,
         failed,
+        unchanged: 0,
         stopped: None,
     };
     assert_eq!(
@@ -20,6 +21,31 @@ fn the_line_says_what_was_read_and_what_waits() {
     assert_eq!(
         outcome_line(&o(30, 212, 41, 2)),
         "30 sessions read, 212 items stored, 2 failed; 41 sessions still to read: run it again, or the night reads them"
+    );
+}
+
+#[test]
+fn the_line_counts_the_sessions_that_had_nothing_new_so_the_count_adds_up() {
+    // 104 waited: 83 were read and 21 had activity but no new words, so no model was asked
+    let o = |read, unchanged, waiting| pass::Outcome {
+        read,
+        written: 667,
+        waiting,
+        failed: 0,
+        unchanged,
+        stopped: None,
+    };
+    assert_eq!(
+        outcome_line(&o(83, 21, 0)),
+        "83 sessions read, 667 items stored; 21 sessions had nothing new to read"
+    );
+    assert_eq!(
+        outcome_line(&o(83, 1, 20)),
+        "83 sessions read, 667 items stored; 1 session had nothing new to read; 20 sessions still to read: run it again, or the night reads them"
+    );
+    assert_eq!(
+        outcome_line(&o(0, 21, 0)),
+        "Nothing new to read: every session is read to its end."
     );
 }
 
