@@ -2,7 +2,7 @@
 //! for a summary excerpt (the last messages with one line per tool call).
 
 use super::prompt::typed_prompt;
-use super::transcript::{clean_prompt, is_queued_prompt};
+use super::transcript::{clean_prompt, is_artifacts_publish, is_queued_prompt};
 use crate::agents::TailItem;
 use crate::conversation::Message;
 use crate::util::{iso_to_ms, tail_chars};
@@ -153,6 +153,14 @@ fn tool_line(name: &str, input: &Value) -> Option<String> {
                 .unwrap_or("");
             Some(format!("Artifact: {} {}", g("action"), one_line(t, 100)))
         }
+        n if is_artifacts_publish(n) => {
+            let tool = n.rsplit_once("__").map_or(n, |(_, t)| t);
+            let t = [g("title"), g("slug")]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or("");
+            Some(format!("Artifact: {tool} {}", one_line(t, 100)))
+        }
         "Agent" | "Task" => Some(format!("Agent: {}", one_line(g("description"), 100))),
         _ => None,
     }
@@ -277,6 +285,34 @@ mod tests {
     use super::*;
     use crate::conversation::TEXT_CAP;
     use std::io::Cursor;
+
+    #[test]
+    fn a_publish_through_the_claude_artifacts_server_is_an_artifact_line() {
+        let line = |name: &str, input: Value| tool_line(name, &input);
+        assert_eq!(
+            line(
+                "mcp__claude-artifacts__publish_files",
+                serde_json::json!({"title": "Billing walk-through", "files": []})
+            )
+            .as_deref(),
+            Some("Artifact: publish_files Billing walk-through")
+        );
+        assert_eq!(
+            line(
+                "mcp__claude-artifacts__edit_version",
+                serde_json::json!({"slug": "0d6f1c52", "edits": []})
+            )
+            .as_deref(),
+            Some("Artifact: edit_version 0d6f1c52")
+        );
+        assert_eq!(
+            line(
+                "mcp__claude-artifacts__list_artifacts",
+                serde_json::json!({})
+            ),
+            None
+        );
+    }
 
     fn user(text: &str) -> String {
         format!(

@@ -64,6 +64,11 @@ pub enum Pending {
     Doc {
         title: Option<String>,
     },
+    /// A publish through the claude-artifacts server: its reply names the artifact, with its url
+    /// and title.
+    Published {
+        title: Option<String>,
+    },
 }
 
 /// The `entrypoint` of the first lines of the transcript at `path` that have one.
@@ -453,6 +458,24 @@ fn handle_result(
                         push_output(d, seen, "artifact", u.clone(), Some(u), title, ts);
                     }
                 }
+                Pending::Published { title } => {
+                    let text = cap_str(&text, RESULT_SCAN_CAP);
+                    let reply = serde_json::from_str::<Value>(text).ok();
+                    let field = |k: &str| {
+                        reply
+                            .as_ref()
+                            .and_then(|r| s(r, k))
+                            .filter(|v| !v.trim().is_empty())
+                            .map(String::from)
+                    };
+                    let url = field("url")
+                        .filter(|u| RE_ARTIFACT.is_match(u))
+                        .or_else(|| RE_ARTIFACT.find(text).map(|m| m.as_str().to_string()));
+                    if let Some(u) = url {
+                        let title = title.or_else(|| field("title"));
+                        push_output(d, seen, "artifact", u.clone(), Some(u), title, ts);
+                    }
+                }
                 Pending::Commit { message } => {
                     // RTK rewrites the output to "ok 1 file changed", so the sha is optional.
                     let sha = commit_sha(&text);
@@ -563,6 +586,23 @@ fn is_docs_batch(name: &str) -> bool {
         .is_some_and(|(server, tool)| tool == "batch" && server.ends_with("Claude_Docs"))
 }
 
+/// A tool of the claude-artifacts server that makes or changes an artifact, whatever the server is
+/// called (`mcp__claude-artifacts__publish_files`, `mcp__claude_ai_Claude_Artifacts__…`).
+pub(super) fn is_artifacts_publish(name: &str) -> bool {
+    name.strip_prefix("mcp__")
+        .and_then(|r| r.rsplit_once("__"))
+        .is_some_and(|(server, tool)| {
+            server
+                .to_ascii_lowercase()
+                .replace('_', "-")
+                .ends_with("claude-artifacts")
+                && matches!(
+                    tool,
+                    "publish_files" | "publish_version" | "edit_version" | "create_from_type"
+                )
+        })
+}
+
 fn handle_tool_use(
     b: &Value,
     d: &mut Delta,
@@ -603,6 +643,14 @@ fn handle_tool_use(
                     );
                 }
             }
+        }
+        n if is_artifacts_publish(n) => {
+            // the title is given when an artifact is made; a later version keeps it, and the reply
+            // says it
+            let title = s(&input, "title")
+                .filter(|t| !t.trim().is_empty())
+                .map(String::from);
+            pending.insert(id.to_string(), Pending::Published { title });
         }
         n if is_docs_batch(n) => {
             // A batch writes a Claude Docs doc, a new one with `container.create`; the reply

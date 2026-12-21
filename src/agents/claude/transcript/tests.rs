@@ -199,6 +199,84 @@ fn claude_docs_batch_is_an_artifact() {
 }
 
 #[test]
+fn a_publish_through_the_claude_artifacts_server_is_an_artifact() {
+    let call = |id: &str, name: &str, input: &str, reply: &str| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}}}}
+{{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","content":[{{"type":"text","text":{reply}}}]}}]}}}}
+"#
+        )
+    };
+    // the reply as the server gives it: the artifact's state, its url and title among it
+    let reply = |title: &str| {
+        serde_json::to_string(&format!(
+            r#"{{"contract":"0.0.0","favicon":"","folder_audience":"owner","history":["1797602368-1ec5"],"icon":"MapPin","minContract":"0.0.0","own_file_count":1,"preferredContract":"0.2.111","read":"owner","seq":1,"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","title":"{title}","updated_at":"2026-12-18T13:59:29Z","url":"https://claude.ai/artifact/Kq3vT8wLm2Rx","version":"1797602368-1ec5","wake":{{"reason":"no_address","state":"not_armed"}}}}"#
+        ))
+        .unwrap()
+    };
+    let create = r#"{"files":[{"as":"index.html","path":"/x/plan/index.html"},{"as":"js/app.js","path":"/x/plan/js/app.js"}],"icon":"MapPin","title":"Billing walk-through"}"#;
+    let edit = r#"{"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","base_version":"1797602368-1ec5","edits":[{"old_text":"a","new_text":"b"}],"label":"fix"}"#;
+    let made = call(
+        "t1",
+        "mcp__claude-artifacts__publish_files",
+        create,
+        &reply("Billing walk-through"),
+    );
+    let d = parse(made.as_bytes());
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(d.outputs[0].kind, "artifact");
+    assert_eq!(
+        d.outputs[0].value,
+        "https://claude.ai/artifact/Kq3vT8wLm2Rx"
+    );
+    assert_eq!(d.outputs[0].title.as_deref(), Some("Billing walk-through"));
+    // later versions of the same artifact are the same output
+    let again = made.clone()
+        + &call(
+            "t2",
+            "mcp__claude-artifacts__edit_version",
+            edit,
+            &reply("Billing walk-through"),
+        )
+        + &call(
+            "t3",
+            "mcp__claude-artifacts__publish_files",
+            edit,
+            &reply("Billing walk-through"),
+        );
+    assert_eq!(parse(again.as_bytes()).outputs.len(), 1);
+    // a session that only changed an artifact made elsewhere takes the title from the reply, and
+    // the server can be named another way
+    for name in [
+        "mcp__claude-artifacts__edit_version",
+        "mcp__claude-artifacts__publish_version",
+        "mcp__claude_ai_Claude_Artifacts__publish_files",
+    ] {
+        let d = parse(call("t1", name, edit, &reply("Renamed plan")).as_bytes());
+        assert_eq!(d.outputs.len(), 1, "{name}");
+        assert_eq!(
+            d.outputs[0].title.as_deref(),
+            Some("Renamed plan"),
+            "{name}"
+        );
+    }
+    // reading or listing names artifacts but makes none, and neither does another server's publish
+    for name in [
+        "mcp__claude-artifacts__read_artifact",
+        "mcp__claude-artifacts__get_artifact",
+        "mcp__claude-artifacts__list_artifacts",
+        "mcp__claude_ai_CloudBlue_Artifacts__publish_version",
+    ] {
+        assert!(
+            parse(call("t1", name, edit, &reply("x")).as_bytes())
+                .outputs
+                .is_empty(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn artifact_title_from_path() {
     assert_eq!(
         path_title("/a/b/proposal/index.html").as_deref(),
