@@ -4,7 +4,7 @@ pub use crate::platform::terminal::{Mode, Target};
 use crate::platform::{self, clipboard, terminal};
 use anyhow::{Context, Result};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::SystemTime;
 
 /// What is said when copy mode finds no clipboard tool; the command follows it.
@@ -76,32 +76,36 @@ pub fn plan_command(command: String, target: &Target) -> Plan {
 /// Returns a one-line note for the user.
 pub fn execute(p: &Plan) -> Result<String> {
     match p.mode() {
-        Mode::Iterm => {
-            if let Some(f) = &p.file {
-                terminal::write_iterm_file(f, &p.command)?;
-            }
-            let script = p
-                .applescript
-                .clone()
-                .unwrap_or_else(|| applescript_for(&p.command));
-            let opened = platform::run_applescript(&script).and_then(|out| {
-                anyhow::ensure!(
-                    out.status.success(),
-                    "iTerm did not open: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                );
-                Ok(())
-            });
-            if opened.is_err() {
-                if let Some(f) = &p.file {
-                    let _ = std::fs::remove_file(f);
-                }
-            }
-            opened.map(|()| "opened in iTerm".into())
-        }
+        Mode::Iterm => open_in_iterm(p, platform::run_applescript),
         Mode::Terminal => p.target.open_terminal(&p.command),
         Mode::Copy => Ok(copy_note(clipboard::copy(&p.command), &p.command)),
     }
+}
+
+/// Open an iTerm2 tab for `p` by running its AppleScript with `run`. The file a long command is
+/// read from is written first, and removed again when iTerm does not open.
+fn open_in_iterm(p: &Plan, run: impl FnOnce(&str) -> Result<Output>) -> Result<String> {
+    if let Some(f) = &p.file {
+        terminal::write_iterm_file(f, &p.command)?;
+    }
+    let script = p
+        .applescript
+        .clone()
+        .unwrap_or_else(|| applescript_for(&p.command));
+    let opened = run(&script).and_then(|out| {
+        anyhow::ensure!(
+            out.status.success(),
+            "iTerm did not open: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        Ok(())
+    });
+    if opened.is_err() {
+        if let Some(f) = &p.file {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    opened.map(|()| "opened in iTerm".into())
 }
 
 /// What copy mode says: the command is on the clipboard, or here it is because no tool took it.
@@ -155,37 +159,72 @@ mod tests {
         Target::resolve("iterm", &machine(true, Path::new("")))
     }
 
-    #[test]
-    fn a_command_too_long_to_type_in_iterm_is_read_from_a_file_and_runs_whole() {
-        use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir().unwrap();
-        let target = Target::resolve("iterm", &machine(true, t.path()));
-        // an idea's start: a long first message with a line break and quotes in it
+    /// An iTerm2 Mac whose programs are in `bin` and whose eye home is `tmp`'s parent.
+    fn iterm_mac(bin: &Path, tmp: PathBuf) -> Target {
+        Target::resolve(
+            "iterm",
+            &Env {
+                tmp,
+                ..machine(true, bin)
+            },
+        )
+    }
+
+    /// Run `line` with `sh` as a tab's shell would, with `bin` first on the path.
+    fn run_in_sh(line: &str, bin: &Path) {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(line)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    /// An idea's start: a first message over 1024 bytes, with a line break and quotes in it.
+    fn long_start(cwd: &Path) -> (String, String) {
         let prompt = format!(
             "{}\nThe target rule: one PR per repo, don't skip \"active\" ones.",
             "Set up a review bot on every active repository. ".repeat(25)
         );
+        let command = Invocation::new("claude", &["-n", "Review bot", &prompt])
+            .shell_line(&cwd.to_string_lossy());
+        assert!(command.len() > 1024);
+        (command, prompt)
+    }
+
+    #[test]
+    fn a_command_too_long_to_type_in_iterm_is_read_from_a_file_and_runs_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        // eye's home in a folder whose name needs quoting
+        let tmp = t.path().join("o'brien's eye").join("tmp");
+        let target = iterm_mac(t.path(), tmp.clone());
         let work = t.path().join("work dir");
         std::fs::create_dir(&work).unwrap();
-        let command = Invocation::new("claude", &["-n", "Review bot", &prompt])
-            .shell_line(&work.to_string_lossy());
-        assert!(command.len() > 1024);
+        let (command, prompt) = long_start(&work);
         let p = plan_command(command.clone(), &target);
         let file = p
             .file
             .clone()
             .expect("a file for a command too long to type");
-        assert_eq!(file.parent(), Some(t.path().join("tmp").as_path()));
+        assert_eq!(file.parent(), Some(tmp.as_path()));
         // a dry run makes nothing, and the tab is given a short line
         assert!(!file.exists());
         let typed = unescape(&p.applescript.clone().unwrap());
-        assert_eq!(
-            typed,
-            format!(". {}", crate::util::shell_quote(&file.to_string_lossy()))
+        assert!(
+            typed.starts_with(". '") && typed.len() < terminal::ITERM_LINE,
+            "{typed}"
         );
-        assert!(typed.len() < terminal::ITERM_LINE);
-        // what the tab's shell runs is the whole command, the message whole
-        terminal::write_iterm_file(&file, &command).unwrap();
+        // the run writes the file, owner only, and the tab's shell runs the whole command
+        let mut script_run = None;
+        let note = open_in_iterm(&p, |s| {
+            script_run = Some(s.to_string());
+            Ok(exited(0))
+        })
+        .unwrap();
+        assert_eq!(note, "opened in iTerm");
+        assert_eq!(script_run, p.applescript);
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         script(
@@ -193,17 +232,69 @@ mod tests {
             "claude",
             "pwd > \"$(dirname \"$0\")/args\"; printf '%s\\n' \"$@\" >> \"$(dirname \"$0\")/args\"",
         );
-        let out = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(&typed)
-            .env("PATH", format!("{}:/usr/bin:/bin", t.path().display()))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
+        run_in_sh(&typed, t.path());
         assert_eq!(
             std::fs::read_to_string(t.path().join("args")).unwrap(),
             format!("{}\n-n\nReview bot\n{prompt}\n", work.display())
         );
+    }
+
+    fn exited(code: i32) -> Output {
+        use std::os::unix::process::ExitStatusExt;
+        Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: vec![],
+            stderr: b"Not authorized to send Apple events to iTerm.".to_vec(),
+        }
+    }
+
+    #[test]
+    fn when_iterm_does_not_open_the_file_for_a_long_command_is_removed() {
+        let t = tempfile::tempdir().unwrap();
+        let target = iterm_mac(t.path(), t.path().join("tmp"));
+        let (command, _) = long_start(t.path());
+        for run in [
+            Box::new(|_: &str| Ok(exited(1))) as Box<dyn FnOnce(&str) -> Result<Output>>,
+            Box::new(|_: &str| anyhow::bail!("running osascript: not found")),
+        ] {
+            let p = plan_command(command.clone(), &target);
+            let err = open_in_iterm(&p, run).unwrap_err().to_string();
+            assert!(
+                err.contains("Not authorized") || err.contains("osascript"),
+                "{err}"
+            );
+            assert!(!p.file.unwrap().exists());
+        }
+        assert_eq!(std::fs::read_dir(t.path().join("tmp")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_long_command_for_iterm_clears_old_command_files_first() {
+        let t = tempfile::tempdir().unwrap();
+        let tmp = t.path().join("tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let old = tmp.join("resume-1-1-0.command");
+        std::fs::write(&old, "#!/bin/sh\ntrue\n").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 3600))
+            .unwrap();
+        let (command, _) = long_start(t.path());
+        let p = plan_command(command, &iterm_mac(t.path(), tmp));
+        open_in_iterm(&p, |_| Ok(exited(0))).unwrap();
+        assert!(!old.exists());
+        assert!(p.file.unwrap().exists());
+    }
+
+    #[test]
+    fn a_relative_eye_home_still_gives_iterm_a_file_it_can_find() {
+        let target = iterm_mac(Path::new(""), PathBuf::from("eye-home/tmp"));
+        let p = plan_command(format!("echo {}", "a".repeat(2000)), &target);
+        let file = p.file.unwrap();
+        assert!(file.is_absolute(), "{}", file.display());
+        assert!(file.parent().unwrap().ends_with("eye-home/tmp"));
     }
 
     #[test]
@@ -218,10 +309,18 @@ mod tests {
         assert!(plan_command("echo a\necho b".into(), &mac_iterm())
             .file
             .is_some());
-        for target in [
-            Target::copy(),
-            Target::resolve("terminal", &machine(true, Path::new(""))),
-        ] {
+        // the line is counted in bytes: 501 two-byte letters are over it, as 1001 bytes
+        let wide = format!("echo {}", "é".repeat(501));
+        assert!(wide.chars().count() < terminal::ITERM_LINE);
+        assert!(plan_command(wide, &mac_iterm()).file.is_some());
+        // control characters iTerm is not given do not count
+        let ctl = format!("{}{}", at(terminal::ITERM_LINE), "\u{7}".repeat(50));
+        assert!(plan_command(ctl, &mac_iterm()).file.is_none());
+        let t = tempfile::tempdir().unwrap();
+        stub(t.path(), "open", 0);
+        let mac_terminal = Target::resolve("terminal", &machine(true, t.path()));
+        assert_eq!(mac_terminal.mode(), Mode::Terminal);
+        for target in [Target::copy(), mac_terminal] {
             assert!(plan_command(at(5000), &target).file.is_none());
         }
     }

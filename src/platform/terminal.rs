@@ -237,7 +237,9 @@ impl Target {
             return None;
         };
         let typed = crate::resume::typed(command);
-        (typed.len() > ITERM_LINE || typed.contains('\n')).then(|| command_file_path(dir, now))
+        // the tab's shell starts in another folder: a relative eye home is made whole
+        let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.clone());
+        (typed.len() > ITERM_LINE || typed.contains('\n')).then(|| command_file_path(&dir, now))
     }
 
     /// Open a new terminal window that runs `command`; a one-line note on what was done.
@@ -375,9 +377,11 @@ fn write_command_file_at(dir: &Path, path: &Path, command: &str) -> Result<()> {
         .mode(0o700)
         .open(path)
         .with_context(|| format!("writing {}", path.display()))?;
-    f.write_all(format!("#!/bin/sh\n{}\n", crate::resume::typed(command)).as_bytes())
-        .with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
+    let written = f.write_all(format!("#!/bin/sh\n{}\n", crate::resume::typed(command)).as_bytes());
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written.with_context(|| format!("writing {}", path.display()))
 }
 
 /// Remove eye's `.command` files in `dir` that are older than a day. Anything else is left alone,
