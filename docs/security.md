@@ -26,7 +26,10 @@ machine, and how to report a problem.
   `.command` file with `open` (macOS), run a terminal program (`xdg-terminal-exec`,
   `x-terminal-emulator` or `$TERMINAL`; Linux) or copy the command, with `pbcopy` on macOS and
   `wl-copy`, `xclip` or `xsel` on Linux. The `.command` file is made in `~/.agent-eye/tmp/` (mode
-  0700, owner only) and holds the same quoted line that iTerm would be given.
+  0700, owner only) and holds the same quoted line that iTerm would be given. A line over 1000
+  bytes, or with a line break in it, goes into such a file for iTerm too, and the tab is given
+  `. '<file>'`: macOS keeps only 1024 bytes of a line typed into a tab whose shell is still
+  starting.
 
 eye never needs root and never runs `launchctl` or `systemctl` for anything but its own service.
 

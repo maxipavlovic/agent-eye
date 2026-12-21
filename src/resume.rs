@@ -1,9 +1,11 @@
 use crate::config::Config;
 use crate::paths::Paths;
 pub use crate::platform::terminal::{Mode, Target};
-use crate::platform::{self, clipboard};
+use crate::platform::{self, clipboard, terminal};
 use anyhow::{Context, Result};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 /// What is said when copy mode finds no clipboard tool; the command follows it.
 pub const NO_CLIPBOARD: &str = "no clipboard tool; here is the command";
@@ -22,6 +24,9 @@ pub struct Plan {
     pub command: String,
     /// AppleScript that would open the iTerm2 tab (iterm mode only).
     pub applescript: Option<String>,
+    /// iTerm2: the `.command` file the tab reads a command too long to type from (written when
+    /// the plan runs, so a dry run makes nothing).
+    pub file: Option<PathBuf>,
 }
 
 impl Plan {
@@ -47,13 +52,23 @@ pub fn applescript_for(command: &str) -> String {
     )
 }
 
-/// A plan for a command line: where it goes and, for iTerm, the AppleScript that opens the tab.
+/// A plan for a command line: where it goes and, for iTerm, the AppleScript that opens the tab. A
+/// command too long to type is read from a file: the tab is given `. '<file>'`, which runs it in
+/// the tab's shell as the typed line would.
 pub fn plan_command(command: String, target: &Target) -> Plan {
-    let applescript = (target.mode() == Mode::Iterm).then(|| applescript_for(&command));
+    let file = target.iterm_file(&command, SystemTime::now());
+    let applescript = (target.mode() == Mode::Iterm).then(|| match &file {
+        Some(f) => applescript_for(&format!(
+            ". {}",
+            crate::util::shell_quote(&f.to_string_lossy())
+        )),
+        None => applescript_for(&command),
+    });
     Plan {
         target: target.clone(),
         command,
         applescript,
+        file,
     }
 }
 
@@ -62,17 +77,27 @@ pub fn plan_command(command: String, target: &Target) -> Plan {
 pub fn execute(p: &Plan) -> Result<String> {
     match p.mode() {
         Mode::Iterm => {
+            if let Some(f) = &p.file {
+                terminal::write_iterm_file(f, &p.command)?;
+            }
             let script = p
                 .applescript
                 .clone()
                 .unwrap_or_else(|| applescript_for(&p.command));
-            let out = platform::run_applescript(&script)?;
-            anyhow::ensure!(
-                out.status.success(),
-                "iTerm did not open: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            Ok("opened in iTerm".into())
+            let opened = platform::run_applescript(&script).and_then(|out| {
+                anyhow::ensure!(
+                    out.status.success(),
+                    "iTerm did not open: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+                Ok(())
+            });
+            if opened.is_err() {
+                if let Some(f) = &p.file {
+                    let _ = std::fs::remove_file(f);
+                }
+            }
+            opened.map(|()| "opened in iTerm".into())
         }
         Mode::Terminal => p.target.open_terminal(&p.command),
         Mode::Copy => Ok(copy_note(clipboard::copy(&p.command), &p.command)),
@@ -128,6 +153,77 @@ mod tests {
 
     fn mac_iterm() -> Target {
         Target::resolve("iterm", &machine(true, Path::new("")))
+    }
+
+    #[test]
+    fn a_command_too_long_to_type_in_iterm_is_read_from_a_file_and_runs_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let target = Target::resolve("iterm", &machine(true, t.path()));
+        // an idea's start: a long first message with a line break and quotes in it
+        let prompt = format!(
+            "{}\nThe target rule: one PR per repo, don't skip \"active\" ones.",
+            "Set up a review bot on every active repository. ".repeat(25)
+        );
+        let work = t.path().join("work dir");
+        std::fs::create_dir(&work).unwrap();
+        let command = Invocation::new("claude", &["-n", "Review bot", &prompt])
+            .shell_line(&work.to_string_lossy());
+        assert!(command.len() > 1024);
+        let p = plan_command(command.clone(), &target);
+        let file = p
+            .file
+            .clone()
+            .expect("a file for a command too long to type");
+        assert_eq!(file.parent(), Some(t.path().join("tmp").as_path()));
+        // a dry run makes nothing, and the tab is given a short line
+        assert!(!file.exists());
+        let typed = unescape(&p.applescript.clone().unwrap());
+        assert_eq!(
+            typed,
+            format!(". {}", crate::util::shell_quote(&file.to_string_lossy()))
+        );
+        assert!(typed.len() < terminal::ITERM_LINE);
+        // what the tab's shell runs is the whole command, the message whole
+        terminal::write_iterm_file(&file, &command).unwrap();
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        script(
+            t.path(),
+            "claude",
+            "pwd > \"$(dirname \"$0\")/args\"; printf '%s\\n' \"$@\" >> \"$(dirname \"$0\")/args\"",
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&typed)
+            .env("PATH", format!("{}:/usr/bin:/bin", t.path().display()))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("args")).unwrap(),
+            format!("{}\n-n\nReview bot\n{prompt}\n", work.display())
+        );
+    }
+
+    #[test]
+    fn iterm_types_a_command_up_to_the_line_it_can_type_and_other_targets_never_write_a_file() {
+        let at = |n: usize| format!("echo {}", "a".repeat(n - 5));
+        let p = plan_command(at(terminal::ITERM_LINE), &mac_iterm());
+        assert!(p.file.is_none());
+        assert_eq!(unescape(&p.applescript.unwrap()), at(terminal::ITERM_LINE));
+        assert!(plan_command(at(terminal::ITERM_LINE + 1), &mac_iterm())
+            .file
+            .is_some());
+        assert!(plan_command("echo a\necho b".into(), &mac_iterm())
+            .file
+            .is_some());
+        for target in [
+            Target::copy(),
+            Target::resolve("terminal", &machine(true, Path::new(""))),
+        ] {
+            assert!(plan_command(at(5000), &target).file.is_none());
+        }
     }
 
     #[test]
