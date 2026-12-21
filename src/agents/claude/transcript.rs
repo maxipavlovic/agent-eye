@@ -64,8 +64,8 @@ pub enum Pending {
     Doc {
         title: Option<String>,
     },
-    /// A publish through the claude-artifacts server: its reply names the artifact, with its url
-    /// and title.
+    /// A publish through the claude-artifacts server: the reply's first block is the artifact as
+    /// JSON (its slug, title, url, …), notes to the agent follow it.
     Published {
         title: Option<String>,
     },
@@ -459,20 +459,25 @@ fn handle_result(
                     }
                 }
                 Pending::Published { title } => {
-                    let text = cap_str(&text, RESULT_SCAN_CAP);
-                    let reply = serde_json::from_str::<Value>(text).ok();
-                    let field = |k: &str| {
-                        reply
-                            .as_ref()
-                            .and_then(|r| s(r, k))
-                            .filter(|v| !v.trim().is_empty())
-                            .map(String::from)
+                    // the first value of the reply, whatever follows it; a reply that does not
+                    // start with the artifact's JSON is searched for its link
+                    let reply = serde_json::Deserializer::from_str(&text)
+                        .into_iter::<Value>()
+                        .next()
+                        .and_then(Result::ok)
+                        .filter(Value::is_object);
+                    let found = match &reply {
+                        Some(r) => s(r, "url").and_then(|u| RE_ARTIFACT.find(u)),
+                        None => RE_ARTIFACT.find(cap_str(&text, RESULT_SCAN_CAP)),
                     };
-                    let url = field("url")
-                        .filter(|u| RE_ARTIFACT.is_match(u))
-                        .or_else(|| RE_ARTIFACT.find(text).map(|m| m.as_str().to_string()));
-                    if let Some(u) = url {
-                        let title = title.or_else(|| field("title"));
+                    if let Some(u) = found.map(|m| m.as_str().to_string()) {
+                        let title = title.or_else(|| {
+                            reply
+                                .as_ref()
+                                .and_then(|r| s(r, "title"))
+                                .filter(|t| !t.trim().is_empty())
+                                .map(String::from)
+                        });
                         push_output(d, seen, "artifact", u.clone(), Some(u), title, ts);
                     }
                 }
@@ -586,20 +591,15 @@ fn is_docs_batch(name: &str) -> bool {
         .is_some_and(|(server, tool)| tool == "batch" && server.ends_with("Claude_Docs"))
 }
 
-/// A tool of the claude-artifacts server that makes or changes an artifact, whatever the server is
-/// called (`mcp__claude-artifacts__publish_files`, `mcp__claude_ai_Claude_Artifacts__…`).
+/// A tool of the claude-artifacts server that publishes an artifact, a new one or a new version
+/// (`mcp__claude-artifacts__publish_files`).
 pub(super) fn is_artifacts_publish(name: &str) -> bool {
-    name.strip_prefix("mcp__")
-        .and_then(|r| r.rsplit_once("__"))
-        .is_some_and(|(server, tool)| {
-            server
-                .to_ascii_lowercase()
-                .replace('_', "-")
-                .ends_with("claude-artifacts")
-                && matches!(
-                    tool,
-                    "publish_files" | "publish_version" | "edit_version" | "create_from_type"
-                )
+    name.strip_prefix("mcp__claude-artifacts__")
+        .is_some_and(|tool| {
+            matches!(
+                tool,
+                "publish_files" | "publish_version" | "edit_version" | "create_from_type"
+            )
         })
 }
 
@@ -646,7 +646,7 @@ fn handle_tool_use(
         }
         n if is_artifacts_publish(n) => {
             // the title is given when an artifact is made; a later version keeps it, and the reply
-            // says it
+            // names it
             let title = s(&input, "title")
                 .filter(|t| !t.trim().is_empty())
                 .map(String::from);

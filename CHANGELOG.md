@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- An artifact Claude Code publishes through the claude-artifacts MCP server (`publish_files`, `publish_version`, `edit_version`, `create_from_type`) is an artifact output, titled from the call or, for a later version, from the server's reply; its calls show in the session's recent activity as the `Artifact` tool's do. Before, only the built-in `Artifact` tool counted, so a session that published this way showed no artifact. Sessions indexed before pick it up with `eye scan --full`.
+- An artifact Claude Code publishes through the `claude-artifacts` MCP server (`publish_files`, `publish_version`, `edit_version`, `create_from_type`) is an artifact output, titled from the call or, for a new version of one made elsewhere, from the server's reply; its calls show in the session's recent activity as the `Artifact` tool's do. Before, a session that published this way showed no artifact. Sessions indexed before pick it up with `eye scan --full`.
 
 ## 0.6.0-rc.4 - 2026-12-07
 

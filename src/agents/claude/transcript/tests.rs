@@ -198,61 +198,66 @@ fn claude_docs_batch_is_an_artifact() {
     }
 }
 
+/// A call of `name` and its reply, the reply's blocks as given.
+fn call_and_reply(id: &str, name: &str, input: &str, blocks: &[String], error: bool) -> String {
+    let content: Vec<Value> = blocks
+        .iter()
+        .map(|t| serde_json::json!({"type": "text", "text": t}))
+        .collect();
+    format!(
+        r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}}}}
+{{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":{error},"content":{}}}]}}}}
+"#,
+        serde_json::to_string(&content).unwrap()
+    )
+}
+
+/// A claude-artifacts reply as the server gives it: the artifact as JSON, then two notes.
+fn artifacts_reply(title: &str) -> Vec<String> {
+    vec![
+        format!(
+            r#"{{"contract":"0.0.0","favicon":"","folder_audience":"owner","history":["1797602368-1ec5"],"icon":"MapPin","minContract":"0.0.0","own_file_count":1,"preferredContract":"0.2.111","read":"owner","seq":1,"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","title":"{title}","updated_at":"2026-12-18T13:59:29Z","url":"https://claude.ai/artifact/Kq3vT8wLm2Rx","version":"1797602368-1ec5","wake":{{"reason":"no_address","state":"not_armed"}}}}"#
+        ),
+        "When you tell the user, say you created or updated the artifact.".into(),
+        "Once this session's watch on this artifact connects, comments reach you.".into(),
+    ]
+}
+
+const ARTIFACT_URL: &str = "https://claude.ai/artifact/Kq3vT8wLm2Rx";
+const CREATE: &str = r#"{"files":[{"as":"index.html","path":"/x/plan/index.html"},{"as":"js/app.js","path":"/x/plan/js/app.js"}],"icon":"MapPin","title":"Billing walk-through"}"#;
+const REPUBLISH: &str = r#"{"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","base_version":"1797602368-1ec5","files":[{"as":"js/app.js","path":"/x/plan/js/app.js"}],"label":"fix"}"#;
+const EDIT: &str = r#"{"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","base_version":"1797602368-1ec5","edits":[{"old_text":"a","new_text":"b"}],"label":"fix"}"#;
+
 #[test]
 fn a_publish_through_the_claude_artifacts_server_is_an_artifact() {
-    let call = |id: &str, name: &str, input: &str, reply: &str| {
-        format!(
-            r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}}}}
-{{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","content":[{{"type":"text","text":{reply}}}]}}]}}}}
-"#
-        )
+    let publish = |id: &str, name: &str, input: &str, title: &str| {
+        call_and_reply(id, name, input, &artifacts_reply(title), false)
     };
-    // the reply as the server gives it: the artifact's state, its url and title among it
-    let reply = |title: &str| {
-        serde_json::to_string(&format!(
-            r#"{{"contract":"0.0.0","favicon":"","folder_audience":"owner","history":["1797602368-1ec5"],"icon":"MapPin","minContract":"0.0.0","own_file_count":1,"preferredContract":"0.2.111","read":"owner","seq":1,"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","title":"{title}","updated_at":"2026-12-18T13:59:29Z","url":"https://claude.ai/artifact/Kq3vT8wLm2Rx","version":"1797602368-1ec5","wake":{{"reason":"no_address","state":"not_armed"}}}}"#
-        ))
-        .unwrap()
-    };
-    let create = r#"{"files":[{"as":"index.html","path":"/x/plan/index.html"},{"as":"js/app.js","path":"/x/plan/js/app.js"}],"icon":"MapPin","title":"Billing walk-through"}"#;
-    let edit = r#"{"slug":"0d6f1c52-3b7e-4c1a-9f0e-2a5b8c7d9e10","base_version":"1797602368-1ec5","edits":[{"old_text":"a","new_text":"b"}],"label":"fix"}"#;
-    let made = call(
+    // made here: the title it was given
+    let made = publish(
         "t1",
         "mcp__claude-artifacts__publish_files",
-        create,
-        &reply("Billing walk-through"),
+        CREATE,
+        "As the server says",
     );
     let d = parse(made.as_bytes());
     assert_eq!(d.outputs.len(), 1);
     assert_eq!(d.outputs[0].kind, "artifact");
-    assert_eq!(
-        d.outputs[0].value,
-        "https://claude.ai/artifact/Kq3vT8wLm2Rx"
-    );
+    assert_eq!(d.outputs[0].value, ARTIFACT_URL);
+    assert_eq!(d.outputs[0].url.as_deref(), Some(ARTIFACT_URL));
     assert_eq!(d.outputs[0].title.as_deref(), Some("Billing walk-through"));
-    // later versions of the same artifact are the same output
+    // later versions of it are the same output
     let again = made.clone()
-        + &call(
-            "t2",
-            "mcp__claude-artifacts__edit_version",
-            edit,
-            &reply("Billing walk-through"),
-        )
-        + &call(
-            "t3",
-            "mcp__claude-artifacts__publish_files",
-            edit,
-            &reply("Billing walk-through"),
-        );
+        + &publish("t2", "mcp__claude-artifacts__edit_version", EDIT, "x")
+        + &publish("t3", "mcp__claude-artifacts__publish_files", REPUBLISH, "x");
     assert_eq!(parse(again.as_bytes()).outputs.len(), 1);
-    // a session that only changed an artifact made elsewhere takes the title from the reply, and
-    // the server can be named another way
-    for name in [
-        "mcp__claude-artifacts__edit_version",
-        "mcp__claude-artifacts__publish_version",
-        "mcp__claude_ai_Claude_Artifacts__publish_files",
+    // a session that only made a new version of an artifact made elsewhere: the reply's title
+    for (name, input) in [
+        ("mcp__claude-artifacts__edit_version", EDIT),
+        ("mcp__claude-artifacts__publish_files", REPUBLISH),
+        ("mcp__claude-artifacts__publish_version", REPUBLISH),
     ] {
-        let d = parse(call("t1", name, edit, &reply("Renamed plan")).as_bytes());
+        let d = parse(publish("t1", name, input, "Renamed plan").as_bytes());
         assert_eq!(d.outputs.len(), 1, "{name}");
         assert_eq!(
             d.outputs[0].title.as_deref(),
@@ -260,20 +265,90 @@ fn a_publish_through_the_claude_artifacts_server_is_an_artifact() {
             "{name}"
         );
     }
-    // reading or listing names artifacts but makes none, and neither does another server's publish
-    for name in [
-        "mcp__claude-artifacts__read_artifact",
-        "mcp__claude-artifacts__get_artifact",
-        "mcp__claude-artifacts__list_artifacts",
-        "mcp__claude_ai_CloudBlue_Artifacts__publish_version",
+    // reading, listing or a refused publish names an artifact but makes none, and neither does
+    // another server's tool of the same name
+    for (name, error) in [
+        ("mcp__claude-artifacts__read_artifact", false),
+        ("mcp__claude-artifacts__get_artifact", false),
+        ("mcp__claude-artifacts__list_artifacts", false),
+        ("mcp__claude-artifacts__edit_version", true),
+        ("mcp__my-claude-artifacts__publish_files", false),
+        ("mcp__claude_ai_CloudBlue_Artifacts__publish_version", false),
     ] {
-        assert!(
-            parse(call("t1", name, edit, &reply("x")).as_bytes())
-                .outputs
-                .is_empty(),
-            "{name}"
-        );
+        let line = call_and_reply("t1", name, EDIT, &artifacts_reply("x"), error);
+        assert!(parse(line.as_bytes()).outputs.is_empty(), "{name}");
     }
+}
+
+#[test]
+fn an_artifact_made_from_a_type_is_the_one_its_reply_names_not_a_link_in_the_type_s_text() {
+    // the type's instructions come first in the reply and link other artifacts
+    let reply = vec![
+        r#"{"content":"Start from https://claude.ai/artifact/TypePage1234 and read it first.","files":[],"slug":"7c2e9a40-1d3b-4f5e-8a6c-9b0d1e2f3a4b","title":"Quarter plan","type":{"slug":"deck"},"url":"https://claude.ai/artifact/NewDeck56789","version":"1"}"#.to_string(),
+        "When you tell the user, say you created the artifact.".into(),
+    ];
+    let input = r#"{"slug":"5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d","title":"Quarter plan"}"#;
+    let d = parse(
+        call_and_reply(
+            "t1",
+            "mcp__claude-artifacts__create_from_type",
+            input,
+            &reply,
+            false,
+        )
+        .as_bytes(),
+    );
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(
+        d.outputs[0].value,
+        "https://claude.ai/artifact/NewDeck56789"
+    );
+    assert_eq!(d.outputs[0].title.as_deref(), Some("Quarter plan"));
+}
+
+#[test]
+fn a_claude_artifacts_reply_that_is_not_the_artifact_s_json_is_searched_for_its_link() {
+    let reply = |text: &str| {
+        call_and_reply(
+            "t1",
+            "mcp__claude-artifacts__publish_files",
+            CREATE,
+            &[text.to_string()],
+            false,
+        )
+    };
+    let d = parse(reply("Published: https://claude.ai/artifact/Plain1234abc").as_bytes());
+    assert_eq!(d.outputs.len(), 1);
+    assert_eq!(
+        d.outputs[0].value,
+        "https://claude.ai/artifact/Plain1234abc"
+    );
+    assert_eq!(d.outputs[0].title.as_deref(), Some("Billing walk-through"));
+    // JSON with no link of its own is no artifact, whatever its text links
+    let d = parse(reply(r#"{"note":"see https://claude.ai/artifact/Other1234"}"#).as_bytes());
+    assert!(d.outputs.is_empty());
+}
+
+#[test]
+fn a_claude_artifacts_publish_whose_reply_comes_in_the_next_read_is_still_an_artifact() {
+    let both = call_and_reply(
+        "t1",
+        "mcp__claude-artifacts__publish_files",
+        CREATE,
+        &artifacts_reply("x"),
+        false,
+    );
+    // the call is written, the reply comes after the read
+    let call = &both[..both.find('\n').unwrap() + 1];
+    let first = read_on(call, None);
+    assert!(first.outputs.is_empty());
+    let second = read_on(&both, Some(&first));
+    assert_eq!(second.outputs.len(), 1);
+    assert_eq!(second.outputs[0].value, ARTIFACT_URL);
+    assert_eq!(
+        second.outputs[0].title.as_deref(),
+        Some("Billing walk-through")
+    );
 }
 
 #[test]
