@@ -2,11 +2,20 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.0-rc.5 - 2026-12-21
+
+Artifacts published through the `claude-artifacts` server show in a session's details, a long idea starts in iTerm2, and dependency updates.
+
+### Changed
+
+- serde 1.0.230 (1.0.229 was yanked), clap 4.6.10, jiff 1.0.3, sha2 0.11.3, toml 1.2.3, toml_edit 0.25.21, zstd 0.14.5.
+- Board: preact 11.3.0, vite 8.4.1, and the Inter, Archivo, Doto and Silkscreen fonts 5.3.1.
+- CI: actions/setup-node 7.2.0, taiki-e/install-action 2.90.16. `release.yml` stays as cargo-dist writes it.
 
 ### Fixed
 
 - An artifact Claude Code publishes through the `claude-artifacts` MCP server (`publish_files`, `publish_version`, `edit_version`, `create_from_type`) is an artifact output, titled from the call or, for a new version of one made elsewhere, from the server's reply; its calls show in the session's recent activity as the `Artifact` tool's do. Before, a session that published this way showed no artifact. Sessions indexed before pick it up with `eye scan --full`.
+- Start on an idea whose first message is long now runs in iTerm2. Before, macOS kept only the first 1024 bytes of the line iTerm typed into the new tab, Enter included, so the tab showed the command cut off and nothing ran. A command over 1000 bytes, or with a line break in it, now goes into a `.command` file in `~/.agent-eye/tmp/` (owner only; removed once a day old, as Terminal's are), and iTerm types `. '<file>'` instead.
 
 ## 0.6.0-rc.4 - 2026-12-07
 
