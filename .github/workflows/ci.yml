@@ -149,9 +149,10 @@ jobs:
   # The board in a real browser (Chromium and WebKit, both looks) against the real binary, inside the pinned
   # Playwright container, with screenshot baselines. Arm64 on purpose: the baselines are made on a
   # Mac's Docker, which is arm64 Linux, and the same image on the same CPU draws the same pixels.
+  # The suite alone takes about 38 minutes here.
   e2e:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
