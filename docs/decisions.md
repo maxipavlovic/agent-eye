@@ -21,7 +21,7 @@ The check was fixed before it ran: **90%** of the decisions listed right and **8
 | Claude Code `sonnet`, whole | 96% | 95% | 60 | passed |
 | Claude Code `sonnet`, in two parts (how a night reads) | 96% | 91% | 60 | passed |
 | Claude Code `haiku`, whole | 83% | 79% | 60 | too weak |
-| Codex CLI `gpt-5.6-terra`, medium effort | 89.96% | 89% | 26 of 60 | accepted by you on 29 Nov 2026; the other 34 are still to run |
+| Codex CLI `gpt-5.6-terra`, medium effort | 89.5% | 88% | 26 of 60, then 34 more drawn the same way | accepted by you: half a point under the decisions bar, nearly all of it items listed that are not decisions |
 | Codex CLI `gpt-6-luna`, low effort | 73% | 74% | 26 of 60 | too weak |
 
 The gear says what each pair covers: `summaries and decisions` for `sonnet` and `gpt-5.6-terra`; `summaries only: decisions need a stronger model` for `haiku` and `gpt-6-luna`; `summaries only: decisions not checked with this model yet` for any other; and for an agent whose locked-down run has not been checked (Antigravity CLI), the reason. The default stays the agent's cheap model, so **the pass is off until you pick a pair that passed**. Codex reads the pass at medium reasoning effort, the effort `gpt-5.6-terra` was checked at; summaries and the corrections check keep their low effort. `[summary] enabled = false` stops summaries, the corrections check and this pass.

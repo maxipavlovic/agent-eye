@@ -29,9 +29,9 @@ pub const PASSED: &[Passed] = &[
         model: "sonnet",
         effort: Effort::Medium,
     },
-    // Terra at medium effort read 26 of the 60 sessions: 89.96% and 89% (the usage limit stopped
-    // the rest, so the sample is incomplete). The user accepted it on 29 Nov 2026 to be run again
-    // on the other 34 sessions after 10 Dec.
+    // Terra at medium effort read 26 of the 60 sessions (89.96% and 89%), then 34 more drawn the
+    // same way (88.8% and 87%): 89.5% and 88% in all, half a point under the decisions bar, nearly
+    // all of it items listed that are not decisions. The user accepted it on 29 Nov and 22 Dec 2026.
     Passed {
         agent: "codex",
         model: "gpt-5.6-terra",
