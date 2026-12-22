@@ -2,6 +2,42 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 - 2026-12-22
+
+What changed since 0.5.0, in short. The release candidates below list every change in full.
+
+### Upgrading from 0.5
+
+- The first run moves `eye.db` to schema 19 and snapshots the old one first: `eye backup ls` lists it as `pre-v19`. Tool and program counts for your history are then made in the background, about four minutes for a large one; `eye usage --by tool` fills in as it goes.
+- **If your summary model is Claude Code `sonnet` or Codex `gpt-5.6-terra`, the decisions pass starts on the first night:** at most 30 sessions a night from the last 12 weeks, about $0.18 each on Sonnet. To keep it off, pick a model the gear marks "summaries only".
+- Run `eye scan --full` once, so sessions indexed before show the artifacts they published through the `claude-artifacts` server.
+- Run `agent-eye install` once to update the `/eye` skills.
+
+### Added
+
+- **Decisions and open questions.** With a model that passed the check (Claude Code `sonnet`, Codex `gpt-5.6-terra`), a nightly pass reads each session's conversation and keeps the decisions you made or agreed to and the questions still open, each with the line it rests on. A session's panel shows DECIDED, STILL OPEN and your answers to the agent's multiple-choice questions; the board's DECISIONS view lists them across projects, with search; `eye decisions` lists them in the terminal, and `eye decisions --read` runs the pass now and shows its progress. `docs/decisions.md` says how it was checked.
+- **One model choice in the gear:** the agent and the model together, each saying whether it covers summaries only or summaries and decisions, and why.
+- **USAGE has a TOOLS view.** CARRIED shows what each agent loads before you type, about how big it is and in how many sessions it was used. CALLS shows each tool's calls and how they ended: failed, blocked, declined by you, stopped by you, or a tool that does not exist. PROGRAMS ranks shell programs by how often they start a command. Codex CLI, agy and OpenCode report their calls too, with the outcomes each can tell apart. `eye usage --by tool`, `--by program` and `--by carried`; `GET /api/tools`.
+- `eye memory` reports each agent's memory: how full the index is against the agent's limit, entries past the cut, weeks left at the current growth, and files that are unopened, stale, oversized, repeated or unlinked. `eye memory tidy --tonight` plans a night run that proposes a leaner memory on a copy; nothing is written until you `apply`.
+
+### Changed
+
+- The clock's hint is a small mark on HOURS instead of a box in the header.
+- Below 1280 px the board's header is two rows, so the buttons stay on one.
+
+### Fixed
+
+- Artifacts published through the `claude-artifacts` MCP server show in a session's details.
+- Start on an idea with a long first message runs in iTerm2. Before, macOS cut the line iTerm typed at 1024 bytes and nothing ran.
+- Stopping eye, or a timeout, ends an agent run's whole process group, and a stop signal that comes during an upgrade stops the daemon.
+- A setting saved from the gear or the CLI changes a key that `config.toml` writes in quotes, instead of adding a second one.
+- On a phone, USAGE and HOURS no longer scroll sideways or under ESC; Settings no longer scrolls sideways in Safari; no text on the board is under 14.5 px.
+
+### Security
+
+- Claude Code summaries and checks no longer read your Claude settings or `CLAUDE.md` files (only `env` and the key helpers are carried), and Codex's no longer read a project's `AGENTS.md`.
+- serde_json 1.0.157, for RUSTSEC-2026-0650.
+
 ## 0.6.0-rc.5 - 2026-12-21
 
 Artifacts published through the `claude-artifacts` server show in a session's details, a long idea starts in iTerm2, and dependency updates.
